@@ -4,7 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../home/presentation/home_screen.dart';
+import 'post_auth_router.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -33,10 +33,7 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
         if (session != null && mounted) {
           await AuthService.init();
           if (mounted && AuthService.isAuthenticated) {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => const HomeScreen()),
-            );
+            PostAuthRouter.navigateAfterAuth(context);
           }
         }
       });
@@ -53,10 +50,7 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
   Future<void> _checkSession() async {
     await AuthService.init();
     if (AuthService.isAuthenticated && mounted) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
-      );
+      PostAuthRouter.navigateAfterAuth(context);
     }
   }
 
@@ -98,34 +92,26 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
       setState(() => _errorMessage = error);
     } else {
       HapticService.success();
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
-      );
+      PostAuthRouter.navigateAfterAuth(context);
     }
   }
 
   Future<void> _handleGoogleLogin() async {
     HapticService.selection();
     setState(() {
-      _isLoading = false;
+      _isLoading = true;
       _errorMessage = null;
     });
 
     try {
       await AuthService.signInWithGoogle();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Đang mở trang đăng nhập Google ở tab mới. Hãy đăng nhập và quay lại tab này!'),
-            backgroundColor: AppColors.primary,
-            duration: Duration(seconds: 4),
-          ),
-        );
+        setState(() => _isLoading = false);
       }
     } catch (e) {
       if (mounted) {
         setState(() {
+          _isLoading = false;
           _errorMessage = 'Không thể kết nối đến Google: ${e.toString()}';
         });
       }

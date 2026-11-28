@@ -1,9 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../gamification/presentation/daily_quests_widget.dart';
+import '../../ai_mentor/models/ai_mentor_models.dart';
+import '../../ai_mentor/presentation/ai_mentor_screen.dart';
+import '../../ai_mentor/presentation/widgets/ai_mentor_floating_button.dart';
+import '../../personalization/services/learner_profile_service.dart';
+import '../../personalization/services/learning_memory_service.dart';
 import '../data/mini_games_dataset.dart';
+import '../services/pvp_rank_service.dart';
 import 'collocation_hunter_screen.dart';
 import 'grammar_detective_screen.dart';
+import 'pvp_arena_screen.dart';
+import 'smart_review_screen.dart';
 import 'speed_vocab_screen.dart';
 
 class GameHubScreen extends StatefulWidget {
@@ -14,12 +24,40 @@ class GameHubScreen extends StatefulWidget {
 }
 
 class _GameHubScreenState extends State<GameHubScreen> {
-  GameDifficulty _selectedDifficulty = GameDifficulty.medium;
+  late CefrLevel _selectedCefr;
+  int _todayXp = 0;
+  int _rankPoints = 120;
+  int _weakWordsCount = 0;
+  PvpRankTier _rankTier = PvpRankTier.bronze;
+
+  GameDifficulty get _selectedDifficulty => _selectedCefr.toGameDifficulty();
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedCefr = LearnerProfileService.instance.current.cefrLevel;
+    _loadXp();
+  }
+
+  Future<void> _loadXp() async {
+    final prefs = await SharedPreferences.getInstance();
+    final points = await PvpRankService.getRankPoints();
+    final weakWords = await LearningMemoryService.instance.getActiveWeakWords(limit: 50);
+    if (mounted) {
+      setState(() {
+        _todayXp = prefs.getInt('today_xp') ?? 0;
+        _rankPoints = points;
+        _weakWordsCount = weakWords.length;
+        _rankTier = PvpRankTier.fromPoints(points);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
+      floatingActionButton: const AiMentorFloatingButton(initialMode: MentorMode.pvpWarmup),
       appBar: AppBar(
         title: const Text('Đấu trường Mini-Games'),
       ),
@@ -33,7 +71,7 @@ class _GameHubScreenState extends State<GameHubScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Difficulty Selector Pills
+            // CEFR Level Selector Pills (A1 -> C2)
             Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
@@ -42,13 +80,13 @@ class _GameHubScreenState extends State<GameHubScreen> {
                 border: Border.all(color: AppColors.borderCard),
               ),
               child: Row(
-                children: GameDifficulty.values.map((diff) {
-                  final isSelected = _selectedDifficulty == diff;
+                children: CefrLevel.values.map((lvl) {
+                  final isSelected = _selectedCefr == lvl;
                   return Expanded(
                     child: GestureDetector(
                       onTap: () {
                         HapticService.selection();
-                        setState(() => _selectedDifficulty = diff);
+                        setState(() => _selectedCefr = lvl);
                       },
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
@@ -59,7 +97,7 @@ class _GameHubScreenState extends State<GameHubScreen> {
                         ),
                         child: Center(
                           child: Text(
-                            diff.shortLabel,
+                            lvl.shortLabel,
                             style: TextStyle(
                               color: isSelected ? Colors.white : AppColors.textSecondary,
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
@@ -76,7 +114,7 @@ class _GameHubScreenState extends State<GameHubScreen> {
             const SizedBox(height: 8),
             Center(
               child: Text(
-                'Cấp độ: ${_selectedDifficulty.label}',
+                'Trình độ: ${_selectedCefr.label}',
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -85,7 +123,220 @@ class _GameHubScreenState extends State<GameHubScreen> {
               ),
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
+
+            // PvP 1v1 Arena Card
+            Container(
+              margin: const EdgeInsets.only(bottom: 20),
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF2E1020), Color(0xFFC85F78)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFC85F78).withOpacity(0.35),
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.bolt,
+                                color: Color(0xFFFBBF24), size: 14),
+                            SizedBox(width: 4),
+                            Text(
+                              'ĐỐI KHÁNG THỜI GIAN THỰC',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      // Rank Badge Pill
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withOpacity(0.25),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Row(
+                          children: [
+                            Text(_rankTier.badge, style: const TextStyle(fontSize: 12)),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${_rankTier.label} • $_rankPoints RP',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Đấu Trường 1v1 Thách Đấu',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Ghép cặp so tài phản xạ từ vựng 45 giây với bạn cùng lớp. Nhận cúp và bứt phá bảng xếp hạng!',
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.85),
+                      fontSize: 13,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Button 1: Tìm Đối Thủ (Đấu Rank PvP)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: const Color(0xFF9D174D),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      minimumSize: const Size.fromHeight(44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      elevation: 0,
+                    ),
+                    onPressed: () {
+                      HapticService.heavy();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PvpArenaScreen(
+                            difficulty: _selectedDifficulty,
+                            isPracticeBot: false,
+                          ),
+                        ),
+                      ).then((_) => _loadXp());
+                    },
+                    icon: const Icon(Icons.flash_on_rounded, size: 18),
+                    label: const Text(
+                      'Tìm Đối Thủ (Đấu Rank PvP) ⚔️',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Button 2: Luyện Tập Với AI Bot (Chỉ +EXP)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: BorderSide(color: Colors.white.withOpacity(0.6), width: 1.2),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      minimumSize: const Size.fromHeight(42),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      HapticService.medium();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PvpArenaScreen(
+                            difficulty: _selectedDifficulty,
+                            isPracticeBot: true,
+                          ),
+                        ),
+                      ).then((_) => _loadXp());
+                    },
+                    icon: const Icon(Icons.sports_martial_arts_rounded, size: 18, color: Colors.white),
+                    label: const Text(
+                      'Luyện Tập Giao Hữu (Không đổi Rank)',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Button 3: Khởi động 60s với Bạn đồng hành trước khi đấu PvP
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(36),
+                    ),
+                    onPressed: () {
+                      HapticService.selection();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AiMentorScreen(initialMode: MentorMode.pvpWarmup),
+                        ),
+                      ).then((_) => _loadXp());
+                    },
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 16, color: Color(0xFFFDE68A)),
+                    label: const Text(
+                      'Khởi động 60s trước khi vào đấu trường',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Daily Quests Card in Game Hub
+            DailyQuestsWidget(
+              todayXp: _todayXp,
+              onQuestsUpdated: () {
+                _loadXp();
+              },
+            ),
+            const SizedBox(height: 10),
+
+            _buildGameCard(
+              context: context,
+              title: 'Phòng Ôn Từ Hay Nhầm',
+              badge: _weakWordsCount > 0
+                  ? '$_weakWordsCount TỪ CẦN NHỚ • CÁ NHÂN HÓA'
+                  : 'CÁ NHÂN HÓA • SAI ĐÂU ÔN ĐÓ',
+              badgeColor: const Color(0xFFEA580C),
+              description:
+                  'Tổng hợp các từ bạn làm sai và từ đã lưu khi đọc Truyện Song ngữ để ôn lại trúng đích.',
+              icon: Icons.psychology_alt_rounded,
+              accentColor: const Color(0xFFEA580C),
+              onTap: () {
+                HapticService.medium();
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SmartReviewScreen()),
+                ).then((_) => _loadXp());
+              },
+            ),
+            const SizedBox(height: 16),
+
             _buildGameCard(
               context: context,
               title: 'Collocation Hunter',
@@ -100,7 +351,10 @@ class _GameHubScreenState extends State<GameHubScreen> {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => CollocationHunterScreen(difficulty: _selectedDifficulty),
+                    builder: (_) => CollocationHunterScreen(
+                      difficulty: _selectedDifficulty,
+                      cefrLevel: _selectedCefr,
+                    ),
                   ),
                 );
               },
@@ -120,7 +374,10 @@ class _GameHubScreenState extends State<GameHubScreen> {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => GrammarDetectiveScreen(difficulty: _selectedDifficulty),
+                    builder: (_) => GrammarDetectiveScreen(
+                      difficulty: _selectedDifficulty,
+                      cefrLevel: _selectedCefr,
+                    ),
                   ),
                 );
               },
@@ -129,10 +386,10 @@ class _GameHubScreenState extends State<GameHubScreen> {
             _buildGameCard(
               context: context,
               title: 'Speed Vocab',
-              badge: '5S • PHẢN XẠ NGHĨA TỪ',
+              badge: '15S/TỪ • PHẢN XẠ NGHĨA TỪ',
               badgeColor: AppColors.flameOrange,
               description:
-                  'Phản xạ thần tốc nghĩa từ vựng tiếng Việt. Trả lời dưới 1.5s để nhận thêm điểm thưởng Speed Bonus.',
+                  'Phản xạ nhanh nghĩa từ vựng tiếng Việt. Trả lời dưới 4.5s để nhận thêm điểm thưởng Speed Bonus.',
               icon: Icons.bolt_rounded,
               accentColor: AppColors.flameOrange,
               onTap: () {
@@ -140,7 +397,10 @@ class _GameHubScreenState extends State<GameHubScreen> {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => SpeedVocabScreen(difficulty: _selectedDifficulty),
+                    builder: (_) => SpeedVocabScreen(
+                      difficulty: _selectedDifficulty,
+                      cefrLevel: _selectedCefr,
+                    ),
                   ),
                 );
               },

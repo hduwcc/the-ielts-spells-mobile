@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../home/presentation/home_screen.dart';
+import 'post_auth_router.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -62,15 +62,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
       HapticService.success();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Đăng ký tài khoản học viên thành công!'),
+          content: Text('Đăng ký tài khoản học viên thành công! Hãy chọn linh vật đồng hành.'),
           backgroundColor: AppColors.success,
         ),
       );
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
-        (route) => false,
-      );
+      PostAuthRouter.navigateAfterAuth(context);
     }
   }
 

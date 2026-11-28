@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../personalization/models/mascot_models.dart';
+import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
+import '../../personalization/services/daily_routine_service.dart';
+import '../../personalization/services/learner_profile_service.dart';
 
 class GameResultDialog extends StatelessWidget {
   final String gameTitle;
@@ -25,6 +29,9 @@ class GameResultDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     AudioService.playLevelUp();
     HapticService.heavy();
+    DailyRoutineService.instance.markStepCompleted('GAME');
+    final mascotKind = LearnerProfileService.instance.current.mascotKind;
+    final pose = score >= 40 ? MascotPose.celebration : MascotPose.encouraging;
 
     return PopScope(
       canPop: false,
@@ -36,19 +43,7 @@ class GameResultDialog extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 76,
-                height: 76,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.18),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.emoji_events_rounded,
-                  color: AppColors.gold,
-                  size: 46,
-                ),
-              ),
+              SpellieMascotWidget(kind: mascotKind, pose: pose, size: 108),
               const SizedBox(height: 18),
               Text(
                 'Hoàn thành $gameTitle!',
@@ -78,7 +73,7 @@ class GameResultDialog extends StatelessWidget {
                   children: [
                     _buildStatItem('Điểm số', '$score', AppColors.primaryLight),
                     _buildStatItem('Max Combo', '$maxCombo🔥', AppColors.flameOrange),
-                    _buildStatItem('Kinh nghiệm', '+$xpEarned XP', AppColors.gold),
+                    _buildStatItem('Thưởng ngày', '+10 💎', const Color(0xFF2563EB)),
                   ],
                 ),
               ),

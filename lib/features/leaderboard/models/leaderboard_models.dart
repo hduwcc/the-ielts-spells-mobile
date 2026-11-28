@@ -4,6 +4,7 @@ class LeaderboardEntry {
   final int xp;
   final int streak;
   final String? avatarUrl;
+  final String? equippedTitle;
   final bool isMe;
 
   LeaderboardEntry({
@@ -12,6 +13,7 @@ class LeaderboardEntry {
     required this.xp,
     required this.streak,
     this.avatarUrl,
+    this.equippedTitle,
     this.isMe = false,
   });
 
@@ -22,6 +24,7 @@ class LeaderboardEntry {
       xp: json['xp'] ?? 0,
       streak: json['streak'] ?? 0,
       avatarUrl: json['avatarUrl'],
+      equippedTitle: json['equippedTitle']?.toString(),
       isMe: json['isMe'] ?? false,
     );
   }

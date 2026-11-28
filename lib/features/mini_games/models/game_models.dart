@@ -69,3 +69,17 @@ class SpeedVocabItem {
     );
   }
 }
+
+class PvpQuestionSet {
+  final String setId;
+  final String title;
+  final String topic;
+  final List<SpeedVocabItem> questions;
+
+  PvpQuestionSet({
+    required this.setId,
+    required this.title,
+    required this.topic,
+    required this.questions,
+  });
+}

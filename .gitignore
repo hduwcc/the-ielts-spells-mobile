@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Node tooling (pnpm dev:mobile helper)
+node_modules/
+

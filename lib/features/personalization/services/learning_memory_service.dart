@@ -1,0 +1,200 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/personalization_models.dart';
+
+class LearningMemoryService {
+  LearningMemoryService._();
+  static final LearningMemoryService instance = LearningMemoryService._();
+
+  static const String _weakWordsKey = 'weak_words_vault_v1';
+  static const String _skillStatsKey = 'skill_accuracy_stats_v1';
+  static const int _maxStoredEntries = 150;
+
+  final ValueNotifier<int> revisionNotifier = ValueNotifier<int>(0);
+
+  Future<List<WeakWordEntry>> getAllEntries() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_weakWordsKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((e) => WeakWordEntry.fromJson(Map<String, dynamic>.from(e)))
+            .where((e) => e.word.trim().isNotEmpty)
+            .toList();
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<void> _saveEntries(List<WeakWordEntry> list) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = list.take(_maxStoredEntries).map((e) => e.toJson()).toList();
+    await prefs.setString(_weakWordsKey, jsonEncode(trimmed));
+    revisionNotifier.value++;
+  }
+
+  Future<List<WeakWordEntry>> getActiveWeakWords({int limit = 30}) async {
+    final all = await getAllEntries();
+    final active = all.where((e) => !e.isResolved).toList()
+      ..sort((a, b) {
+        final m = b.mistakeCount.compareTo(a.mistakeCount);
+        if (m != 0) return m;
+        return b.updatedAt.compareTo(a.updatedAt);
+      });
+    return active.take(limit).toList();
+  }
+
+  Future<Set<String>> getWeakWordSetLower() async {
+    final active = await getActiveWeakWords(limit: 120);
+    return active.map((e) => e.word.toLowerCase().trim()).toSet();
+  }
+
+  Future<void> recordMistake({
+    required String word,
+    required String meaningVi,
+    required String source,
+    String cefr = 'B1',
+  }) async {
+    final cleanWord = word.trim();
+    if (cleanWord.isEmpty) return;
+
+    final list = List<WeakWordEntry>.from(await getAllEntries());
+    final idx = list.indexWhere((e) => e.word.toLowerCase() == cleanWord.toLowerCase());
+    if (idx >= 0) {
+      final old = list[idx];
+      list[idx] = old.copyWith(
+        meaningVi: meaningVi.isNotEmpty ? meaningVi : old.meaningVi,
+        source: source,
+        cefr: cefr,
+        mistakeCount: old.mistakeCount + 1,
+        streakCorrect: 0,
+        updatedAt: DateTime.now(),
+      );
+    } else {
+      list.insert(
+        0,
+        WeakWordEntry(
+          word: cleanWord,
+          meaningVi: meaningVi,
+          source: source,
+          cefr: cefr,
+          mistakeCount: 1,
+          streakCorrect: 0,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    }
+    await _saveEntries(list);
+    await _incrementSkillStats(source: source, isCorrect: false);
+  }
+
+  Future<void> recordCorrect({
+    required String word,
+    required String source,
+  }) async {
+    final cleanWord = word.trim();
+    if (cleanWord.isNotEmpty) {
+      final list = List<WeakWordEntry>.from(await getAllEntries());
+      final idx = list.indexWhere((e) => e.word.toLowerCase() == cleanWord.toLowerCase());
+      if (idx >= 0) {
+        final old = list[idx];
+        list[idx] = old.copyWith(
+          streakCorrect: old.streakCorrect + 1,
+          updatedAt: DateTime.now(),
+        );
+        await _saveEntries(list);
+      }
+    }
+    await _incrementSkillStats(source: source, isCorrect: true);
+  }
+
+  /// Adds words looked up / saved from stories so Smart Review surfaces them too.
+  Future<void> recordStoryLookup({
+    required String word,
+    required String meaningVi,
+    String cefr = 'B1',
+  }) async {
+    final cleanWord = word.trim();
+    if (cleanWord.isEmpty) return;
+    final list = List<WeakWordEntry>.from(await getAllEntries());
+    final idx = list.indexWhere((e) => e.word.toLowerCase() == cleanWord.toLowerCase());
+    if (idx >= 0) {
+      final old = list[idx];
+      list[idx] = old.copyWith(
+        meaningVi: meaningVi.isNotEmpty ? meaningVi : old.meaningVi,
+        streakCorrect: 0,
+        updatedAt: DateTime.now(),
+      );
+    } else {
+      list.insert(
+        0,
+        WeakWordEntry(
+          word: cleanWord,
+          meaningVi: meaningVi,
+          source: 'STORY',
+          cefr: cefr,
+          mistakeCount: 1,
+          streakCorrect: 0,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    }
+    await _saveEntries(list);
+  }
+
+  Future<SkillStats> getSkillStats() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_skillStatsKey);
+    if (raw == null || raw.isEmpty) return const SkillStats();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return SkillStats.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {}
+    return const SkillStats();
+  }
+
+  Future<void> _incrementSkillStats({
+    required String source,
+    required bool isCorrect,
+  }) async {
+    final current = await getSkillStats();
+    final s = source.toUpperCase();
+    SkillStats next = current;
+    if (s == 'COLLOCATION') {
+      next = SkillStats(
+        vocabCorrect: current.vocabCorrect,
+        vocabTotal: current.vocabTotal,
+        collocationCorrect: current.collocationCorrect + (isCorrect ? 1 : 0),
+        collocationTotal: current.collocationTotal + 1,
+        grammarCorrect: current.grammarCorrect,
+        grammarTotal: current.grammarTotal,
+      );
+    } else if (s == 'GRAMMAR') {
+      next = SkillStats(
+        vocabCorrect: current.vocabCorrect,
+        vocabTotal: current.vocabTotal,
+        collocationCorrect: current.collocationCorrect,
+        collocationTotal: current.collocationTotal,
+        grammarCorrect: current.grammarCorrect + (isCorrect ? 1 : 0),
+        grammarTotal: current.grammarTotal + 1,
+      );
+    } else if (s == 'SPEED_VOCAB' || s == 'SMART_REVIEW') {
+      next = SkillStats(
+        vocabCorrect: current.vocabCorrect + (isCorrect ? 1 : 0),
+        vocabTotal: current.vocabTotal + 1,
+        collocationCorrect: current.collocationCorrect,
+        collocationTotal: current.collocationTotal,
+        grammarCorrect: current.grammarCorrect,
+        grammarTotal: current.grammarTotal,
+      );
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_skillStatsKey, jsonEncode(next.toJson()));
+  }
+}

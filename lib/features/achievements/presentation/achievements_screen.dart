@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../gamification/presentation/daily_quests_widget.dart';
+import '../../mini_games/services/pvp_rank_service.dart';
 
 class AchievementsScreen extends StatefulWidget {
   const AchievementsScreen({super.key});
@@ -12,6 +14,8 @@ class AchievementsScreen extends StatefulWidget {
 class _AchievementsScreenState extends State<AchievementsScreen> {
   int _streakDays = 0;
   int _totalXp = 0;
+  int _rankPoints = 120;
+  PvpRankTier _rankTier = PvpRankTier.bronze;
 
   @override
   void initState() {
@@ -19,6 +23,17 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     final user = AuthService.currentUser;
     _streakDays = user?.streakDays ?? 0;
     _totalXp = user?.totalXp ?? 0;
+    _loadRank();
+  }
+
+  Future<void> _loadRank() async {
+    final points = await PvpRankService.getRankPoints();
+    if (mounted) {
+      setState(() {
+        _rankPoints = points;
+        _rankTier = PvpRankTier.fromPoints(points);
+      });
+    }
   }
 
   String get _levelTitle {
@@ -118,7 +133,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Tổng tích lũy: $_totalXp XP',
+                        'Chuỗi học: $_streakDays ngày • Hạng: ${_rankTier.label} ($_rankPoints RP)',
                         style: const TextStyle(fontSize: 12, color: Color(0xFF78350F)),
                       ),
                     ],
@@ -126,7 +141,79 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+
+            // Daily Quests entry tile in Achievements
+            GestureDetector(
+              onTap: () {
+                DailyQuestsWidget.showModal(
+                  context,
+                  todayXp: _totalXp,
+                  onQuestsUpdated: () => setState(() {}),
+                );
+              },
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFF3E8EC)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.02),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.military_tech,
+                        color: Color(0xFFD97706),
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Nhiệm vụ hàng ngày & Rương thưởng',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Xem tiến độ & nhận Kim cương, Khiên Đóng Băng',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF6B7280),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 15,
+                      color: Color(0xFF9CA3AF),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
 
             const Text(
               '✦ Huy hiệu danh dự',
@@ -143,20 +230,20 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
               isUnlocked: streakUnlocked,
               progress: streakUnlocked ? 1.0 : (_streakDays / 7.0).clamp(0.0, 1.0),
               progressText: streakUnlocked ? 'Đã hoàn thành xuất sắc' : '$_streakDays / 7 ngày',
-              rewardXp: '+100 XP',
+              rewardXp: 'Mốc 7 ngày',
             ),
             const SizedBox(height: 12),
 
-            // Badge 2: Bậc thầy từ vựng SRS
+            // Badge 2: Bậc thầy từ vựng
             _buildBadgeCard(
-              title: 'Bậc thầy từ vựng SRS',
-              description: 'Chinh phục 50 từ vựng ở trạng thái Đã thuộc (Mastered).',
+              title: 'Bậc thầy từ vựng',
+              description: 'Chinh phục 50 từ vựng ở trạng thái Đã thuộc.',
               icon: Icons.auto_stories_rounded,
               iconColor: AppColors.freezeBlue,
               isUnlocked: vocabUnlocked,
               progress: vocabUnlocked ? 1.0 : 0.0,
               progressText: vocabUnlocked ? 'Đã hoàn thành' : 'Chưa có từ thuộc',
-              rewardXp: '+150 XP',
+              rewardXp: 'Mốc 50 từ',
             ),
             const SizedBox(height: 12),
 
@@ -169,20 +256,20 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
               isUnlocked: gameUnlocked,
               progress: gameUnlocked ? 1.0 : 0.0,
               progressText: gameUnlocked ? 'Đã mở khóa' : '0 / 10 combo',
-              rewardXp: '+80 XP',
+              rewardXp: 'Combo 10x',
             ),
             const SizedBox(height: 12),
 
-            // Badge 4: Nhà hùng biện Quick Speaking
+            // Badge 4: Nhà hùng biện
             _buildBadgeCard(
-              title: 'Nhà hùng biện Quick Speaking',
-              description: 'Thực hành nói 10 chủ đề Speaking liên tiếp với AI.',
+              title: 'Nhà hùng biện Tự tin',
+              description: 'Thực hành nói 10 chủ đề liên tiếp.',
               icon: Icons.mic_rounded,
               iconColor: AppColors.primary,
               isUnlocked: speakingUnlocked,
               progress: speakingUnlocked ? 1.0 : 0.0,
               progressText: speakingUnlocked ? 'Đã mở khóa' : '0 / 10 bài nói',
-              rewardXp: '+200 XP',
+              rewardXp: '10 bài nói',
             ),
             const SizedBox(height: 12),
 
@@ -195,7 +282,21 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
               isUnlocked: rankUnlocked,
               progress: 0.0,
               progressText: 'Cần tham gia lớp học',
-              rewardXp: '+250 XP',
+              rewardXp: 'Top 3 Lớp',
+            ),
+            const SizedBox(height: 12),
+
+            // Badge 6: Bậc Rank Đấu Trường 1v1
+            _buildBadgeCard(
+              title: 'Vinh Quang Đấu Trường: Bậc ${_rankTier.label}',
+              description:
+                  'Chinh phục Đấu trường 1v1 Thách Đấu. Bậc rank hiện tại: ${_rankTier.badge} ${_rankTier.label} ($_rankPoints RP).',
+              icon: Icons.emoji_events_rounded,
+              iconColor: _rankTier.color,
+              isUnlocked: _rankPoints >= 300,
+              progress: (_rankPoints / 1500).clamp(0.0, 1.0),
+              progressText: '$_rankPoints / 1500 RP (Cao Thủ)',
+              rewardXp: 'Hạng ${_rankTier.label}',
             ),
           ],
         ),

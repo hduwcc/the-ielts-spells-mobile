@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../bilingual_stories/data/bilingual_story_repository.dart';
+import '../../mini_games/presentation/smart_review_screen.dart';
+import '../../personalization/models/personalization_models.dart';
+import '../../personalization/services/learner_profile_service.dart';
+import '../../personalization/services/learning_memory_service.dart';
 
 class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({super.key});
@@ -20,6 +25,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   int _streakDays = 0;
   double _targetBand = 7.0;
   double? _currentBand;
+  SkillStats _skillStats = const SkillStats();
+  List<WeakWordEntry> _weakWords = const [];
+  int _completedStoriesCount = 0;
+  int _totalStoriesCount = 91;
 
   final Map<String, int> _dailyMinutes = {
     'T2': 0,
@@ -74,6 +83,16 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       _newWords = notebook['totalCards'] != null
           ? ((notebook['totalCards'] as int) - _masteredWords - _reviewingWords - _learningWords).clamp(0, 999)
           : 0;
+
+      // Personalization & 4-pillar memory stats
+      _skillStats = await LearningMemoryService.instance.getSkillStats();
+      _weakWords = await LearningMemoryService.instance.getActiveWeakWords(limit: 5);
+      final doneStories = await BilingualStoryRepository.instance.getCompletedIds();
+      final allStories = await BilingualStoryRepository.instance.loadStories();
+      _completedStoriesCount = doneStories.length;
+      if (allStories.isNotEmpty) {
+        _totalStoriesCount = allStories.length;
+      }
     } catch (_) {
       _streakDays = AuthService.currentUser?.streakDays ?? 0;
       _targetBand = AuthService.currentUser?.targetBand ?? 7.0;
@@ -304,6 +323,92 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     _buildSkillRow('Writing', 'Chưa có kết quả test', 0.0),
                     const SizedBox(height: 12),
                     _buildSkillRow('Speaking', 'Chưa có kết quả test', 0.0),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // Personalized 4-Pillar Competence & Weak Words Vault
+              Text(
+                '✦ Bản đồ Năng lực Cá nhân (${LearnerProfileService.instance.current.cefrLevel.name.toUpperCase()})',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.borderCard),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildProgressRow(
+                      'Từ vựng phản xạ (Speed Vocab)',
+                      _skillStats.vocabAccuracy,
+                      _skillStats.vocabTotal > 0 ? '${(_skillStats.vocabAccuracy * 100).round()}%' : 'Chưa chơi',
+                      AppColors.primary,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildProgressRow(
+                      'Cụm từ học thuật (Collocation)',
+                      _skillStats.collocationAccuracy,
+                      _skillStats.collocationTotal > 0 ? '${(_skillStats.collocationAccuracy * 100).round()}%' : 'Chưa chơi',
+                      AppColors.success,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildProgressRow(
+                      'Ngữ pháp (Grammar Detective)',
+                      _skillStats.grammarAccuracy,
+                      _skillStats.grammarTotal > 0 ? '${(_skillStats.grammarAccuracy * 100).round()}%' : 'Chưa chơi',
+                      AppColors.gold,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildProgressRow(
+                      'Truyện Song Ngữ đã hoàn thành',
+                      _totalStoriesCount > 0 ? (_completedStoriesCount / _totalStoriesCount).clamp(0.0, 1.0) : 0.0,
+                      '$_completedStoriesCount/$_totalStoriesCount truyện',
+                      AppColors.freezeBlue,
+                    ),
+                    if (_weakWords.isNotEmpty) ...[
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 14),
+                        child: Divider(color: AppColors.borderLight),
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Từ hay nhầm cần ôn lại:',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const SmartReviewScreen()),
+                              ).then((_) => _loadAnalytics());
+                            },
+                            child: const Text('Ôn ngay →'),
+                          ),
+                        ],
+                      ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _weakWords.map((w) {
+                          return Chip(
+                            backgroundColor: AppColors.orangePillBg,
+                            side: BorderSide(color: AppColors.orangePillText.withOpacity(0.3)),
+                            label: Text(
+                              '${w.word} (${w.mistakeCount}x)',
+                              style: const TextStyle(fontSize: 11.5, color: AppColors.orangePillText, fontWeight: FontWeight.w600),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
                   ],
                 ),
               ),

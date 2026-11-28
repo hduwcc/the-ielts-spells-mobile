@@ -13,10 +13,10 @@ class AppConfig {
   // Backend API Base URL
   static String get apiBaseUrl {
     if (kIsWeb) {
-      return 'http://localhost:8080/api/v1';
+      return 'http://localhost:8081/api/v1';
     }
     // Default Android emulator loopback
-    return 'http://10.0.2.2:8080/api/v1';
+    return 'http://10.0.2.2:8081/api/v1';
   }
 
   // Gamification Constants

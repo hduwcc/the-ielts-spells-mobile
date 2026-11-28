@@ -4,9 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../config/app_config.dart';
 import '../network/api_client.dart';
+import '../../features/gamification/services/economy_service.dart';
+import '../../features/personalization/services/learner_profile_service.dart';
 
 class UserModel {
   final String id;
@@ -167,6 +168,18 @@ class AuthService {
         await prefs.setString(_tokenKey, token);
         await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
+        await ApiClient.completeStudentOnboarding(fullName: fullName);
+        try {
+          final refreshed = await Supabase.instance.client.auth.refreshSession();
+          final refreshedToken = refreshed.session?.accessToken;
+          if (refreshedToken != null && refreshedToken.isNotEmpty) {
+            _accessToken = refreshedToken;
+            ApiClient.setAuthToken(refreshedToken);
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(_tokenKey, refreshedToken);
+          }
+        } catch (_) {}
+
         await syncStudentProfileWithBackend();
         return;
       }
@@ -185,6 +198,7 @@ class AuthService {
           _currentUser = null;
         }
       }
+      await ApiClient.completeStudentOnboarding(fullName: _currentUser?.fullName);
     } else {
       // Không có token -> Người dùng chưa đăng nhập (KHÔNG TẠO USER GIẢ)
       _currentUser = null;
@@ -192,7 +206,7 @@ class AuthService {
     }
   }
 
-  /// Đăng nhập bằng Google OAuth thật qua Supabase
+  /// Đăng nhập bằng Google OAuth thật qua Supabase (Tự động tạo tài khoản mới nếu chưa có)
   static Future<bool> signInWithGoogle({String? redirectUrl}) async {
     if (!isSupabaseInitialized) {
       await Supabase.initialize(
@@ -204,15 +218,10 @@ class AuthService {
     final targetRedirect = redirectUrl ?? (kIsWeb ? Uri.base.origin : 'io.supabase.theieltsspells://login-callback/');
 
     if (kIsWeb) {
-      final res = await Supabase.instance.client.auth.getOAuthSignInUrl(
-        provider: OAuthProvider.google,
+      return await Supabase.instance.client.auth.signInWithOAuth(
+        OAuthProvider.google,
         redirectTo: targetRedirect,
-      );
-
-      return await launchUrl(
-        Uri.parse(res.url),
-        mode: LaunchMode.externalApplication,
-        webOnlyWindowName: '_blank',
+        authScreenLaunchMode: LaunchMode.platformDefault,
       );
     } else {
       return await Supabase.instance.client.auth.signInWithOAuth(
@@ -263,7 +272,8 @@ class AuthService {
       await prefs.setString(_tokenKey, token);
       await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
-      // Đồng bộ onboarding và lấy thông tin thật từ Spring Boot backend nếu có
+      // Tự động khởi tạo hồ sơ học viên trên Backend nếu chưa có & lấy thông tin thật
+      await ApiClient.completeStudentOnboarding(fullName: fullName);
       await syncStudentProfileWithBackend();
 
       return null; // Thành công
@@ -307,6 +317,7 @@ class AuthService {
         await prefs.setString(_tokenKey, token);
         await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
+        await ApiClient.completeStudentOnboarding(fullName: fullName.trim());
         await syncStudentProfileWithBackend();
       }
 
@@ -342,6 +353,15 @@ class AuthService {
           courseName = first['courseName'];
         }
 
+        final prefs = await SharedPreferences.getInstance();
+        final localXp = prefs.getInt('student_total_xp') ?? 0;
+        final baseBackendXp = (metrics?['completedAttempts'] as num? ?? 0).toInt() * 30;
+        final finalTotalXp = baseBackendXp > localXp ? baseBackendXp : localXp;
+
+        final localStreak = prefs.getInt('student_streak_days') ?? 0;
+        final backendStreak = (metrics?['currentStreakDays'] as num?)?.toInt() ?? 0;
+        final finalStreak = backendStreak > localStreak ? backendStreak : localStreak;
+
         _currentUser = UserModel(
           id: profile['id'] ?? _currentUser?.id ?? '',
           email: profile['email'] ?? _currentUser?.email ?? '',
@@ -352,16 +372,85 @@ class AuthService {
           avatarUrl: profile['avatarPath'],
           enrolledCourseCode: courseCode, // Thật 100%, nếu rỗng là null
           enrolledCourseName: courseName,
-          totalXp: (metrics?['completedAttempts'] as num? ?? 0).toInt() * 30,
-          streakDays: (metrics?['currentStreakDays'] as num?)?.toInt() ?? 0,
+          totalXp: finalTotalXp,
+          streakDays: finalStreak,
         );
 
-        final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
       }
     } catch (_) {
       // Backend offline hoặc chưa có profile, giữ nguyên thông tin hiện tại
     }
+  }
+
+  /// Cộng điểm kinh nghiệm (XP) và cập nhật chuỗi học (Streak) thật cho học viên
+  static Future<void> addEarnedXpAndRecordStreak(int earnedXp) async {
+    if (earnedXp <= 0) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final now = DateTime.now();
+      final todayStr = now.toIso8601String().split('T')[0];
+
+      // 1. Cập nhật XP hôm nay
+      final savedTodayDate = prefs.getString('activity_today_date') ?? '';
+      int currentTodayXp = (savedTodayDate == todayStr)
+          ? (prefs.getInt('activity_today_xp') ?? 0)
+          : 0;
+      currentTodayXp += earnedXp;
+      await prefs.setString('activity_today_date', todayStr);
+      await prefs.setInt('activity_today_xp', currentTodayXp);
+
+      // 2. Cập nhật chuỗi Streak ngày liên tiếp
+      final lastActiveDate = prefs.getString('last_active_date');
+      int currentStreak = prefs.getInt('student_streak_days') ??
+          _currentUser?.streakDays ??
+          0;
+
+      if (lastActiveDate == null) {
+        currentStreak = 1;
+      } else if (lastActiveDate != todayStr) {
+        final lastDate = DateTime.tryParse(lastActiveDate);
+        if (lastDate != null) {
+          final diff = DateTime(now.year, now.month, now.day)
+              .difference(DateTime(lastDate.year, lastDate.month, lastDate.day))
+              .inDays;
+          if (diff == 1) {
+            currentStreak += 1;
+          } else if (diff > 1) {
+            currentStreak = 1;
+          }
+        } else {
+          currentStreak = 1;
+        }
+      }
+      await prefs.setString('last_active_date', todayStr);
+      await prefs.setInt('student_streak_days', currentStreak);
+
+      // 3. Cập nhật tổng điểm XP
+      int totalXp = prefs.getInt('student_total_xp') ??
+          _currentUser?.totalXp ??
+          0;
+      totalXp += earnedXp;
+      await prefs.setInt('student_total_xp', totalXp);
+
+      // 4. Đồng bộ UserModel trên bộ nhớ
+      if (_currentUser != null) {
+        _currentUser = UserModel(
+          id: _currentUser!.id,
+          email: _currentUser!.email,
+          fullName: _currentUser!.fullName,
+          studentCode: _currentUser!.studentCode,
+          currentBand: _currentUser!.currentBand,
+          targetBand: _currentUser!.targetBand,
+          avatarUrl: _currentUser!.avatarUrl,
+          enrolledCourseCode: _currentUser!.enrolledCourseCode,
+          enrolledCourseName: _currentUser!.enrolledCourseName,
+          totalXp: totalXp,
+          streakDays: currentStreak,
+        );
+        await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
+      }
+    } catch (_) {}
   }
 
   /// Đăng xuất tài khoản an toàn
@@ -378,6 +467,8 @@ class AuthService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_userKey);
+    LearnerProfileService.instance.resetInMemory();
+    EconomyService.instance.resetInMemory();
   }
 
   /// Chuyển đổi mã lỗi Supabase sang Tiếng Việt chuẩn web

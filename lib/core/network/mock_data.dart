@@ -225,35 +225,6 @@ class MockData {
             'Frankly speaking, I gravitate toward solitude whenever I feel the urge to decompress. Engaging in solitary pastimes allows me to regain mental clarity after an overwhelming week.',
       };
 
-  // 10. Weekly Leaderboards
-  static Map<String, dynamic> get courseLeaderboard => {
-        'courseId': 'course_lr_2605_001',
-        'courseName': 'IELTS Chuyên sâu L/R 6.5+ (LR-2605-001)',
-        'weekStartDate': '2026-11-02',
-        'myRank': 3,
-        'leaderboard': [
-          {'rank': 1, 'name': 'Nguyễn Hà My', 'xp': 680, 'streak': 21, 'avatarUrl': null},
-          {'rank': 2, 'name': 'Trần Gia Bảo', 'xp': 590, 'streak': 15, 'avatarUrl': null},
-          {'rank': 3, 'name': 'Bạn (Học viên)', 'xp': 495, 'streak': 14, 'avatarUrl': null, 'isMe': true},
-          {'rank': 4, 'name': 'Lê Minh Khôi', 'xp': 420, 'streak': 9, 'avatarUrl': null},
-          {'rank': 5, 'name': 'Vũ Thảo Vy', 'xp': 380, 'streak': 12, 'avatarUrl': null},
-          {'rank': 6, 'name': 'Đặng Quốc Huy', 'xp': 310, 'streak': 6, 'avatarUrl': null},
-        ],
-      };
-
-  static Map<String, dynamic> get globalLeaderboard => {
-        'weekStartDate': '2026-11-02',
-        'myRank': 18,
-        'leaderboard': [
-          {'rank': 1, 'name': 'Hoàng Yến Nhi (K26)', 'xp': 1420, 'streak': 65, 'avatarUrl': null},
-          {'rank': 2, 'name': 'Phạm Tuấn Anh (K25)', 'xp': 1250, 'streak': 48, 'avatarUrl': null},
-          {'rank': 3, 'name': 'Nguyễn Thu Trang (K27)', 'xp': 1180, 'streak': 42, 'avatarUrl': null},
-          {'rank': 4, 'name': 'Đỗ Đức Thắng (K26)', 'xp': 990, 'streak': 35, 'avatarUrl': null},
-          {'rank': 5, 'name': 'Bùi Ngọc Lan (K26)', 'xp': 950, 'streak': 30, 'avatarUrl': null},
-          {'rank': 18, 'name': 'Bạn (Học viên)', 'xp': 495, 'streak': 14, 'avatarUrl': null, 'isMe': true},
-        ],
-      };
-
   // 11. Curated Decks from Web Platform
   static List<Map<String, dynamic>> get defaultCuratedDecks => [
         {

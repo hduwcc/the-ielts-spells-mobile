@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/network/mock_data.dart';
 import '../models/streak_model.dart';
 import 'freeze_shield_dialog.dart';
 
@@ -17,7 +16,19 @@ class StreakCalendarModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final history = MockData.streakCalendarHistory;
+    final now = DateTime.now();
+    final List<Map<String, dynamic>> history = [];
+    final int streakCount = streak.currentStreak;
+    for (int i = 27; i >= 0; i--) {
+      final d = now.subtract(Duration(days: i));
+      final dateStr = d.toIso8601String().split('T')[0];
+      final bool isWithinStreak = i < streakCount;
+      history.add({
+        'date': dateStr,
+        'status': isWithinStreak ? 'COMPLETED' : 'INCOMPLETE',
+        'xp': isWithinStreak ? (i == 0 ? streak.todayXp : 30) : 0,
+      });
+    }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -146,7 +157,7 @@ class StreakCalendarModal extends StatelessWidget {
                                   color: AppColors.freezeBlue, size: 18),
                               SizedBox(width: 4),
                               Text(
-                                'Nạp khiên (200 XP)',
+                                'Mua khiên bảo vệ',
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
@@ -192,7 +203,8 @@ class StreakCalendarModal extends StatelessWidget {
                 }
 
                 return Tooltip(
-                  message: '${item['date']}: $status (${item['xp']} XP)',
+                  message:
+                      '${item['date']}: ${isCompleted ? "Hoàn thành" : (isFrozen ? "Dùng khiên" : "Chưa học")}',
                   child: Container(
                     width: 38,
                     height: 38,

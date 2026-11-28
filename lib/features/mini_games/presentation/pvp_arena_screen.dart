@@ -1,0 +1,1858 @@
+import 'dart:async';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/audio_service.dart';
+import '../../../core/services/auth_service.dart';
+import '../../../core/services/haptic_service.dart';
+import '../../friends/presentation/user_profile_modal.dart';
+import '../../gamification/services/economy_service.dart';
+import '../../gamification/services/quest_service.dart';
+import '../data/mini_games_dataset.dart';
+import '../data/pvp_questions_dataset.dart';
+import '../models/game_models.dart';
+import '../services/pvp_rank_service.dart';
+import 'widgets/rank_avatar_frame.dart';
+
+enum PvpState { matching, versus, playing, finished }
+
+class PvpArenaScreen extends StatefulWidget {
+  final GameDifficulty difficulty;
+  final bool isPracticeBot;
+  final String? customRoomCode;
+  final String? customOpponentName;
+
+  const PvpArenaScreen({
+    super.key,
+    this.difficulty = GameDifficulty.medium,
+    this.isPracticeBot = false,
+    this.customRoomCode,
+    this.customOpponentName,
+  });
+
+  @override
+  State<PvpArenaScreen> createState() => _PvpArenaScreenState();
+}
+
+class _PvpArenaScreenState extends State<PvpArenaScreen>
+    with TickerProviderStateMixin {
+  PvpState _state = PvpState.matching;
+
+  // Matchmaking State (Count up: 1s, 2s, 3s...)
+  int _searchElapsedSeconds = 0;
+  Timer? _matchmakingTimer;
+  RealtimeChannel? _supabaseChannel;
+  bool _isRealOpponent = false;
+  late AnimationController _radarController;
+
+  // Rank & Surrender State
+  PvpRankResult? _rankResult;
+  bool _isSurrendered = false;
+
+  // Opponent Details
+  late Map<String, dynamic> _opponent;
+
+  // Question & Match Data
+  PvpQuestionSet? _currentSet;
+  List<SpeedVocabItem> _questions = [];
+  int _questionIndex = 0;
+  List<String> _currentOptions = [];
+  String? _selectedOption;
+  bool? _isCurrentAnswerCorrect;
+  bool _isOptionLocked = false;
+
+  // Match Stats
+  int _myScore = 0;
+  int _myCombo = 0;
+  int _myMaxCombo = 0;
+  int _myCorrectCount = 0;
+  int _opponentScore = 0;
+  int _opponentCombo = 0;
+
+  // Timers
+  int _timeLeft = 45;
+  Timer? _gameTimer;
+  Timer? _opponentTimer;
+  int _versusCountdown = 3;
+  Timer? _versusTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _radarController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 3),
+    );
+
+    if (widget.isPracticeBot) {
+      // Chế độ Luyện tập với Bot ở ngoài Menu -> Vào thẳng trận với Máy
+      _matchWithBot();
+    } else {
+      _radarController.repeat();
+      _startMatchmaking();
+    }
+  }
+
+  @override
+  void dispose() {
+    _cancelMatchmaking();
+    _gameTimer?.cancel();
+    _opponentTimer?.cancel();
+    _versusTimer?.cancel();
+    _radarController.dispose();
+    super.dispose();
+  }
+
+  void _cancelMatchmaking() {
+    _matchmakingTimer?.cancel();
+    _leaveSupabaseLobby();
+  }
+
+  Future<void> _leaveSupabaseLobby() async {
+    try {
+      if (AuthService.isSupabaseInitialized && _supabaseChannel != null) {
+        await Supabase.instance.client.removeChannel(_supabaseChannel!);
+        _supabaseChannel = null;
+      }
+    } catch (_) {}
+  }
+
+  void _resetMatchData() {
+    _myScore = 0;
+    _myCombo = 0;
+    _myMaxCombo = 0;
+    _myCorrectCount = 0;
+    _opponentScore = 0;
+    _opponentCombo = 0;
+    _timeLeft = 45;
+    _versusCountdown = 3;
+    _questionIndex = 0;
+    _selectedOption = null;
+    _isCurrentAnswerCorrect = null;
+    _isOptionLocked = false;
+    _isSurrendered = false;
+    _rankResult = null;
+    _searchElapsedSeconds = 0;
+  }
+
+  String _formatSearchTime(int totalSeconds) {
+    final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  PvpRankTier _getOpponentRankTier() {
+    switch (widget.difficulty) {
+      case GameDifficulty.easy:
+        return PvpRankTier.silver;
+      case GameDifficulty.medium:
+        return PvpRankTier.gold;
+      case GameDifficulty.hard:
+        return PvpRankTier.diamond;
+    }
+  }
+
+  // =========================================================================
+  // 1. REAL-TIME MATCHMAKING & 30S SMART BOT FALLBACK
+  // =========================================================================
+
+  void _startMatchmaking() {
+    _resetMatchData();
+    setState(() {
+      _state = PvpState.matching;
+      _searchElapsedSeconds = 0;
+      _isRealOpponent = false;
+    });
+
+    _joinSupabaseRealtimeLobby();
+
+    // Timer counting up from 1s -> ...
+    // After 30 seconds of searching, seamlessly fallback to AI Bot
+    _matchmakingTimer?.cancel();
+    _matchmakingTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      setState(() => _searchElapsedSeconds++);
+      if (_searchElapsedSeconds >= 30) {
+        timer.cancel();
+        // 30 seconds reached -> Auto fallback to Smart AI Bot calibrated to difficulty
+        _matchWithBot();
+      }
+    });
+  }
+
+  Future<void> _joinSupabaseRealtimeLobby() async {
+    if (!AuthService.isSupabaseInitialized) return;
+
+    try {
+      final user = AuthService.currentUser;
+      final myId = user?.id ?? 'guest_${Random().nextInt(99999)}';
+      final myName = user?.fullName ?? 'Học viên';
+      final myBand = widget.difficulty == GameDifficulty.easy
+          ? '5.5'
+          : widget.difficulty == GameDifficulty.medium
+              ? '6.5'
+              : '7.5';
+
+      final roomName = (widget.customRoomCode != null && widget.customRoomCode!.isNotEmpty)
+          ? 'pvp_challenge_${widget.customRoomCode}'
+          : 'pvp_lobby_${widget.difficulty.name}';
+      _supabaseChannel = Supabase.instance.client.channel(roomName);
+
+      _supabaseChannel!
+          .onBroadcast(
+            event: 'pvp_match_broadcast',
+            callback: (payload) {
+              if (!mounted || _state != PvpState.matching) return;
+              final targetId = payload['targetId'];
+              final fromId = payload['fromId'];
+              if (targetId == myId || (targetId == 'all' && fromId != myId)) {
+                // Real player matched!
+                _matchmakingTimer?.cancel();
+                _isRealOpponent = true;
+                _opponent = {
+                  'name': payload['fromName'] ?? 'Học viên online',
+                  'avatarChar': (payload['fromName'] as String?)?.isNotEmpty == true
+                      ? (payload['fromName'] as String)[0].toUpperCase()
+                      : 'H',
+                  'band': payload['fromBand'] ?? myBand,
+                  'isBot': false,
+                };
+                _startVersus();
+              }
+            },
+          )
+          .subscribe((status, [error]) async {
+            if (status == RealtimeSubscribeStatus.subscribed) {
+              // Send greeting broadcast to looking players
+              await _supabaseChannel!.sendBroadcastMessage(
+                event: 'pvp_match_broadcast',
+                payload: {
+                  'targetId': 'all',
+                  'fromId': myId,
+                  'fromName': myName,
+                  'fromBand': myBand,
+                },
+              );
+            }
+          });
+    } catch (e) {
+      debugPrint('Realtime matchmaking fallback to bot timer: $e');
+    }
+  }
+
+  void _matchWithBot() {
+    _cancelMatchmaking();
+    _resetMatchData();
+    _isRealOpponent = false;
+    _opponent = _getBotForDifficulty(widget.difficulty);
+    _startVersus();
+  }
+
+  Map<String, dynamic> _getBotForDifficulty(GameDifficulty difficulty) {
+    final rand = Random();
+    switch (difficulty) {
+      case GameDifficulty.easy:
+        final bots = [
+          {
+            'name': 'Spellie AI • Cơ bản',
+            'avatarChar': 'S',
+            'band': '5.5',
+            'speedMin': 2700,
+            'speedMax': 3600,
+            'accuracy': 0.70,
+            'isBot': true,
+          },
+          {
+            'name': 'Ignis AI • Khởi động',
+            'avatarChar': 'I',
+            'band': '6.0',
+            'speedMin': 2500,
+            'speedMax': 3300,
+            'accuracy': 0.75,
+            'isBot': true,
+          },
+        ];
+        return bots[rand.nextInt(bots.length)];
+
+      case GameDifficulty.medium:
+        final bots = [
+          {
+            'name': 'Ignis AI • Phản xạ',
+            'avatarChar': 'I',
+            'band': '6.5',
+            'speedMin': 1800,
+            'speedMax': 2500,
+            'accuracy': 0.85,
+            'isBot': true,
+          },
+          {
+            'name': 'Spellie AI • Học giả',
+            'avatarChar': 'S',
+            'band': '7.0',
+            'speedMin': 1700,
+            'speedMax': 2300,
+            'accuracy': 0.88,
+            'isBot': true,
+          },
+        ];
+        return bots[rand.nextInt(bots.length)];
+
+      case GameDifficulty.hard:
+        final bots = [
+          {
+            'name': 'Ignis AI • Cao thủ',
+            'avatarChar': 'I',
+            'band': '8.0',
+            'speedMin': 1100,
+            'speedMax': 1700,
+            'accuracy': 0.94,
+            'isBot': true,
+          },
+          {
+            'name': 'Spellie AI • Band 8.5',
+            'avatarChar': 'S',
+            'band': '8.5',
+            'speedMin': 1000,
+            'speedMax': 1500,
+            'accuracy': 0.96,
+            'isBot': true,
+          },
+        ];
+        return bots[rand.nextInt(bots.length)];
+    }
+  }
+
+  // =========================================================================
+  // 2. VERSUS COUNTDOWN (3 - 2 - 1)
+  // =========================================================================
+
+  void _startVersus() {
+    _leaveSupabaseLobby();
+
+    // Pick 1 of 20 randomized sets for this difficulty!
+    _currentSet = PvpQuestionsDataset.getRandomSet(widget.difficulty);
+    _questions = List.from(_currentSet!.questions)..shuffle(Random());
+
+    HapticService.heavy();
+    AudioService.playLevelUp();
+
+    setState(() {
+      _state = PvpState.versus;
+      _versusCountdown = 3;
+    });
+
+    _versusTimer?.cancel();
+    _versusTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      if (_versusCountdown > 1) {
+        setState(() => _versusCountdown--);
+        HapticService.light();
+        AudioService.playCardFlip();
+      } else {
+        timer.cancel();
+        _startMatch();
+      }
+    });
+  }
+
+  // =========================================================================
+  // 3. MATCH GAMEPLAY LOGIC
+  // =========================================================================
+
+  void _startMatch() {
+    setState(() {
+      _state = PvpState.playing;
+      _myScore = 0;
+      _myCombo = 0;
+      _myMaxCombo = 0;
+      _myCorrectCount = 0;
+      _opponentScore = 0;
+      _opponentCombo = 0;
+      _timeLeft = 45;
+      _questionIndex = 0;
+      _selectedOption = null;
+      _isCurrentAnswerCorrect = null;
+      _isOptionLocked = false;
+    });
+
+    _loadCurrentQuestion();
+
+    // 45s match countdown
+    _gameTimer?.cancel();
+    _gameTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      if (_timeLeft > 1) {
+        setState(() => _timeLeft--);
+      } else {
+        timer.cancel();
+        _endMatch();
+      }
+    });
+
+    // Start smart opponent simulation
+    _scheduleNextOpponentAnswer();
+  }
+
+  void _loadCurrentQuestion() {
+    if (_questionIndex >= _questions.length) {
+      // Loop over questions with reshuffle
+      _questions.shuffle(Random());
+      _questionIndex = 0;
+    }
+
+    final q = _questions[_questionIndex];
+    final opts = List<String>.from(q.options)..shuffle(Random());
+    setState(() {
+      _currentOptions = opts;
+      _selectedOption = null;
+      _isCurrentAnswerCorrect = null;
+      _isOptionLocked = false;
+    });
+  }
+
+  void _handleUserAnswer(String chosen) {
+    if (_state != PvpState.playing || _isOptionLocked) return;
+
+    final currentQ = _questions[_questionIndex];
+    final isCorrect = chosen == currentQ.correctMeaning;
+
+    setState(() {
+      _isOptionLocked = true;
+      _selectedOption = chosen;
+      _isCurrentAnswerCorrect = isCorrect;
+    });
+
+    if (isCorrect) {
+      HapticService.medium();
+      final newCombo = _myCombo + 1;
+      final addedScore = 15 + (newCombo * 3);
+      AudioService.playComboHit(newCombo);
+
+      setState(() {
+        _myCombo = newCombo;
+        _myCorrectCount++;
+        if (newCombo > _myMaxCombo) _myMaxCombo = newCombo;
+        _myScore += addedScore;
+      });
+
+      // Daily Quest Combo milestone
+      if (newCombo >= 5) {
+        QuestService.incrementQuest('quest_mini_game', 1);
+      }
+    } else {
+      HapticService.heavy();
+      AudioService.playError();
+      setState(() {
+        _myCombo = 0;
+      });
+    }
+
+    // Short 280ms pause to show emerald/ruby feedback before next card
+    Timer(const Duration(milliseconds: 280), () {
+      if (!mounted || _state != PvpState.playing) return;
+      _questionIndex++;
+      _loadCurrentQuestion();
+    });
+  }
+
+  void _scheduleNextOpponentAnswer() {
+    if (_state != PvpState.playing) return;
+
+    final rand = Random();
+    final int minMs = _opponent['speedMin'] ?? 1800;
+    final int maxMs = _opponent['speedMax'] ?? 2600;
+    final int delayMs = minMs + rand.nextInt(maxMs - minMs + 1);
+
+    _opponentTimer?.cancel();
+    _opponentTimer = Timer(Duration(milliseconds: delayMs), () {
+      if (!mounted || _state != PvpState.playing) return;
+
+      final double accuracy = _opponent['accuracy'] ?? 0.82;
+      final bool botCorrect = rand.nextDouble() < accuracy;
+
+      setState(() {
+        if (botCorrect) {
+          _opponentCombo++;
+          _opponentScore += 15 + (_opponentCombo * 3);
+        } else {
+          _opponentCombo = 0;
+        }
+      });
+
+      _scheduleNextOpponentAnswer();
+    });
+  }
+
+  Future<void> _endMatch({bool isSurrender = false}) async {
+    _gameTimer?.cancel();
+    _opponentTimer?.cancel();
+    HapticService.heavy();
+
+    final isVictory = !isSurrender && (_myScore > _opponentScore);
+    if (isVictory) {
+      AudioService.playLevelUp();
+    } else {
+      AudioService.playError();
+    }
+
+    final bool isFriendly =
+        widget.isPracticeBot || (widget.customRoomCode != null && widget.customRoomCode!.isNotEmpty) || !_isRealOpponent;
+
+    final rankResult = await PvpRankService.processMatchResult(
+      isVictory: isVictory,
+      isRealPlayer: _isRealOpponent,
+      isSurrender: isSurrender,
+      isPracticeBot: widget.isPracticeBot,
+      isFriendlyMatch: isFriendly,
+      myScore: _myScore,
+      maxCombo: _myMaxCombo,
+    );
+    await EconomyService.instance.recordPvpOutcome(
+      isVictory: isVictory,
+      isRankedMatch: !isFriendly,
+    );
+
+    if (mounted) {
+      setState(() {
+        _rankResult = rankResult;
+        _isSurrendered = isSurrender;
+        _state = PvpState.finished;
+      });
+    }
+  }
+
+  void _showSurrenderConfirmation() {
+    HapticService.selection();
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1E0E25),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: Color(0xFFE11D48), width: 1.5),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Color(0xFFF43F5E), size: 26),
+              SizedBox(width: 8),
+              Text(
+                'Xác nhận đầu hàng?',
+                style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Nếu rời trận đấu ngay bây giờ, bạn sẽ bị xử THUA TRẬN lập tức.',
+                style: TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE11D48).withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE11D48).withOpacity(0.3)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.gavel_rounded, color: Color(0xFFF43F5E), size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        widget.isPracticeBot
+                            ? 'Chế độ giao hữu: Không cộng hay trừ Điểm Xếp Hạng.'
+                            : (_isRealOpponent
+                                ? 'Phạt: Trừ 15 Điểm Xếp Hạng (Rank Points)!'
+                                : 'Đấu giao hữu với máy: Thoát sớm sẽ kết thúc ván đấu.'),
+                        style: const TextStyle(
+                          color: Color(0xFFFDA4AF),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Tiếp tục đấu', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE11D48),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: () {
+                Navigator.pop(ctx);
+                _endMatch(isSurrender: true);
+              },
+              child: const Text('Đầu Hàng & Rời Trận', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // =========================================================================
+  // 4. SCREEN BUILDERS
+  // =========================================================================
+
+  @override
+  Widget build(BuildContext context) {
+    switch (_state) {
+      case PvpState.matching:
+        return _buildMatchingScreen();
+      case PvpState.versus:
+        return _buildVersusScreen();
+      case PvpState.playing:
+        return _buildPlayingScreen();
+      case PvpState.finished:
+        return _buildFinishedScreen();
+    }
+  }
+
+  // --- SCREEN 1: RADAR MATCHMAKING ---
+  Widget _buildMatchingScreen() {
+    return Scaffold(
+      backgroundColor: const Color(0xFF130918),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 26),
+          onPressed: () {
+            _cancelMatchmaking();
+            Navigator.pop(context);
+          },
+        ),
+      ),
+      body: SafeArea(
+        child: SizedBox(
+          width: double.infinity,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // Animated Pulse Radar
+                AnimatedBuilder(
+                  animation: _radarController,
+                  builder: (context, child) {
+                    return Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        // Outer Pulse Ring
+                        Container(
+                          width: 170 + (sin(_radarController.value * 2 * pi) * 15),
+                          height: 170 + (sin(_radarController.value * 2 * pi) * 15),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0xFFE11D48).withOpacity(0.08),
+                          ),
+                        ),
+                        // Middle Glow Ring
+                        Container(
+                          width: 130,
+                          height: 130,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFFF43F5E).withOpacity(0.4),
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                        // Rotating Scanning Sweep
+                        Transform.rotate(
+                          angle: _radarController.value * 2 * pi,
+                          child: Container(
+                            width: 120,
+                            height: 120,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: SweepGradient(
+                                colors: [
+                                  Colors.transparent,
+                                  Color(0x33F43F5E),
+                                  Color(0xFFF43F5E),
+                                ],
+                                stops: [0.0, 0.75, 1.0],
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Core Icon
+                        Container(
+                          width: 68,
+                          height: 68,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              colors: [Color(0xFFE11D48), Color(0xFF9F1239)],
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Color(0xFFE11D48),
+                                blurRadius: 18,
+                                spreadRadius: 2,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.flash_on_rounded,
+                            color: Colors.white,
+                            size: 36,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 36),
+
+                const Text(
+                  'ĐANG TÌM ĐỐI THỦ...',
+                  style: TextStyle(
+                    color: Color(0xFFF43F5E),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2.0,
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                Text(
+                  'Quét phòng học trực tuyến • Cấp độ ${widget.difficulty.shortLabel}',
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13.5,
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // Matchmaking Timer Pill (Count up from 1s -> ...)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.timer_outlined, color: Color(0xFFFBBF24), size: 16),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Thời gian tìm: ${_formatSearchTime(_searchElapsedSeconds)}',
+                        style: const TextStyle(
+                          color: Color(0xFFFBBF24),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 36),
+
+                // Nút Hủy Tìm Trận
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white70,
+                    side: const BorderSide(color: Colors.white24, width: 1.2),
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: () {
+                    _cancelMatchmaking();
+                    Navigator.pop(context);
+                  },
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  label: const Text(
+                    'Hủy Tìm Trận',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // --- SCREEN 2: VERSUS 3-2-1 INTRO ---
+  Widget _buildVersusScreen() {
+    final myName = AuthService.currentUser?.fullName ?? 'Bạn';
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF130918),
+      body: SafeArea(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withOpacity(0.15),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFF59E0B)),
+              ),
+              child: Text(
+                '⚔️ ĐỐI ĐẦU ${widget.difficulty.shortLabel.toUpperCase()}',
+                style: const TextStyle(
+                  color: Color(0xFFFBBF24),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                _currentSet?.title ?? 'Bộ đề tranh tài',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(height: 36),
+
+            // Two Avatars Facing Each Other
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                // Player 1 (You)
+                Column(
+                  children: [
+                    RankAvatarFrame(
+                      tier: _rankResult?.newTier ?? PvpRankTier.bronze,
+                      size: 68,
+                      initialLetter: myName,
+                      showBadge: true,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      myName,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Text('Bạn', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  ],
+                ),
+
+                // VS Badge
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFDC2626), Color(0xFF991B1B)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.red.withOpacity(0.5),
+                        blurRadius: 12,
+                      ),
+                    ],
+                  ),
+                  child: const Text(
+                    'VS',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+
+                // Player 2 (Opponent with tap to view profile)
+                GestureDetector(
+                  onTap: () {
+                    HapticService.selection();
+                    UserProfileModal.showForOpponent(
+                      context,
+                      name: _opponent['name'],
+                      rank: _getOpponentRankTier(),
+                    );
+                  },
+                  child: Column(
+                    children: [
+                      RankAvatarFrame(
+                        tier: _getOpponentRankTier(),
+                        size: 68,
+                        initialLetter: _opponent['name'],
+                        showBadge: true,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _opponent['name'],
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _opponent['isBot'] == true
+                                ? 'Máy (Band ${_opponent['band']})'
+                                : 'Band ${_opponent['band']}',
+                            style: const TextStyle(color: Color(0xFF60A5FA), fontSize: 12),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.info_outline_rounded, color: Colors.white38, size: 12),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 48),
+
+            // 3-2-1 Big Countdown
+            Text(
+              '$_versusCountdown',
+              style: const TextStyle(
+                color: Color(0xFFFBBF24),
+                fontSize: 72,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const Text(
+              'Chuẩn bị tốc độ phản xạ!',
+              style: TextStyle(color: Colors.white70, fontSize: 14),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // --- SCREEN 3: HIGH-ENERGY GAMEPLAY ARENA ---
+  Widget _buildPlayingScreen() {
+    final currentQ = _questionIndex < _questions.length
+        ? _questions[_questionIndex]
+        : null;
+
+    final myName = AuthService.currentUser?.fullName ?? 'Bạn';
+    final isLeading = _myScore > _opponentScore;
+    final isTied = _myScore == _opponentScore;
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) {
+          _showSurrenderConfirmation();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFF0E0814),
+        body: SafeArea(
+          child: Column(
+            children: [
+              // 0. TOP ACTION BAR WITH SURRENDER BUTTON
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: const BoxDecoration(
+                  color: Color(0xFF130918),
+                  border: Border(bottom: BorderSide(color: Colors.white10, width: 0.8)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        widget.isPracticeBot
+                            ? 'LUYỆN TẬP GIAO HỮU (KHÔNG ĐỔI RANK)'
+                            : (_isRealOpponent ? 'ĐẤU RANK 1v1' : 'ĐẤU GIAO HỮU'),
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: _showSurrenderConfirmation,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE11D48).withOpacity(0.15),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFE11D48).withOpacity(0.4)),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.flag_outlined, color: Color(0xFFF43F5E), size: 14),
+                            SizedBox(width: 4),
+                            Text(
+                              'Đầu hàng',
+                              style: TextStyle(
+                                color: Color(0xFFF43F5E),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // 1. ARCANE DUAL SCOREBOARD & TUG-OF-WAR
+              Container(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF1E0E25), Color(0xFF110817)],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
+                border: Border(
+                  bottom: BorderSide(
+                    color: const Color(0xFFE11D48).withOpacity(0.3),
+                    width: 1.5,
+                  ),
+                ),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      // Player 1 (You)
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Color(0xFFE11D48),
+                            ),
+                            child: CircleAvatar(
+                              radius: 18,
+                              backgroundColor: const Color(0xFF1F0D24),
+                              child: Text(
+                                myName.isNotEmpty ? myName[0].toUpperCase() : 'B',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$_myScore ĐIỂM',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                              if (_myCombo > 1)
+                                Text(
+                                  '🔥 Combo x$_myCombo',
+                                  style: const TextStyle(
+                                    color: Color(0xFFFBBF24),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+
+                      // Countdown Timer (Pulses Red <= 10s)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: _timeLeft <= 10
+                                ? [const Color(0xFFDC2626), const Color(0xFF991B1B)]
+                                : [const Color(0xFF281335), const Color(0xFF1C0D26)],
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: _timeLeft <= 10
+                                ? const Color(0xFFEF4444)
+                                : const Color(0xFFFBBF24),
+                            width: 1.5,
+                          ),
+                          boxShadow: [
+                            if (_timeLeft <= 10)
+                              BoxShadow(
+                                color: Colors.red.withOpacity(0.6),
+                                blurRadius: 10,
+                              ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.timer,
+                              size: 15,
+                              color: _timeLeft <= 10 ? Colors.white : const Color(0xFFFBBF24),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${_timeLeft}s',
+                              style: TextStyle(
+                                color: _timeLeft <= 10 ? Colors.white : const Color(0xFFFBBF24),
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // Player 2 (Opponent)
+                      Row(
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                '$_opponentScore ĐIỂM',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                              if (_opponentCombo > 1)
+                                Text(
+                                  '⚡ Combo x$_opponentCombo',
+                                  style: const TextStyle(
+                                    color: Color(0xFF60A5FA),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: () {
+                              HapticService.selection();
+                              UserProfileModal.showForOpponent(
+                                context,
+                                name: _opponent['name'],
+                                rank: _getOpponentRankTier(),
+                              );
+                            },
+                            child: RankAvatarFrame(
+                              tier: _getOpponentRankTier(),
+                              size: 34,
+                              initialLetter: _opponent['name'],
+                              showBadge: false,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Status Leaderboard Chip & Match Type Badge
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.06),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          isTied
+                              ? '⚖️ THẾ TRẬN CÂN BẰNG'
+                              : isLeading
+                                  ? '🏆 BẠN ĐANG DẪN TRƯỚC (+${_myScore - _opponentScore} ĐIỂM)'
+                                  : '⚠️ ĐỐI THỦ ĐANG DẪN (+${_opponentScore - _myScore} ĐIỂM)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: isTied
+                                ? Colors.white70
+                                : isLeading
+                                    ? const Color(0xFFFBBF24)
+                                    : const Color(0xFFF87171),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: _isRealOpponent
+                              ? const Color(0xFF10B981).withOpacity(0.2)
+                              : const Color(0xFF6366F1).withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _isRealOpponent ? const Color(0xFF10B981) : const Color(0xFF6366F1),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Text(
+                          _isRealOpponent ? 'LIVE 🟢' : 'BOT 🤖',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: _isRealOpponent ? const Color(0xFF34D399) : const Color(0xFFA5B4FC),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Tug-of-War Relative Bar
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: SizedBox(
+                      height: 7,
+                      child: LinearProgressIndicator(
+                        value: (_myScore + _opponentScore) > 0
+                            ? (_myScore / (_myScore + _opponentScore)).clamp(0.05, 0.95)
+                            : 0.5,
+                        backgroundColor: const Color(0xFF2563EB),
+                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFE11D48)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // FEVER MODE BANNER (When Combo >= 3)
+            if (_myCombo >= 3)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFFF59E0B), Color(0xFFEF4444)],
+                  ),
+                ),
+                child: Center(
+                  child: Text(
+                    '⚡ FEVER MODE x$_myCombo • CỘNG THÊM +${_myCombo * 3} ĐIỂM!',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                ),
+              ),
+
+            // 2. MAIN WORD CARD & OPTIONS
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+                child: currentQ == null
+                    ? const Center(child: CircularProgressIndicator(color: Color(0xFFE11D48)))
+                    : Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          // Academic Word Tile
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF211129), Color(0xFF160B1C)],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: const Color(0xFFE11D48).withOpacity(0.4),
+                                width: 1.5,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFFE11D48).withOpacity(0.15),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              children: [
+                                // Set Badge
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withOpacity(0.08),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '🎯 ${_currentSet?.title ?? "Bộ đề"}',
+                                    style: const TextStyle(
+                                      color: Color(0xFFFBBF24),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+
+                                // Large Word
+                                Text(
+                                  currentQ.word,
+                                  style: const TextStyle(
+                                    fontSize: 34,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white,
+                                    letterSpacing: -0.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+
+                                // Part of speech & Phonetic
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE11D48).withOpacity(0.2),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        currentQ.pos.toUpperCase(),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFFF43F5E),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      currentQ.phonetic,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontStyle: FontStyle.italic,
+                                        color: Colors.white.withOpacity(0.7),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+
+                          // 4 Meaning Options
+                          ...List.generate(_currentOptions.length, (idx) {
+                            final opt = _currentOptions[idx];
+                            final charLabel = String.fromCharCode(65 + idx); // A, B, C, D
+
+                            // Color state logic
+                            Color bgColor = const Color(0xFF1E1225);
+                            Color borderColor = const Color(0xFF3B2048);
+                            Color textColor = Colors.white;
+                            Widget? trailingIcon;
+
+                            if (_isOptionLocked) {
+                              if (opt == currentQ.correctMeaning) {
+                                // Correct Answer is Emerald Green
+                                bgColor = const Color(0xFF059669);
+                                borderColor = const Color(0xFF10B981);
+                                textColor = Colors.white;
+                                trailingIcon = const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20);
+                              } else if (opt == _selectedOption && _isCurrentAnswerCorrect == false) {
+                                // Chosen Wrong Answer is Ruby Red
+                                bgColor = const Color(0xFFDC2626);
+                                borderColor = const Color(0xFFEF4444);
+                                textColor = Colors.white;
+                                trailingIcon = const Icon(Icons.cancel_rounded, color: Colors.white, size: 20);
+                              }
+                            }
+
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 9),
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () => _handleUserAnswer(opt),
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 150),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                                    decoration: BoxDecoration(
+                                      color: bgColor,
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(color: borderColor, width: 1.5),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withOpacity(0.2),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        // A, B, C, D Badge
+                                        Container(
+                                          width: 28,
+                                          height: 28,
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withOpacity(0.12),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Center(
+                                            child: Text(
+                                              charLabel,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Text(
+                                            opt,
+                                            style: TextStyle(
+                                              color: textColor,
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                              height: 1.25,
+                                            ),
+                                          ),
+                                        ),
+                                        if (trailingIcon != null) ...[
+                                          const SizedBox(width: 8),
+                                          trailingIcon,
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+    );
+  }
+
+  // --- SCREEN 4: VICTORY / DEFEAT SUMMARY ---
+  Widget _buildFinishedScreen() {
+    final isVictory = !_isSurrendered && (_myScore > _opponentScore);
+    final isDraw = !_isSurrendered && (_myScore == _opponentScore);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF130918),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Victory / Defeat / Surrender Icon
+              Center(
+                child: Container(
+                  width: 96,
+                  height: 96,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      colors: _isSurrendered
+                          ? [const Color(0xFFEF4444), const Color(0xFF991B1B)]
+                          : (isVictory
+                              ? [const Color(0xFFFBBF24), const Color(0xFFD97706)]
+                              : isDraw
+                                  ? [const Color(0xFF60A5FA), const Color(0xFF2563EB)]
+                                  : [const Color(0xFFEF4444), const Color(0xFF991B1B)]),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: (_isSurrendered
+                                ? Colors.red
+                                : (isVictory ? const Color(0xFFFBBF24) : Colors.red))
+                            .withOpacity(0.4),
+                        blurRadius: 24,
+                        spreadRadius: 4,
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    _isSurrendered
+                        ? Icons.flag_rounded
+                        : (isVictory
+                            ? Icons.emoji_events_rounded
+                            : isDraw
+                                ? Icons.handshake_rounded
+                                : Icons.military_tech_rounded),
+                    size: 52,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+
+              Text(
+                _isSurrendered
+                    ? 'BẠN ĐÃ ĐẦU HÀNG 🏳️'
+                    : (isVictory
+                        ? 'CHIẾN THẮNG ÁP ĐẢO! 🎉'
+                        : isDraw
+                            ? 'TRẬN ĐẤU CÂN SỨC! ⚖️'
+                            : 'THẤT BẠI KỊCH TÍNH! ⚔️'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _isSurrendered
+                      ? const Color(0xFFF43F5E)
+                      : (isVictory
+                          ? const Color(0xFFFBBF24)
+                          : isDraw
+                              ? const Color(0xFF60A5FA)
+                              : const Color(0xFFF87171)),
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.0,
+                ),
+              ),
+              const SizedBox(height: 6),
+
+              Text(
+                _isSurrendered
+                    ? 'Bạn đã rời trận đấu giữa chừng và bị xử thua.'
+                    : (isVictory
+                        ? 'Xuất sắc đánh bại ${_opponent['name']} trên đấu trường!'
+                        : 'Điểm số rất suýt soát! Hãy phục thù ở lượt đấu tiếp theo.'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70, fontSize: 13.5),
+              ),
+              const SizedBox(height: 20),
+
+              // RANK PROGRESSION CARD (Bronze, Silver, Gold, Platinum, Diamond, Master)
+              if (_rankResult != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 18),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        _rankResult!.newTier.color.withOpacity(0.18),
+                        const Color(0xFF1E1025),
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: _rankResult!.newTier.color.withOpacity(0.4),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Text(_rankResult!.newTier.badge, style: const TextStyle(fontSize: 24)),
+                              const SizedBox(width: 8),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Bậc ${_rankResult!.newTier.label}',
+                                    style: TextStyle(
+                                      color: _rankResult!.newTier.color,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${_rankResult!.newPoints} RP (Xếp Hạng)',
+                                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          // Delta RP Pill
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: _rankResult!.deltaPoints > 0
+                                  ? const Color(0xFF10B981).withOpacity(0.2)
+                                  : (_rankResult!.deltaPoints < 0
+                                      ? const Color(0xFFEF4444).withOpacity(0.2)
+                                      : Colors.white10),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _rankResult!.deltaPoints > 0
+                                    ? const Color(0xFF10B981)
+                                    : (_rankResult!.deltaPoints < 0
+                                        ? const Color(0xFFEF4444)
+                                        : Colors.white24),
+                              ),
+                            ),
+                            child: Text(
+                              _rankResult!.deltaPoints > 0
+                                  ? '+${_rankResult!.deltaPoints} RP'
+                                  : (_rankResult!.deltaPoints < 0
+                                      ? '${_rankResult!.deltaPoints} RP'
+                                      : '0 RP'),
+                              style: TextStyle(
+                                color: _rankResult!.deltaPoints > 0
+                                    ? const Color(0xFF34D399)
+                                    : (_rankResult!.deltaPoints < 0
+                                        ? const Color(0xFFF87171)
+                                        : Colors.white70),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _rankResult!.note,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.8),
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                      if (_rankResult!.didRankUp) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B).withOpacity(0.2),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFF59E0B)),
+                          ),
+                          child: Text(
+                            '🎉 CHÚC MỪNG BẠN ĐÃ THĂNG HẠNG LÊN BẬC ${_rankResult!.newTier.label.toUpperCase()}!',
+                            style: const TextStyle(
+                              color: Color(0xFFFBBF24),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+              // Match Stats Card
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E1025),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Column(
+                  children: [
+                    // Score Comparison
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        Column(
+                          children: [
+                            const Text('BẠN', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                            Text(
+                              '$_myScore',
+                              style: const TextStyle(
+                                fontSize: 32,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFFF43F5E),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Text(
+                          ':',
+                          style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white30),
+                        ),
+                        Column(
+                          children: [
+                            Text(
+                              _opponent['name'],
+                              style: const TextStyle(color: Colors.white54, fontSize: 12),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '$_opponentScore',
+                              style: const TextStyle(
+                                fontSize: 32,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF60A5FA),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const Divider(color: Colors.white12, height: 26),
+
+                    // Key Stats
+                    _buildStatRow('Số câu trả lời đúng', '$_myCorrectCount câu'),
+                    const SizedBox(height: 8),
+                    _buildStatRow('Chuỗi Combo cao nhất', 'x$_myMaxCombo 🔥'),
+                    const SizedBox(height: 8),
+                    _buildStatRow('Cấp độ thi đấu', widget.difficulty.label),
+                    const SizedBox(height: 8),
+                    _buildStatRow('Điểm số ván đấu', '$_myScore điểm'),
+                    const SizedBox(height: 8),
+                    _buildStatRow(
+                      'Biến động Điểm Rank',
+                      _rankResult == null
+                          ? 'Không tính'
+                          : (_rankResult!.deltaPoints > 0
+                              ? '+${_rankResult!.deltaPoints} RP 🟢'
+                              : (_rankResult!.deltaPoints < 0
+                                  ? '${_rankResult!.deltaPoints} RP 🔴'
+                                  : '0 RP (Không đổi)')),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // Opponent Profile & Add Friend Button
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFFE11D48)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: () {
+                  HapticService.selection();
+                  UserProfileModal.showForOpponent(
+                    context,
+                    name: _opponent['name'],
+                    rank: _getOpponentRankTier(),
+                  );
+                },
+                icon: const Icon(Icons.person_search_rounded, size: 18, color: Color(0xFFF43F5E)),
+                label: Text(
+                  'Xem Hồ Sơ & Kết Bạn Với ${_opponent['name']} 🤝',
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // Rematch button
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFE11D48),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  elevation: 0,
+                ),
+                onPressed: () {
+                  HapticService.heavy();
+                  if (widget.isPracticeBot) {
+                    _matchWithBot();
+                  } else {
+                    _startMatchmaking();
+                  }
+                },
+                icon: const Icon(Icons.replay_rounded, size: 20),
+                label: Text(
+                  widget.isPracticeBot ? 'Luyện Tập Trận Mới 🤖' : 'Tái Đấu Trận Mới ⚔️',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text(
+                  'Rời Đấu Trường',
+                  style: TextStyle(color: Colors.white60, fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatRow(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+        Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+      ],
+    );
+  }
+}

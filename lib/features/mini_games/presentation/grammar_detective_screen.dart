@@ -4,13 +4,19 @@ import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../personalization/services/learning_memory_service.dart';
 import '../data/mini_games_dataset.dart';
 import '../models/game_models.dart';
 import 'game_result_dialog.dart';
 
 class GrammarDetectiveScreen extends StatefulWidget {
   final GameDifficulty difficulty;
-  const GrammarDetectiveScreen({super.key, this.difficulty = GameDifficulty.medium});
+  final CefrLevel? cefrLevel;
+  const GrammarDetectiveScreen({
+    super.key,
+    this.difficulty = GameDifficulty.medium,
+    this.cefrLevel,
+  });
 
   @override
   State<GrammarDetectiveScreen> createState() => _GrammarDetectiveScreenState();
@@ -21,6 +27,7 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
   int _secondsRemaining = _secondsPerQuestion;
   Timer? _countdownTimer;
 
+  late final CefrLevel _activeCefr;
   late final List<GrammarDetectiveItem> _items;
 
   int _currentIndex = 0;
@@ -35,7 +42,8 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
   @override
   void initState() {
     super.initState();
-    _items = MiniGamesDataset.getGrammarItems(widget.difficulty)
+    _activeCefr = widget.cefrLevel ?? widget.difficulty.defaultCefr;
+    _items = MiniGamesDataset.getGrammarItemsByCefr(_activeCefr)
         .map((g) => GrammarDetectiveItem.fromJson(g))
         .toList();
     _startQuestionTimer();
@@ -99,6 +107,10 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
 
       AudioService.playComboHit(newCombo);
       HapticService.comboHit(newCombo);
+      LearningMemoryService.instance.recordCorrect(
+        word: currentItem.category,
+        source: 'GRAMMAR',
+      );
 
       setState(() {
         _combo = newCombo;
@@ -108,6 +120,15 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
     } else {
       AudioService.playError();
       HapticService.error();
+      final wrongToken = currentItem.errorIndex < currentItem.tokens.length
+          ? currentItem.tokens[currentItem.errorIndex]
+          : currentItem.category;
+      LearningMemoryService.instance.recordMistake(
+        word: '$wrongToken → ${currentItem.correctedToken.isEmpty ? '(bỏ từ)' : currentItem.correctedToken}',
+        meaningVi: currentItem.category,
+        source: 'GRAMMAR',
+        cefr: _activeCefr.code,
+      );
 
       setState(() {
         _combo = 0;
@@ -169,7 +190,24 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Grammar Detective'),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Grammar Detective'),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                _activeCefr.code,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFFB45309)),
+              ),
+            ),
+          ],
+        ),
         actions: [
           Container(
             margin: const EdgeInsets.only(right: 16),
@@ -334,7 +372,7 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            _isCorrectChoice ? 'Chính xác! (+15 XP)' : 'Chưa đúng!',
+                            _isCorrectChoice ? 'Chính xác!' : 'Chưa đúng!',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,

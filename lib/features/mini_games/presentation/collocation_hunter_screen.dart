@@ -4,13 +4,20 @@ import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../gamification/services/quest_service.dart';
+import '../../personalization/services/learning_memory_service.dart';
 import '../data/mini_games_dataset.dart';
 import '../models/game_models.dart';
 import 'game_result_dialog.dart';
 
 class CollocationHunterScreen extends StatefulWidget {
   final GameDifficulty difficulty;
-  const CollocationHunterScreen({super.key, this.difficulty = GameDifficulty.medium});
+  final CefrLevel? cefrLevel;
+  const CollocationHunterScreen({
+    super.key,
+    this.difficulty = GameDifficulty.medium,
+    this.cefrLevel,
+  });
 
   @override
   State<CollocationHunterScreen> createState() => _CollocationHunterScreenState();
@@ -25,18 +32,29 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
   int _combo = 0;
   int _maxCombo = 0;
 
-  late final List<CollocationPair> _allPairs;
+  late final CefrLevel _activeCefr;
+  List<CollocationPair> _allPairs = [];
+  bool _isLoadingDeck = true;
 
   List<_CollocationCard> _activeCards = [];
+  final Map<String, CollocationPair> _pairLookup = {};
   _CollocationCard? _selectedCard;
   int _pairRoundIndex = 0;
 
   @override
   void initState() {
     super.initState();
-    _allPairs = MiniGamesDataset.getCollocations(widget.difficulty)
-        .map((p) => CollocationPair.fromJson(p))
-        .toList();
+    _activeCefr = widget.cefrLevel ?? widget.difficulty.defaultCefr;
+    _initPairs();
+  }
+
+  Future<void> _initPairs() async {
+    final raw = await MiniGamesDataset.loadCollocationsByCefr(_activeCefr);
+    if (!mounted) return;
+    setState(() {
+      _allPairs = raw.map((p) => CollocationPair.fromJson(p)).toList();
+      _isLoadingDeck = false;
+    });
     _loadNewCardSet();
     _startTimer();
   }
@@ -61,23 +79,41 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
   }
 
   void _loadNewCardSet() {
+    if (_allPairs.isEmpty) return;
     final List<_CollocationCard> cards = [];
     const int pairsPerRound = 4;
-    final int startIdx = (_pairRoundIndex * pairsPerRound) % _allPairs.length;
+    final int len = _allPairs.length;
+    final int startIdx = (_pairRoundIndex * pairsPerRound) % len;
+    final usedLeft = <String>{};
+    final usedRight = <String>{};
+    final chosen = <CollocationPair>[];
 
-    for (int i = 0; i < pairsPerRound; i++) {
-      final pair = _allPairs[(startIdx + i) % _allPairs.length];
+    for (int offset = 0; offset < len && chosen.length < pairsPerRound; offset++) {
+      final pair = _allPairs[(startIdx + offset) % len];
+      final lKey = pair.left.toLowerCase();
+      final rKey = pair.right.toLowerCase();
+      if (usedLeft.contains(lKey) || usedRight.contains(rKey)) continue;
+      usedLeft.add(lKey);
+      usedRight.add(rKey);
+      chosen.add(pair);
+    }
+
+    for (int i = 0; i < chosen.length; i++) {
+      final pair = chosen[i];
+      final uid = '${_pairRoundIndex}_$i';
+      final pId = 'P_$uid';
+      _pairLookup[pId] = pair;
       cards.add(_CollocationCard(
-        id: 'L_${startIdx + i}',
+        id: 'L_$uid',
         text: pair.left,
         isLeft: true,
-        pairId: 'P_${startIdx + i}',
+        pairId: pId,
       ));
       cards.add(_CollocationCard(
-        id: 'R_${startIdx + i}',
+        id: 'R_$uid',
         text: pair.right,
         isLeft: false,
-        pairId: 'P_${startIdx + i}',
+        pairId: pId,
       ));
     }
     cards.shuffle();
@@ -127,6 +163,12 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
 
       AudioService.playComboHit(newCombo);
       HapticService.comboHit(newCombo);
+      final leftCard = card.isLeft ? card : _selectedCard!;
+      final rightCard = card.isLeft ? _selectedCard! : card;
+      LearningMemoryService.instance.recordCorrect(
+        word: '${leftCard.text} ${rightCard.text}',
+        source: 'COLLOCATION',
+      );
 
       setState(() {
         card.isMatched = true;
@@ -148,6 +190,13 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
       }
     } else {
       // Mismatched
+      final wrongPair = _pairLookup[_selectedCard!.pairId];
+      LearningMemoryService.instance.recordMistake(
+        word: wrongPair != null ? '${wrongPair.left} ${wrongPair.right}' : _selectedCard!.text,
+        meaningVi: 'Cụm từ cố định (Collocation)',
+        source: 'COLLOCATION',
+        cefr: _activeCefr.code,
+      );
       AudioService.playError();
       HapticService.error();
 
@@ -175,6 +224,10 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
       maxCombo: _maxCombo,
       timeSpentSeconds: _gameDurationSeconds,
     );
+
+    if (_maxCombo >= 5) {
+      await QuestService.incrementQuest('quest_mini_game', _maxCombo);
+    }
 
     if (!mounted) return;
     showDialog(
@@ -212,7 +265,24 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Collocation Hunter'),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Collocation Hunter'),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFE8EE),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                _activeCefr.code,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.primary),
+              ),
+            ),
+          ],
+        ),
         actions: [
           Container(
             margin: const EdgeInsets.only(right: 16),
@@ -247,8 +317,10 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
           ),
         ],
       ),
-      body: Container(
-        decoration: isFever
+      body: _isLoadingDeck
+          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+          : Container(
+              decoration: isFever
             ? BoxDecoration(
                 border: Border.all(color: AppColors.feverGlow, width: 3),
               )

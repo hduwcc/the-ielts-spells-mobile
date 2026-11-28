@@ -229,7 +229,7 @@ class AiFeedbackSheet extends StatelessWidget {
             width: double.infinity,
             child: ElevatedButton(
               onPressed: onClose,
-              child: const Text('Nhận +30 XP & Hoàn tất'),
+              child: const Text('Hoàn tất bài luyện nói'),
             ),
           ),
         ],

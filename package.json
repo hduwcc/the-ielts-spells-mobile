@@ -1,0 +1,10 @@
+{
+  "name": "the-ielts-spells-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev-web.mjs",
+    "analyze": "flutter analyze",
+    "test": "flutter test"
+  }
+}

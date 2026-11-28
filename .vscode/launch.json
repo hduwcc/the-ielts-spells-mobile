@@ -10,6 +10,15 @@
         "--web-port=3002",
         "--web-hostname=localhost"
       ]
+    },
+    {
+      "name": "The IELTS Spells Mobile (Web Server - Port 3002)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "web-server",
+      "args": [
+        "--web-port=3002"
+      ]
     }
   ]
 }

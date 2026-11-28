@@ -90,13 +90,27 @@ class PodiumTop3Widget extends StatelessWidget {
             ),
           ),
           Text(
-            '${entry.xp} XP',
+            '${entry.xp} điểm',
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
               color: color,
             ),
           ),
+          if (entry.equippedTitle != null && entry.equippedTitle!.trim().isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              entry.equippedTitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: AppColors.gold,
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Container(
             height: height,

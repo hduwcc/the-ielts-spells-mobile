@@ -3,7 +3,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/presentation/login_screen.dart';
-import '../../home/presentation/home_screen.dart';
+import '../../auth/presentation/post_auth_router.dart';
 import '../models/app_version_info.dart';
 import 'force_update_dialog.dart';
 import 'maintenance_screen.dart';
@@ -90,14 +90,16 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   void _navigateToNextScreen() {
-    // If user has valid authenticated session -> HomeScreen; otherwise -> LoginScreen
-    final Widget destination = AuthService.isAuthenticated ? const HomeScreen() : const LoginScreen();
+    if (AuthService.isAuthenticated) {
+      PostAuthRouter.navigateAfterAuth(context, fadeTransition: true);
+      return;
+    }
 
     Navigator.pushReplacement(
       context,
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 500),
-        pageBuilder: (_, __, ___) => destination,
+        pageBuilder: (_, __, ___) => const LoginScreen(),
         transitionsBuilder: (_, animation, __, child) {
           return FadeTransition(opacity: animation, child: child);
         },
