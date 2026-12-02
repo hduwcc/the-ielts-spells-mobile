@@ -242,8 +242,9 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
   Widget build(BuildContext context) {
     final currentItem = _items[_currentIndex];
 
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
         title: Row(
           mainAxisSize: MainAxisSize.min,
@@ -253,12 +254,12 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
+                color: c.warning.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 _activeCefr.code,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFFB45309)),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.warning),
               ),
             ),
           ],
@@ -273,13 +274,13 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
             margin: const EdgeInsets.only(right: 16),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: c.surface,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: c.borderCard),
             ),
             child: Text(
               'Câu ${_currentIndex + 1}/${_items.length}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
+              style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary),
             ),
           ),
         ],
@@ -290,20 +291,20 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Timer & Score header
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('ĐIỂM SỐ', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                      Text('ĐIỂM SỐ', style: TextStyle(fontSize: 11, color: c.textMuted)),
                       Text(
                         '$_score',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primaryLight,
+                          fontWeight: FontWeight.w700,
+                          color: c.accentStrong,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
@@ -322,27 +323,39 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                             onTap: _useHint,
                             child: Container(
                               margin: const EdgeInsets.only(right: 10),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              constraints: const BoxConstraints(minHeight: 38),
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                               decoration: BoxDecoration(
-                                color: canUse ? const Color(0xFFE0F2FE) : Colors.grey.shade100,
+                                color: canUse ? c.info.withValues(alpha: 0.14) : c.surfaceMuted,
                                 borderRadius: BorderRadius.circular(18),
                                 border: Border.all(
-                                  color: canUse ? const Color(0xFF0284C7) : Colors.grey.shade300,
+                                  color: canUse ? c.info : c.borderSoft,
                                 ),
                               ),
-                              child: Text(
-                                '🔍 50/50 (${wallet.arenaHints})',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: canUse ? const Color(0xFF0369A1) : Colors.grey,
-                                ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.search_rounded,
+                                    size: 15,
+                                    color: canUse ? c.info : c.textSoft,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '50/50 (${wallet.arenaHints})',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: canUse ? c.info : c.textSoft,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           );
                         },
                       ),
-                      // Circular Countdown Indicator
                       Stack(
                         alignment: Alignment.center,
                         children: [
@@ -352,18 +365,19 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                             child: CircularProgressIndicator(
                               value: _secondsRemaining / _secondsPerQuestion,
                               strokeWidth: 4,
-                              backgroundColor: AppColors.border,
+                              backgroundColor: c.borderSoft,
                               valueColor: AlwaysStoppedAnimation<Color>(
-                                _secondsRemaining <= 3 ? AppColors.error : AppColors.primary,
+                                _secondsRemaining <= 3 ? c.error : c.primaryAction,
                               ),
                             ),
                           ),
                           Text(
                             '$_secondsRemaining',
                             style: TextStyle(
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w700,
                               fontSize: 17,
-                              color: _secondsRemaining <= 3 ? AppColors.error : AppColors.textPrimary,
+                              color: _secondsRemaining <= 3 ? c.error : c.textPrimary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
                             ),
                           ),
                         ],
@@ -373,29 +387,27 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                 ],
               ),
               const SizedBox(height: 24),
-              // Category Badge
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.primarySubtle.withOpacity(0.12),
+                  color: c.accentSoft,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   currentItem.category,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.primaryLight,
+                    color: c.accentStrong,
                   ),
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Chạm trực tiếp vào từ bị lỗi ngữ pháp trong câu sau:',
-                style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 14, color: c.textMuted),
               ),
               const SizedBox(height: 24),
-              // Sentence Action Chips
               Wrap(
                 spacing: 8,
                 runSpacing: 12,
@@ -405,18 +417,18 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                   final isSelected = index == _selectedTokenIndex;
                   final isEliminated = _eliminatedIndices.contains(index);
 
-                  Color chipColor = isEliminated ? Colors.grey.shade100 : AppColors.surface;
-                  Color borderColor = isEliminated ? Colors.grey.shade300 : AppColors.border;
-                  Color textColor = isEliminated ? Colors.grey.shade400 : AppColors.textPrimary;
+                  Color chipColor = isEliminated ? c.surfaceMuted : c.surface;
+                  Color borderColor = isEliminated ? c.borderSoft : c.borderCard;
+                  Color textColor = isEliminated ? c.textSoft : c.textPrimary;
 
                   if (_isAnswered && !isEliminated) {
                     if (isErrorToken) {
-                      chipColor = AppColors.error.withOpacity(0.2);
-                      borderColor = AppColors.error;
-                      textColor = AppColors.error;
+                      chipColor = c.error.withValues(alpha: 0.16);
+                      borderColor = c.error;
+                      textColor = c.error;
                     } else if (isSelected && !isErrorToken) {
-                      chipColor = AppColors.border;
-                      borderColor = AppColors.borderLight;
+                      chipColor = c.borderSoft;
+                      borderColor = c.borderCard;
                     }
                   }
 
@@ -443,18 +455,15 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                 }),
               ),
               const Spacer(),
-              // Instant Explanation Drawer
               if (_isAnswered) ...[
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: _isCorrectChoice
-                        ? AppColors.success.withOpacity(0.12)
-                        : AppColors.error.withOpacity(0.12),
+                    color: (_isCorrectChoice ? c.success : c.error).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                      color: _isCorrectChoice ? AppColors.success : AppColors.error,
+                      color: _isCorrectChoice ? c.success : c.error,
                       width: 1.5,
                     ),
                   ),
@@ -465,7 +474,7 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                         children: [
                           Icon(
                             _isCorrectChoice ? Icons.check_circle_rounded : Icons.cancel_rounded,
-                            color: _isCorrectChoice ? AppColors.success : AppColors.error,
+                            color: _isCorrectChoice ? c.success : c.error,
                             size: 22,
                           ),
                           const SizedBox(width: 8),
@@ -473,8 +482,8 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                             _isCorrectChoice ? 'Chính xác!' : 'Chưa đúng!',
                             style: TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: _isCorrectChoice ? AppColors.success : AppColors.error,
+                              fontWeight: FontWeight.w700,
+                              color: _isCorrectChoice ? c.success : c.error,
                             ),
                           ),
                         ],
@@ -482,16 +491,16 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                       const SizedBox(height: 8),
                       Text(
                         'Sửa đúng: "${currentItem.correctedToken.isEmpty ? '[Bỏ từ này]' : currentItem.correctedToken}"',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
                           fontSize: 14,
-                          color: AppColors.textPrimary,
+                          color: c.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         currentItem.explanationVi,
-                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+                        style: TextStyle(fontSize: 13, color: c.textMuted, height: 1.4),
                       ),
                     ],
                   ),

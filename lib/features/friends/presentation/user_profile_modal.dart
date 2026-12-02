@@ -328,14 +328,15 @@ class _UserProfileModalState extends State<UserProfileModal> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final f = widget.friend;
     final companionKind = LearnerProfileService.instance.current.mascotKind;
 
     return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFF130918),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border(top: BorderSide(color: Color(0xFFE11D48), width: 1.5)),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: c.border, width: 1.2)),
       ),
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
       child: Column(
@@ -344,7 +345,10 @@ class _UserProfileModalState extends State<UserProfileModal> {
           Container(
             width: 44,
             height: 4,
-            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2)),
+            decoration: BoxDecoration(
+              color: c.border,
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
           const SizedBox(height: 18),
           if (f.isAiCompanion)
@@ -361,7 +365,7 @@ class _UserProfileModalState extends State<UserProfileModal> {
           const SizedBox(height: 12),
           Text(
             f.fullName,
-            style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900),
+            style: TextStyle(color: c.textPrimary, fontSize: 19, fontWeight: FontWeight.w800),
             textAlign: TextAlign.center,
           ),
           if (!f.isAiCompanion && f.equippedTitle != null && f.equippedTitle!.trim().isNotEmpty) ...[
@@ -369,14 +373,14 @@ class _UserProfileModalState extends State<UserProfileModal> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: const Color(0xFFF59E0B).withOpacity(0.18),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFBBF24)),
+                color: c.goldSoft,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.gold.withOpacity(0.45)),
               ),
               child: Text(
-                '🏅 ${f.equippedTitle}',
-                style: const TextStyle(
-                  color: Color(0xFFFDE68A),
+                '${f.equippedTitle}',
+                style: TextStyle(
+                  color: c.gold,
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                 ),
@@ -388,25 +392,25 @@ class _UserProfileModalState extends State<UserProfileModal> {
             f.isAiCompanion
                 ? 'Người bạn đồng hành cùng bạn mỗi ngày'
                 : '${f.studentCode ?? 'Học viên'} • ${f.rankPoints} điểm',
-            style: const TextStyle(color: Colors.white60, fontSize: 12.5),
+            style: TextStyle(color: c.textMuted, fontSize: 12.5),
           ),
           if (!f.isAiCompanion && f.isBusy) ...[
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: const Color(0xFFEF4444).withOpacity(0.16),
+                color: c.errorSoft,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFF87171).withOpacity(0.5)),
+                border: Border.all(color: c.error.withOpacity(0.45)),
               ),
               child: Text(
                 f.isBusyInMatch
-                    ? '⚔️ Đang bận trong một trận đấu khác'
-                    : '🎙️ Đang bận luyện tập',
-                style: const TextStyle(
-                  color: Color(0xFFFCA5A5),
+                    ? 'Đang bận trong một trận đấu khác'
+                    : 'Đang bận luyện tập',
+                style: TextStyle(
+                  color: c.error,
                   fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -416,13 +420,13 @@ class _UserProfileModalState extends State<UserProfileModal> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.06),
+              color: c.surfaceSoft,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white12),
+              border: Border.all(color: c.borderSubtle),
             ),
             child: Text(
               f.bio.isNotEmpty ? f.bio : 'Sẵn sàng học tập & đấu trường 1v1!',
-              style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.35),
+              style: TextStyle(color: c.textMuted, fontSize: 13, height: 1.35),
               textAlign: TextAlign.center,
             ),
           ),
@@ -431,21 +435,22 @@ class _UserProfileModalState extends State<UserProfileModal> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.04),
+                color: c.surfaceSoft,
                 borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: c.borderSubtle),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  _buildStatPill('Thắng', '${f.winCount}'),
-                  _buildStatPill('Tổng trận', '${f.totalMatches}'),
-                  _buildStatPill('Tỷ lệ thắng', '${f.winRate.toStringAsFixed(0)}%'),
+                  _buildStatPill(c, 'Thắng', '${f.winCount}'),
+                  _buildStatPill(c, 'Tổng trận', '${f.totalMatches}'),
+                  _buildStatPill(c, 'Tỷ lệ thắng', '${f.winRate.toStringAsFixed(0)}%'),
                 ],
               ),
             ),
           const SizedBox(height: 18),
           if (_isSelf)
-            const Text('Đây là hồ sơ của bạn ✨', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold))
+            Text('Đây là hồ sơ của bạn', style: TextStyle(color: c.textMuted, fontWeight: FontWeight.bold))
           else if (f.isAiCompanion)
             Row(
               children: [
@@ -469,7 +474,7 @@ class _UserProfileModalState extends State<UserProfileModal> {
                 Expanded(
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFEA580C),
+                      backgroundColor: c.primaryAction,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -490,7 +495,7 @@ class _UserProfileModalState extends State<UserProfileModal> {
                     height: 46,
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFEA580C),
+                        backgroundColor: c.primaryAction,
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
@@ -504,7 +509,7 @@ class _UserProfileModalState extends State<UserProfileModal> {
                 SizedBox(
                   width: double.infinity,
                   height: 44,
-                  child: _buildFriendActionButton(),
+                  child: _buildFriendActionButton(c),
                 ),
               ],
             ),
@@ -513,34 +518,34 @@ class _UserProfileModalState extends State<UserProfileModal> {
     );
   }
 
-  Widget _buildStatPill(String label, String value) {
+  Widget _buildStatPill(AppSemanticColors c, String label, String value) {
     return Column(
       children: [
-        Text(value, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+        Text(value, style: TextStyle(color: c.textPrimary, fontSize: 14, fontWeight: FontWeight.bold)),
         const SizedBox(height: 2),
-        Text(label, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+        Text(label, style: TextStyle(color: c.textMuted, fontSize: 11)),
       ],
     );
   }
 
-  Widget _buildFriendActionButton() {
+  Widget _buildFriendActionButton(AppSemanticColors c) {
     switch (_status) {
       case FriendStatus.none:
         return ElevatedButton.icon(
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFE11D48),
+            backgroundColor: c.primaryAction,
             foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           onPressed: _handleFriendAction,
           icon: const Icon(Icons.person_add_rounded, size: 19),
-          label: const Text('Kết Bạn ➕', style: TextStyle(fontWeight: FontWeight.bold)),
+          label: const Text('Kết Bạn', style: TextStyle(fontWeight: FontWeight.bold)),
         );
       case FriendStatus.pending:
         return OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFFFBBF24),
-            side: const BorderSide(color: Color(0xFFFBBF24)),
+            foregroundColor: c.warning,
+            side: BorderSide(color: c.warning),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           onPressed: _handleFriendAction,
@@ -550,8 +555,8 @@ class _UserProfileModalState extends State<UserProfileModal> {
       case FriendStatus.accepted:
         return OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white70,
-            side: const BorderSide(color: Colors.white24),
+            foregroundColor: c.textMuted,
+            side: BorderSide(color: c.border),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           onPressed: _handleFriendAction,

@@ -44,6 +44,7 @@ class _FreezeShieldDialogState extends State<FreezeShieldDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return ValueListenableBuilder<EconomyWallet>(
       valueListenable: EconomyService.instance.walletNotifier,
       builder: (context, wallet, _) {
@@ -55,7 +56,7 @@ class _FreezeShieldDialogState extends State<FreezeShieldDialog> {
 
         return Dialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          backgroundColor: AppColors.surface,
+          backgroundColor: c.surface,
           child: Padding(
             padding: const EdgeInsets.all(24.0),
             child: Column(
@@ -65,54 +66,54 @@ class _FreezeShieldDialogState extends State<FreezeShieldDialog> {
                   width: 68,
                   height: 68,
                   decoration: BoxDecoration(
-                    color: AppColors.freezeBlue.withOpacity(0.18),
+                    color: c.info.withValues(alpha: 0.16),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.shield_rounded,
-                    color: AppColors.freezeBlue,
+                    color: c.info,
                     size: 38,
                   ),
                 ),
                 const SizedBox(height: 18),
-                const Text(
+                Text(
                   'Khiên Đóng Băng',
                   style: TextStyle(
                     fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Khiên Đóng Băng sẽ TỰ ĐỘNG tiêu 1 khiên cho mỗi ngày bạn lỡ nghỉ học để giữ nguyên ngọn lửa Streak (tối đa 3 khiên). Nếu số ngày nghỉ vượt quá số khiên đang có, chuỗi ngày sẽ quay về 0.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.4,
-                    color: AppColors.textSecondary,
+                    color: c.textMuted,
                   ),
                 ),
                 const SizedBox(height: 16),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   decoration: BoxDecoration(
-                    color: AppColors.background,
+                    color: c.canvas,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: c.borderCard),
                   ),
                   child: Column(
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Số khiên hiện có:',
-                              style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                          Text('Số khiên hiện có:',
+                              style: TextStyle(color: c.textMuted, fontSize: 13)),
                           Text(
                             '$shields / $maxShields',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.freezeBlue,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: c.info,
                               fontSize: 15,
                             ),
                           ),
@@ -122,13 +123,13 @@ class _FreezeShieldDialogState extends State<FreezeShieldDialog> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Kim cương của bạn:',
-                              style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+                          Text('Kim cương của bạn:',
+                              style: TextStyle(color: c.textMuted, fontSize: 13)),
                           Text(
                             '💎 ${wallet.gems}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF2563EB),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: c.info,
                               fontSize: 14,
                             ),
                           ),
@@ -142,9 +143,9 @@ class _FreezeShieldDialogState extends State<FreezeShieldDialog> {
                   width: double.infinity,
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: (canAfford && !isMaxShields) ? AppColors.freezeBlue : Colors.grey.shade300,
+                      backgroundColor: (canAfford && !isMaxShields) ? c.info : c.borderSoft,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      minimumSize: const Size(double.infinity, 48),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                     onPressed: (canAfford && !isMaxShields && !_buying) ? () => _buyShield(wallet) : null,
@@ -153,7 +154,7 @@ class _FreezeShieldDialogState extends State<FreezeShieldDialog> {
                       isMaxShields
                           ? 'Đã đạt tối đa 3/3 khiên'
                           : (canAfford ? 'Đổi 1 Khiên (💎 $costGems)' : 'Thiếu Kim cương (cần 💎 $costGems)'),
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),

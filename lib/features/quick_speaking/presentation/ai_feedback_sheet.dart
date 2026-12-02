@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../models/speaking_models.dart';
 
 class AiFeedbackSheet extends StatefulWidget {
@@ -104,6 +105,7 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final feedback = widget.feedback;
     final hasRecordedAudio =
         widget.recordedAudioUrl != null && widget.recordedAudioUrl!.trim().isNotEmpty;
@@ -111,9 +113,9 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -123,7 +125,7 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
               width: 44,
               height: 5,
               decoration: BoxDecoration(
-                color: AppColors.borderLight,
+                color: c.borderSoft,
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
@@ -132,40 +134,42 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Đánh giá AI Speaking',
                   style: TextStyle(
                     fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               IconButton(
                 onPressed: widget.onClose,
-                icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary),
+                icon: Icon(Icons.close_rounded, color: c.textMuted),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          // Scores Banner
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildScorePill('TỔNG ĐIỂM', feedback.overallScore, AppColors.primaryLight),
-                _buildScorePill('PHÁT ÂM', feedback.pronunciationScore, AppColors.gold),
-                _buildScorePill('TRÔI CHẢY', feedback.fluencyScore, AppColors.success),
-              ],
-            ),
+          AppStatStrip(
+            items: [
+              AppStatItem(
+                label: 'TỔNG ĐIỂM',
+                value: feedback.overallScore.toStringAsFixed(1),
+                accent: c.speakingAccent,
+              ),
+              AppStatItem(
+                label: 'PHÁT ÂM',
+                value: feedback.pronunciationScore.toStringAsFixed(1),
+                accent: c.gold,
+              ),
+              AppStatItem(
+                label: 'TRÔI CHẢY',
+                value: feedback.fluencyScore.toStringAsFixed(1),
+                accent: c.success,
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           Expanded(
@@ -176,9 +180,9 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
                     margin: const EdgeInsets.only(bottom: 16),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withOpacity(0.08),
+                      color: c.speakingAccent.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.primary.withOpacity(0.25)),
+                      border: Border.all(color: c.speakingAccent.withValues(alpha: 0.25)),
                     ),
                     child: Row(
                       children: [
@@ -186,7 +190,7 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
                           onPressed: _togglePlayback,
                           icon: Icon(
                             _isPlaying ? Icons.stop_circle_rounded : Icons.play_circle_fill_rounded,
-                            color: AppColors.primary,
+                            color: c.speakingAccent,
                             size: 32,
                           ),
                         ),
@@ -194,10 +198,10 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
                         Expanded(
                           child: Text(
                             _isPlaying ? 'Đang phát lại bài nói của bạn...' : 'Nghe lại bản ghi âm của bạn',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary,
+                              color: c.textPrimary,
                             ),
                           ),
                         ),
@@ -205,42 +209,40 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
                     ),
                   ),
                 ],
-                // Transcript Section
-                const Text(
+                Text(
                   'Bản gỡ băng bài nói của bạn:',
                   style: TextStyle(
                     fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 8),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceElevated,
+                    color: c.canvas,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: c.borderCard),
                   ),
                   child: Text(
                     '"${feedback.transcript}"',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontStyle: FontStyle.italic,
                       height: 1.45,
-                      color: AppColors.textPrimary,
+                      color: c.textPrimary,
                     ),
                   ),
                 ),
                 const SizedBox(height: 18),
-                // Mispronounced words
                 if (feedback.mispronouncedWords.isNotEmpty) ...[
-                  const Text(
+                  Text(
                     'Từ cần sửa phát âm:',
                     style: TextStyle(
                       fontSize: 13.5,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.error,
+                      fontWeight: FontWeight.w700,
+                      color: c.error,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -250,12 +252,12 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.error.withOpacity(0.08),
+                        color: c.error.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: isSpeakingThis
-                              ? AppColors.error
-                              : AppColors.error.withOpacity(0.3),
+                              ? c.error
+                              : c.error.withValues(alpha: 0.3),
                         ),
                       ),
                       child: Row(
@@ -265,16 +267,16 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
                             onPressed: () => _pronounceWord(item.word),
                             tooltip: 'Nghe phát âm mẫu',
                             padding: const EdgeInsets.all(6),
-                            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                            constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
                             style: IconButton.styleFrom(
-                              backgroundColor: AppColors.error.withOpacity(isSpeakingThis ? 0.2 : 0.1),
+                              backgroundColor: c.error.withValues(alpha: isSpeakingThis ? 0.2 : 0.1),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
                               ),
                             ),
                             icon: Icon(
                               isSpeakingThis ? Icons.graphic_eq_rounded : Icons.volume_up_rounded,
-                              color: AppColors.error,
+                              color: c.error,
                               size: 20,
                             ),
                           ),
@@ -290,17 +292,17 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
                                   children: [
                                     Text(
                                       item.word,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
                                         fontSize: 15,
-                                        color: AppColors.error,
+                                        color: c.error,
                                       ),
                                     ),
                                     Text(
                                       item.ipa,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 13,
-                                        color: AppColors.textSecondary,
+                                        color: c.textMuted,
                                       ),
                                     ),
                                   ],
@@ -308,9 +310,9 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
                                 const SizedBox(height: 4),
                                 Text(
                                   item.tip,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12.5,
-                                    color: AppColors.textPrimary,
+                                    color: c.textPrimary,
                                   ),
                                 ),
                               ],
@@ -322,43 +324,41 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
                   }),
                   const SizedBox(height: 14),
                 ],
-                // AI Feedback Summary
-                const Text(
+                Text(
                   'Nhận xét của AI:',
                   style: TextStyle(
                     fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   feedback.shortFeedbackVi,
-                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+                  style: TextStyle(fontSize: 13, color: c.textMuted, height: 1.4),
                 ),
                 const SizedBox(height: 18),
-                // Upgraded Sample Band 7.5+
                 if (feedback.upgradedSampleBand75.trim().isNotEmpty) ...[
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: AppColors.gold.withOpacity(0.1),
+                      color: c.gold.withValues(alpha: 0.10),
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.gold.withOpacity(0.4)),
+                      border: Border.all(color: c.gold.withValues(alpha: 0.35)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Row(
+                        Row(
                           children: [
-                            Icon(Icons.stars_rounded, color: AppColors.gold, size: 20),
-                            SizedBox(width: 6),
+                            Icon(Icons.stars_rounded, color: c.gold, size: 20),
+                            const SizedBox(width: 6),
                             Text(
                               'Gợi ý nâng cấp Band 7.5+:',
                               style: TextStyle(
                                 fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.gold,
+                                fontWeight: FontWeight.w700,
+                                color: c.gold,
                               ),
                             ),
                           ],
@@ -366,11 +366,11 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
                         const SizedBox(height: 8),
                         Text(
                           feedback.upgradedSampleBand75,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13.5,
                             fontStyle: FontStyle.italic,
                             height: 1.4,
-                            color: AppColors.textPrimary,
+                            color: c.textPrimary,
                           ),
                         ),
                       ],
@@ -381,6 +381,7 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
               ],
             ),
           ),
+          const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
@@ -390,34 +391,6 @@ class _AiFeedbackSheetState extends State<AiFeedbackSheet> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildScorePill(String title, double score, Color color) {
-    return Column(
-      children: [
-        Text(
-          title,
-          style: const TextStyle(fontSize: 10.5, color: AppColors.textSecondary, letterSpacing: 0.5),
-        ),
-        const SizedBox(height: 4),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          decoration: BoxDecoration(
-            color: color.withOpacity(0.15),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withOpacity(0.4)),
-          ),
-          child: Text(
-            score.toStringAsFixed(1),
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: color,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

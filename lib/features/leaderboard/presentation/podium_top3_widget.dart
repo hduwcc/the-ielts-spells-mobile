@@ -23,6 +23,7 @@ class PodiumTop3Widget extends StatelessWidget {
         children: [
           // 2nd Place (Silver)
           _buildPodiumColumn(
+            context: context,
             entry: second,
             rank: 2,
             height: 110,
@@ -31,6 +32,7 @@ class PodiumTop3Widget extends StatelessWidget {
           const SizedBox(width: 12),
           // 1st Place (Gold)
           _buildPodiumColumn(
+            context: context,
             entry: first,
             rank: 1,
             height: 140,
@@ -40,6 +42,7 @@ class PodiumTop3Widget extends StatelessWidget {
           const SizedBox(width: 12),
           // 3rd Place (Bronze)
           _buildPodiumColumn(
+            context: context,
             entry: third,
             rank: 3,
             height: 90,
@@ -51,6 +54,7 @@ class PodiumTop3Widget extends StatelessWidget {
   }
 
   Widget _buildPodiumColumn({
+    required BuildContext context,
     required LeaderboardEntry entry,
     required int rank,
     required double height,
@@ -83,10 +87,10 @@ class PodiumTop3Widget extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12.5,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+              fontWeight: FontWeight.w700,
+              color: AppColors.of(context).textPrimary,
             ),
           ),
           Text(

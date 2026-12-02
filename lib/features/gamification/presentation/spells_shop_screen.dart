@@ -36,27 +36,29 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
           wallet.equippedTitle == item.name.replaceFirst('Danh hiệu: ', '');
       await EconomyService.instance.equipItem(isCurrentlyEquipped ? 'NONE' : item.id);
       if (mounted) {
+        final c = AppColors.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(isCurrentlyEquipped ? 'Đã tháo ${item.name}' : 'Đã trang bị ${item.name}! ✨'),
-            backgroundColor: AppColors.primary,
+            content: Text(isCurrentlyEquipped ? 'Đã tháo ${item.name}' : 'Đã trang bị ${item.name}'),
+            backgroundColor: c.primaryAction,
           ),
         );
       }
     } else {
       final err = await EconomyService.instance.buyItem(item);
       if (mounted) {
+        final c = AppColors.of(context);
         if (err != null) {
           AudioService.playError();
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(err), backgroundColor: AppColors.error),
+            SnackBar(content: Text(err), backgroundColor: c.error),
           );
         } else {
           AudioService.playLevelUp();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Đã mua thành công ${item.name}! 🎉'),
-              backgroundColor: const Color(0xFF059669),
+              content: Text('Đã mua thành công ${item.name}'),
+              backgroundColor: c.success,
             ),
           );
         }
@@ -78,9 +80,12 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
             final utilities = wallet.catalog.where((e) => e.category == 'UTILITY').toList();
             final cosmetics = wallet.catalog.where((e) => e.category != 'UTILITY').toList();
 
+            final c = AppColors.of(context);
             return Scaffold(
-              backgroundColor: AppColors.background,
+              backgroundColor: c.canvas,
               appBar: AppBar(
+                backgroundColor: c.surface,
+                foregroundColor: c.textPrimary,
                 title: const Text('Cửa Hàng Kim Cương'),
                 actions: [
                   IconButton(
@@ -122,20 +127,20 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                     margin: const EdgeInsets.only(right: 14, top: 10, bottom: 10),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFF3B82F6).withOpacity(0.4)),
+                      color: c.infoSoft,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: c.info.withOpacity(0.4)),
                     ),
                     child: Row(
                       children: [
-                        const Text('💎', style: TextStyle(fontSize: 14)),
+                        Icon(Icons.diamond_rounded, size: 15, color: c.info),
                         const SizedBox(width: 4),
                         Text(
                           '${wallet.gems}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF1D4ED8),
-                            fontSize: 14,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: c.isDark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8),
+                            fontSize: 13.5,
                           ),
                         ),
                       ],
@@ -150,9 +155,9 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                   Container(
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      color: profile.mascotKind.subtleBg,
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: mentor.accentColor.withOpacity(0.3)),
+                      color: c.isDark ? c.surface : profile.mascotKind.subtleBg,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: mentor.accentColor.withOpacity(0.35)),
                     ),
                     child: Row(
                       children: [
@@ -170,7 +175,7 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                               Text(
                                 '${mentor.name} • Tủ Đồ & Vật Phẩm',
                                 style: TextStyle(
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w800,
                                   fontSize: 15.5,
                                   color: mentor.accentColor,
                                 ),
@@ -180,15 +185,15 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: Colors.amber.shade100,
+                                    color: c.goldSoft,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    '🏅 ${wallet.equippedTitle}',
-                                    style: const TextStyle(
+                                    '${wallet.equippedTitle}',
+                                    style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
-                                      color: Color(0xFF92400E),
+                                      color: c.gold,
                                     ),
                                   ),
                                 ),
@@ -198,10 +203,10 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                                 spacing: 8,
                                 runSpacing: 6,
                                 children: [
-                                  _miniBadge('🛡️ Khiên: ${wallet.freezeShields}/${wallet.maxFreezeShields}'),
-                                  _miniBadge('🔍 Gợi ý 50/50: ${wallet.arenaHints}'),
+                                  _miniBadge(c, '🛡️ Khiên: ${wallet.freezeShields}/${wallet.maxFreezeShields}'),
+                                  _miniBadge(c, '🔍 Gợi ý 50/50: ${wallet.arenaHints}'),
                                   if (wallet.doubleGemActive)
-                                    _miniBadge('⚡ x2 Kim cương (còn ~${wallet.doubleGemRemainingMinutes}p)'),
+                                    _miniBadge(c, '⚡ x2 Kim cương (còn ~${wallet.doubleGemRemainingMinutes}p)'),
                                 ],
                               ),
                             ],
@@ -212,25 +217,25 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  const Text(
-                    '⚡ Vật phẩm Hỗ trợ Học & Thi đấu',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  Text(
+                    'Vật phẩm Hỗ trợ Học & Thi đấu',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: c.textPrimary),
                   ),
                   const SizedBox(height: 10),
-                  ...utilities.map((item) => _buildItemTile(item, wallet, mentor)),
+                  ...utilities.map((item) => _buildItemTile(c, item, wallet, mentor)),
                   const SizedBox(height: 18),
 
-                  const Text(
-                    '✨ Phụ kiện & Danh hiệu Linh vật',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  Text(
+                    'Phụ kiện & Danh hiệu Linh vật',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: c.textPrimary),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'Chạm vào thẻ để xem thử trên linh vật bên trên.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    style: TextStyle(fontSize: 12, color: c.textMuted),
                   ),
                   const SizedBox(height: 10),
-                  ...cosmetics.map((item) => _buildItemTile(item, wallet, mentor)),
+                  ...cosmetics.map((item) => _buildItemTile(c, item, wallet, mentor)),
                 ],
               ),
             );
@@ -240,18 +245,22 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
     );
   }
 
-  Widget _miniBadge(String text) {
+  Widget _miniBadge(AppSemanticColors c, String text) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.surface,
         borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.borderSubtle),
       ),
-      child: Text(text, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: c.textPrimary),
+      ),
     );
   }
 
-  Widget _buildItemTile(ShopItem item, EconomyWallet wallet, ActiveCompanion mentor) {
+  Widget _buildItemTile(AppSemanticColors c, ShopItem item, EconomyWallet wallet, ActiveCompanion mentor) {
     final owned = !item.consumable && wallet.ownedItems.contains(item.id);
     final equipped = wallet.equippedSkin == item.id ||
         wallet.equippedTitle == item.name.replaceFirst('Danh hiệu: ', '');
@@ -265,10 +274,10 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: equipped ? mentor.accentColor : AppColors.borderCard,
+            color: equipped ? mentor.accentColor : c.border,
             width: equipped ? 1.8 : 1,
           ),
         ),
@@ -278,10 +287,16 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                color: mentor.mascotKind.subtleBg,
+                color: c.isDark ? c.surfaceSoft : mentor.mascotKind.subtleBg,
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: Center(child: Text(item.badgeEmoji, style: const TextStyle(fontSize: 24))),
+              child: Center(
+                child: Icon(
+                  _iconForShopItem(item),
+                  size: 24,
+                  color: equipped ? mentor.accentColor : c.accentStrong,
+                ),
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -290,12 +305,12 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                 children: [
                   Text(
                     item.name,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: c.textPrimary),
                   ),
                   const SizedBox(height: 3),
                   Text(
                     item.description,
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.3),
+                    style: TextStyle(fontSize: 12, color: c.textMuted, height: 1.3),
                   ),
                 ],
               ),
@@ -304,9 +319,9 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: owned
-                    ? (equipped ? const Color(0xFF059669) : mentor.accentColor)
-                    : (affordable ? const Color(0xFF2563EB) : Colors.grey.shade300),
-                foregroundColor: Colors.white,
+                    ? (equipped ? c.success : mentor.accentColor)
+                    : (affordable ? c.primaryAction : c.surfaceSoft),
+                foregroundColor: owned || affordable ? Colors.white : c.textSoft,
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
@@ -320,5 +335,19 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
         ),
       ),
     );
+  }
+
+  IconData _iconForShopItem(ShopItem item) {
+    if (item.id == 'FREEZE_SHIELD') return Icons.shield_rounded;
+    if (item.id == 'ARENA_HINT_PACK') return Icons.lightbulb_rounded;
+    switch (item.category) {
+      case 'SKIN':
+        return Icons.checkroom_rounded;
+      case 'TITLE':
+        return Icons.workspace_premium_rounded;
+      case 'CONSUMABLE':
+      default:
+        return Icons.auto_awesome_rounded;
+    }
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../services/pvp_rank_service.dart';
 
 class RankAvatarFrame extends StatelessWidget {
@@ -51,13 +52,14 @@ class RankAvatarFrame extends StatelessWidget {
       avatarContent = Image.asset(
         avatarUrl!,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _buildFallbackInitial(),
+        errorBuilder: (_, __, ___) => _buildFallbackInitial(context),
       );
     } else {
-      avatarContent = _buildFallbackInitial();
+      avatarContent = _buildFallbackInitial(context);
     }
 
     final frameDecor = _getFrameDecoration(tier);
+    final c = AppColors.of(context);
 
     final widgetTree = Stack(
       clipBehavior: Clip.none,
@@ -116,12 +118,12 @@ class RankAvatarFrame extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E0E25),
+                color: c.isDark ? c.surfaceRaised : c.surface,
                 shape: BoxShape.circle,
                 border: Border.all(color: tier.color, width: 1.2),
                 boxShadow: [
                   BoxShadow(
-                    color: tier.color.withOpacity(0.4),
+                    color: tier.color.withOpacity(0.35),
                     blurRadius: 4,
                   ),
                 ],
@@ -144,12 +146,13 @@ class RankAvatarFrame extends StatelessWidget {
     return widgetTree;
   }
 
-  Widget _buildFallbackInitial() {
+  Widget _buildFallbackInitial(BuildContext context) {
+    final c = AppColors.of(context);
     final letter = (initialLetter?.isNotEmpty == true)
         ? initialLetter![0].toUpperCase()
         : 'S';
     return Container(
-      color: const Color(0xFF2E1025),
+      color: c.accentStrong,
       alignment: Alignment.center,
       child: Text(
         letter,

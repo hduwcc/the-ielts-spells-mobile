@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../../ai_mentor/models/ai_mentor_models.dart';
 import '../../ai_mentor/presentation/widgets/ai_mentor_floating_button.dart';
 import '../../personalization/services/learner_profile_service.dart';
@@ -43,14 +44,16 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
   }
 
   Future<void> _loadData() async {
-    final stories = await _repo.loadStories();
-    final bookmarks = await _repo.getBookmarkedIds();
-    final completed = await _repo.getCompletedIds();
+    final results = await Future.wait<dynamic>([
+      _repo.loadStories(),
+      _repo.getBookmarkedIds(),
+      _repo.getCompletedIds(),
+    ]);
     if (!mounted) return;
     setState(() {
-      _allStories = stories;
-      _bookmarks = bookmarks;
-      _completed = completed;
+      _allStories = results[0] as List<BilingualStory>;
+      _bookmarks = results[1] as Set<String>;
+      _completed = results[2] as Set<String>;
       _isLoading = false;
     });
   }
@@ -112,14 +115,17 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final stories = _filteredStories;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       floatingActionButton: ModalRoute.of(context)?.canPop == true
           ? const AiMentorFloatingButton(initialMode: MentorMode.recommend)
           : null,
       appBar: AppBar(
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
         title: const Text('Truyện Song ngữ (Anh - Việt)'),
         actions: [
           IconButton(
@@ -130,206 +136,213 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
             },
             icon: Icon(
               _onlyBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-              color: _onlyBookmarked ? AppColors.primary : AppColors.textPrimary,
+              color: _onlyBookmarked ? c.primaryAction : c.textPrimary,
             ),
           ),
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+          ? ListView(
+              padding: const EdgeInsets.all(16),
+              children: const [
+                AppSkeletonBox(height: 62, borderRadius: BorderRadius.all(Radius.circular(14))),
+                SizedBox(height: 12),
+                AppSkeletonBox(height: 112, borderRadius: BorderRadius.all(Radius.circular(18))),
+                SizedBox(height: 12),
+                AppSkeletonBox(height: 112, borderRadius: BorderRadius.all(Radius.circular(18))),
+                SizedBox(height: 12),
+                AppSkeletonBox(height: 112, borderRadius: BorderRadius.all(Radius.circular(18))),
+              ],
+            )
           : SafeArea(
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Summary Banner
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF831843), Color(0xFFD6336C)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.menu_book_rounded, color: Colors.white, size: 22),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'Chạm vào từ bất kỳ khi đọc để tra từ điển & lưu vào Sổ từ vựng.',
-                                  style: TextStyle(
-                                    color: Colors.white.withOpacity(0.95),
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
+              child: CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Collapsible Summary Banner
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [c.brandStart, c.brandEnd],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
                               ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(0.22),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '${_completed.length}/${_allStories.length} đã đọc',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Search bar
-                        TextField(
-                          controller: _searchController,
-                          onChanged: (_) => setState(() {}),
-                          decoration: InputDecoration(
-                            hintText: 'Tìm tên truyện, chủ đề...',
-                            prefixIcon: const Icon(Icons.search_rounded, color: AppColors.primary),
-                            suffixIcon: _searchController.text.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(Icons.close_rounded, size: 18),
-                                    onPressed: () {
-                                      _searchController.clear();
-                                      setState(() {});
-                                    },
-                                  )
-                                : null,
-                            filled: true,
-                            fillColor: Colors.white,
-                            contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
-                            border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
-                              borderSide: const BorderSide(color: AppColors.borderCard),
                             ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: const BorderSide(color: AppColors.borderCard),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-
-                        // CEFR Filter Pills
-                        SizedBox(
-                          height: 34,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _cefrOptions.length,
-                            separatorBuilder: (_, __) => const SizedBox(width: 8),
-                            itemBuilder: (_, idx) {
-                              final lvl = _cefrOptions[idx];
-                              final selected = _selectedCefr == lvl;
-                              return GestureDetector(
-                                onTap: () {
-                                  HapticService.selection();
-                                  setState(() => _selectedCefr = lvl);
-                                },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 180),
-                                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                                  decoration: BoxDecoration(
-                                    color: selected ? AppColors.primary : Colors.white,
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(
-                                      color: selected ? AppColors.primary : AppColors.borderCard,
+                            child: Row(
+                              children: [
+                                const Icon(Icons.menu_book_rounded, color: Colors.white, size: 22),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'Chạm vào từ bất kỳ khi đọc để tra từ điển & lưu vào Sổ từ vựng.',
+                                    style: TextStyle(
+                                      color: Colors.white.withOpacity(0.95),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
-                                  child: Center(
-                                    child: Text(
-                                      lvl == 'FOR_YOU'
-                                          ? '✦ Đề xuất (${LearnerProfileService.instance.current.cefrLevel.name.toUpperCase()})'
-                                          : (lvl == 'ALL' ? 'Tất cả' : lvl),
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: selected ? Colors.white : AppColors.textSecondary,
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withOpacity(0.22),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '${_completed.length}/${_allStories.length} đã đọc',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                      fontFeatures: [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          // Search bar
+                          TextField(
+                            controller: _searchController,
+                            onChanged: (_) => setState(() {}),
+                            style: TextStyle(color: c.textPrimary),
+                            decoration: InputDecoration(
+                              hintText: 'Tìm tên truyện, chủ đề...',
+                              prefixIcon: Icon(Icons.search_rounded, color: c.accentStrong),
+                              suffixIcon: _searchController.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: Icon(Icons.close_rounded, size: 18, color: c.textMuted),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() {});
+                                      },
+                                    )
+                                  : null,
+                              filled: true,
+                              fillColor: c.surface,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          // CEFR Filter Pills (>= 40dp comfortable touch height)
+                          SizedBox(
+                            height: 40,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: _cefrOptions.length,
+                              separatorBuilder: (_, __) => const SizedBox(width: 8),
+                              itemBuilder: (_, idx) {
+                                final lvl = _cefrOptions[idx];
+                                final selected = _selectedCefr == lvl;
+                                return Material(
+                                  color: selected ? c.primaryAction : c.surface,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                    side: BorderSide(
+                                      color: selected ? c.primaryAction : c.border,
+                                    ),
+                                  ),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: () {
+                                      HapticService.selection();
+                                      setState(() => _selectedCefr = lvl);
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                                      child: Center(
+                                        child: Text(
+                                          lvl == 'FOR_YOU'
+                                              ? 'Đề xuất (${LearnerProfileService.instance.current.cefrLevel.name.toUpperCase()})'
+                                              : (lvl == 'ALL' ? 'Tất cả' : lvl),
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: selected ? Colors.white : c.textMuted,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
+                          const SizedBox(height: 8),
 
-                        // Category Pills
-                        SizedBox(
-                          height: 30,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _categories.length,
-                            separatorBuilder: (_, __) => const SizedBox(width: 6),
-                            itemBuilder: (_, idx) {
-                              final cat = _categories[idx];
-                              final selected = _selectedCategory == cat;
-                              return ChoiceChip(
-                                label: Text(
-                                  cat == 'ALL' ? 'Mọi chủ đề' : cat,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: selected ? AppColors.primary : AppColors.textSecondary,
-                                    fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                          // Category Pills (>= 38dp interactive height)
+                          SizedBox(
+                            height: 38,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: _categories.length,
+                              separatorBuilder: (_, __) => const SizedBox(width: 6),
+                              itemBuilder: (_, idx) {
+                                final cat = _categories[idx];
+                                final selected = _selectedCategory == cat;
+                                return ChoiceChip(
+                                  label: Text(
+                                    cat == 'ALL' ? 'Mọi chủ đề' : cat,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: selected ? c.accentStrong : c.textMuted,
+                                      fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                                    ),
                                   ),
-                                ),
-                                selected: selected,
-                                onSelected: (_) => setState(() => _selectedCategory = cat),
-                                selectedColor: AppColors.primarySubtle,
-                                backgroundColor: Colors.white,
-                                side: BorderSide(
-                                  color: selected ? AppColors.primary : AppColors.borderCard,
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              );
-                            },
+                                  selected: selected,
+                                  onSelected: (_) => setState(() => _selectedCategory = cat),
+                                  selectedColor: c.accentSoft,
+                                  backgroundColor: c.surface,
+                                  side: BorderSide(
+                                    color: selected ? c.primaryAction : c.border,
+                                  ),
+                                );
+                              },
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
 
-                  // Story List
-                  Expanded(
-                    child: stories.isEmpty
-                        ? Center(
-                            child: Text(
-                              _onlyBookmarked
-                                  ? 'Bạn chưa lưu truyện nào.'
-                                  : 'Không tìm thấy truyện phù hợp với bộ lọc.',
-                              style: const TextStyle(color: AppColors.textSecondary),
-                            ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                            itemCount: stories.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 12),
-                            itemBuilder: (_, idx) => _buildStoryCard(stories[idx]),
-                          ),
-                  ),
+                  if (stories.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: Text(
+                          _onlyBookmarked
+                              ? 'Bạn chưa lưu truyện nào.'
+                              : 'Không tìm thấy truyện phù hợp với bộ lọc.',
+                          style: TextStyle(color: c.textMuted),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                      sliver: SliverList.separated(
+                        itemCount: stories.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 12),
+                        itemBuilder: (_, idx) => _buildStoryCard(c, stories[idx]),
+                      ),
+                    ),
                 ],
               ),
             ),
     );
   }
 
-  Widget _buildStoryCard(BilingualStory story) {
+  Widget _buildStoryCard(AppSemanticColors c, BilingualStory story) {
     final cefrStyle = StoryThemeMeta.cefrColors(story.cefr);
     final visual = StoryThemeMeta.categoryVisual(story.category);
     final isBookmarked = _bookmarks.contains(story.id);
@@ -351,14 +364,14 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: c.surface,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isDone ? AppColors.success.withOpacity(0.5) : AppColors.borderCard,
+            color: isDone ? c.success.withOpacity(0.5) : c.border,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.03),
+              color: Colors.black.withOpacity(c.isDark ? 0.2 : 0.03),
               blurRadius: 10,
               offset: const Offset(0, 3),
             ),
@@ -428,36 +441,43 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                       Expanded(
                         child: Text(
                           '${story.category} • ~${story.readingMinutes} phút',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
-                            color: AppColors.textSecondary,
+                            color: c.textMuted,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       if (isDone)
-                        const Padding(
-                          padding: EdgeInsets.only(right: 6),
-                          child: Icon(Icons.check_circle_rounded, color: AppColors.success, size: 17),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Icon(Icons.check_circle_rounded, color: c.success, size: 17),
                         ),
-                      GestureDetector(
-                        onTap: () async {
-                          final added = await _repo.toggleBookmark(story.id);
-                          if (!mounted) return;
-                          setState(() {
-                            final next = Set<String>.from(_bookmarks);
-                            if (added) {
-                              next.add(story.id);
-                            } else {
-                              next.remove(story.id);
-                            }
-                            _bookmarks = next;
-                          });
-                        },
-                        child: Icon(
-                          isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-                          color: isBookmarked ? AppColors.primary : AppColors.textTertiary,
-                          size: 20,
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () async {
+                            final added = await _repo.toggleBookmark(story.id);
+                            if (!mounted) return;
+                            setState(() {
+                              final next = Set<String>.from(_bookmarks);
+                              if (added) {
+                                next.add(story.id);
+                              } else {
+                                next.remove(story.id);
+                              }
+                              _bookmarks = next;
+                            });
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Icon(
+                              isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                              color: isBookmarked ? c.primaryAction : c.textSoft,
+                              size: 20,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -465,10 +485,10 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                   const SizedBox(height: 5),
                   Text(
                     story.titleEn,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15.5,
                       fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                      color: c.textPrimary,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -477,10 +497,10 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                     const SizedBox(height: 2),
                     Text(
                       story.titleVi,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontStyle: FontStyle.italic,
-                        color: AppColors.primaryDark,
+                        color: c.accentStrong,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -489,9 +509,9 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                   const SizedBox(height: 4),
                   Text(
                     story.summaryVi.isNotEmpty ? story.summaryVi : story.summaryEn,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: c.textMuted,
                       height: 1.35,
                     ),
                     maxLines: 2,

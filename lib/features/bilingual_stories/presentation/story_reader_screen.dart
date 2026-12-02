@@ -5,6 +5,7 @@ import '../../../core/services/app_navigation.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../../dictionary/presentation/widgets/quick_lookup_sheet.dart';
 import '../../ai_mentor/models/ai_mentor_models.dart';
 import '../../ai_mentor/presentation/ai_mentor_screen.dart';
@@ -442,13 +443,16 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
   @override
   Widget build(BuildContext context) {
     _disposeTapRecognizers();
+    final c = AppColors.of(context);
     final story = widget.story;
     final cefrStyle = StoryThemeMeta.cefrColors(story.cefr);
     final visual = StoryThemeMeta.categoryVisual(story.category);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -481,7 +485,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
               onPressed: _togglePlayAll,
               icon: Icon(
                 isPlayingAll ? Icons.stop_circle_rounded : Icons.play_circle_fill_rounded,
-                color: isPlayingAll ? AppColors.error : AppColors.primary,
+                color: isPlayingAll ? c.error : c.primaryAction,
               ),
             ),
           ),
@@ -495,51 +499,105 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
             onPressed: _toggleBookmark,
             icon: Icon(
               _isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-              color: _isBookmarked ? AppColors.primary : null,
+              color: _isBookmarked ? c.primaryAction : null,
             ),
           ),
         ],
       ),
+      bottomNavigationBar: AppBottomActionDock(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        child: Row(
+          children: [
+            ValueListenableBuilder<bool>(
+              valueListenable: _isPlayingAllNotifier,
+              builder: (_, isPlayingAll, __) => IconButton.filledTonal(
+                tooltip: isPlayingAll ? 'Tạm dừng đọc' : 'Nghe nhanh',
+                style: IconButton.styleFrom(
+                  backgroundColor: isPlayingAll ? c.errorSoft : c.accentSoft,
+                  foregroundColor: isPlayingAll ? c.error : c.accentStrong,
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: _togglePlayAll,
+                icon: Icon(isPlayingAll ? Icons.stop_rounded : Icons.headphones_rounded),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(
+              tooltip: _showVietnamese ? 'Ẩn tiếng Việt' : 'Bật Song ngữ',
+              style: IconButton.styleFrom(
+                backgroundColor: _showVietnamese ? c.accentSoft : c.surfaceSoft,
+                foregroundColor: _showVietnamese ? c.accentStrong : c.textMuted,
+                minimumSize: const Size(48, 48),
+              ),
+              onPressed: () {
+                HapticService.selection();
+                final next = !_showVietnamese;
+                setState(() => _showVietnamese = next);
+                _repo.setShowTranslationDefault(next);
+              },
+              icon: Icon(_showVietnamese ? Icons.translate_rounded : Icons.visibility_off_rounded),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _isCompleted ? c.success : c.primaryAction,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: _completeReading,
+                icon: Icon(_isCompleted ? Icons.check_circle_rounded : Icons.task_alt_rounded, size: 19),
+                label: Text(
+                  _isCompleted ? 'Đã hoàn thành' : 'Hoàn thành bài đọc',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           controller: _scrollController,
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 32),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Title Block (inspired by 4English reader layout)
+                  // Title Block
                   Text(
                     story.titleEn,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 24,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w800,
+                      color: c.textPrimary,
                       height: 1.25,
+                      letterSpacing: -0.3,
                     ),
                   ),
                   if (story.titleVi.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
                       story.titleVi,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15.5,
                         fontStyle: FontStyle.italic,
-                        color: AppColors.primaryDark,
+                        color: c.accentStrong,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
                   const SizedBox(height: 12),
 
-                  // Action Strip: Song ngữ | Cài đặt | Nghe toàn bài | Yêu thích
+                  // Action Strip: Song ngữ | Cỡ chữ | Nghe toàn bài
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
                       _buildActionPill(
+                        c: c,
                         icon: _showVietnamese ? Icons.translate_rounded : Icons.visibility_off_rounded,
                         label: _showVietnamese ? 'Đang bật Song ngữ' : 'Ẩn tiếng Việt',
                         active: _showVietnamese,
@@ -551,6 +609,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                         },
                       ),
                       _buildActionPill(
+                        c: c,
                         icon: Icons.format_size_rounded,
                         label: 'Cỡ chữ ${(_fontScale * 100).round()}%',
                         onTap: _showReaderSettingsSheet,
@@ -558,6 +617,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                       ValueListenableBuilder<bool>(
                         valueListenable: _isPlayingAllNotifier,
                         builder: (_, isPlayingAll, __) => _buildActionPill(
+                          c: c,
                           icon: isPlayingAll ? Icons.stop_rounded : Icons.headphones_rounded,
                           label: isPlayingAll ? 'Dừng đọc' : 'Nghe toàn bài',
                           active: isPlayingAll,
@@ -571,7 +631,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                   // Story Visual Motif Banner
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         colors: visual.gradient,
@@ -579,19 +639,12 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                         end: Alignment.bottomRight,
                       ),
                       borderRadius: BorderRadius.circular(18),
-                      boxShadow: [
-                        BoxShadow(
-                          color: visual.gradient.last.withOpacity(0.28),
-                          blurRadius: 14,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
                     ),
                     child: Row(
                       children: [
                         Container(
-                          width: 58,
-                          height: 58,
+                          width: 54,
+                          height: 54,
                           decoration: BoxDecoration(
                             color: Colors.white.withOpacity(0.18),
                             borderRadius: BorderRadius.circular(14),
@@ -606,7 +659,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                                   pose: isPlayingAll
                                       ? MascotPose.ieltsListening
                                       : MascotPose.reading,
-                                  size: 52,
+                                  size: 48,
                                   animateFloat: false,
                                 ),
                               ),
@@ -654,12 +707,12 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
 
                   // Highlighted Key Vocabulary Strip
                   if (story.highlights.isNotEmpty) ...[
-                    const Text(
-                      'Từ vựng nổi bật (chạm để tra & lưu ôn tập):',
+                    Text(
+                      'Từ vựng nổi bật (chạm để tra & lưu):',
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -668,170 +721,163 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                       runSpacing: 8,
                       children: story.highlights.map((h) {
                         return ActionChip(
-                          backgroundColor: const Color(0xFFECFDF5),
-                          side: const BorderSide(color: Color(0xFFA7F3D0)),
+                          backgroundColor: c.successSoft,
+                          side: BorderSide(color: c.success.withOpacity(0.35)),
                           onPressed: () => _openWordLookup(h.word),
                           label: Text(
                             '${h.word} (${h.cefr}): ${h.meaningVi}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xFF065F46),
+                              color: c.success,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                         );
                       }).toList(),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
                   ],
 
-                  // Tap-word tip
+                  // Tap-word subtle hint
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: AppColors.primarySubtle,
+                      color: c.accentSoft,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.border),
                     ),
-                    child: const Row(
+                    child: Row(
                       children: [
-                        Icon(Icons.touch_app_rounded, size: 16, color: AppColors.primary),
-                        SizedBox(width: 8),
+                        Icon(Icons.touch_app_rounded, size: 16, color: c.accentStrong),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Mẹo: Chạm vào bất kỳ từ tiếng Anh nào để tra từ điển tức thì & lưu vào Sổ từ!',
-                            style: TextStyle(fontSize: 12, color: AppColors.primaryDark),
+                            'Mẹo: Chạm vào bất kỳ từ tiếng Anh nào để tra từ điển & lưu vào Sổ từ!',
+                            style: TextStyle(fontSize: 12, color: c.accentStrong),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 18),
 
-                  // Bilingual Sentences Container
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.borderCard),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: List.generate(story.sentences.length, (idx) {
-                        final sentence = story.sentences[idx];
-                        final showThisVi = _showVietnamese || _revealedSentenceIndices.contains(idx);
+                  // Paper-clean continuous Bilingual Sentences Flow (no cramped card borders)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: List.generate(story.sentences.length, (idx) {
+                      final sentence = story.sentences[idx];
+                      final showThisVi = _showVietnamese || _revealedSentenceIndices.contains(idx);
 
-                        final enStyle = TextStyle(
-                          fontSize: 16.5 * _fontScale,
-                          height: 1.55,
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w400,
-                        );
+                      final enStyle = TextStyle(
+                        fontSize: 17 * _fontScale,
+                        height: 1.6,
+                        color: c.textPrimary,
+                        fontWeight: FontWeight.w400,
+                      );
 
-                        final richTextWidget = Text.rich(
-                          TextSpan(
-                            children: _buildInteractiveSentenceSpans(sentence.en, enStyle),
-                          ),
-                        );
+                      final richTextWidget = Text.rich(
+                        TextSpan(
+                          children: _buildInteractiveSentenceSpans(sentence.en, enStyle),
+                        ),
+                      );
 
-                        return ValueListenableBuilder<int?>(
-                          valueListenable: _playingIndexNotifier,
-                          child: richTextWidget,
-                          builder: (_, playingIdx, cachedRichText) {
-                            final isPlaying = playingIdx == idx;
-                            return AnimatedContainer(
-                              key: _sentenceKeys[idx],
-                              duration: const Duration(milliseconds: 220),
-                              margin: EdgeInsets.only(bottom: idx == story.sentences.length - 1 ? 0 : 16),
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: isPlaying ? AppColors.primarySubtle : Colors.transparent,
-                                borderRadius: BorderRadius.circular(12),
-                                border: isPlaying
-                                    ? Border.all(color: AppColors.primary.withOpacity(0.55), width: 1.5)
-                                    : null,
+                      return ValueListenableBuilder<int?>(
+                        valueListenable: _playingIndexNotifier,
+                        child: richTextWidget,
+                        builder: (_, playingIdx, cachedRichText) {
+                          final isPlaying = playingIdx == idx;
+                          return AnimatedContainer(
+                            key: _sentenceKeys[idx],
+                            duration: const Duration(milliseconds: 220),
+                            margin: EdgeInsets.only(bottom: idx == story.sentences.length - 1 ? 0 : 12),
+                            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                            decoration: BoxDecoration(
+                              color: isPlaying ? c.accentSoft : c.surface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border(
+                                left: BorderSide(
+                                  color: isPlaying ? c.primaryAction : c.borderSubtle,
+                                  width: isPlaying ? 3.5 : 2,
+                                ),
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Expanded(child: cachedRichText!),
-                                      const SizedBox(width: 6),
-                                      InkWell(
-                                        borderRadius: BorderRadius.circular(20),
-                                        onTap: () => _speakSentence(idx),
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(4),
-                                          child: Icon(
-                                            isPlaying ? Icons.graphic_eq_rounded : Icons.volume_up_rounded,
-                                            size: 19,
-                                            color: isPlaying ? AppColors.primary : AppColors.textTertiary,
-                                          ),
-                                        ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: cachedRichText!),
+                                    const SizedBox(width: 6),
+                                    IconButton(
+                                      style: IconButton.styleFrom(
+                                        minimumSize: const Size(38, 38),
+                                        padding: EdgeInsets.zero,
                                       ),
-                                    ],
-                                  ),
-                                  if (sentence.vi.isNotEmpty) ...[
-                                    const SizedBox(height: 5),
-                                    if (showThisVi)
-                                      Text(
-                                        sentence.vi,
-                                        style: TextStyle(
-                                          fontSize: 14 * _fontScale,
-                                          fontStyle: FontStyle.italic,
-                                          color: AppColors.textSecondary,
-                                          height: 1.45,
-                                        ),
-                                      )
-                                    else
-                                      GestureDetector(
-                                        onTap: () => setState(() => _revealedSentenceIndices.add(idx)),
-                                        child: const Text(
-                                          'Chạm để xem nghĩa tiếng Việt',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.primary,
-                                            decoration: TextDecoration.underline,
-                                          ),
-                                        ),
+                                      onPressed: () => _speakSentence(idx),
+                                      icon: Icon(
+                                        isPlaying ? Icons.graphic_eq_rounded : Icons.volume_up_rounded,
+                                        size: 20,
+                                        color: isPlaying ? c.primaryAction : c.textSoft,
                                       ),
+                                    ),
                                   ],
+                                ),
+                                if (sentence.vi.isNotEmpty) ...[
+                                  const SizedBox(height: 5),
+                                  if (showThisVi)
+                                    Text(
+                                      sentence.vi,
+                                      style: TextStyle(
+                                        fontSize: 14 * _fontScale,
+                                        fontStyle: FontStyle.italic,
+                                        color: c.textMuted,
+                                        height: 1.45,
+                                      ),
+                                    )
+                                  else
+                                    GestureDetector(
+                                      onTap: () => setState(() => _revealedSentenceIndices.add(idx)),
+                                      child: Text(
+                                        'Chạm để xem nghĩa tiếng Việt',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: c.accentStrong,
+                                          decoration: TextDecoration.underline,
+                                        ),
+                                      ),
+                                    ),
                                 ],
-                              ),
-                            );
-                          },
-                        );
-                      }),
-                    ),
+                              ],
+                            ),
+                          );
+                        },
+                      );
+                    }),
                   ),
 
                   // Moral Card (if fable has a moral)
                   if (story.moralEn != null && story.moralEn!.isNotEmpty) ...[
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 18),
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: AppColors.goldCardBgStart,
+                        color: c.goldSoft,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.goldCardBorder),
+                        border: Border.all(color: c.gold.withOpacity(0.35)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
-                              Icon(Icons.lightbulb_rounded, color: AppColors.gold, size: 20),
-                              SizedBox(width: 6),
+                              Icon(Icons.lightbulb_rounded, color: c.gold, size: 20),
+                              const SizedBox(width: 6),
                               Text(
                                 'Bài học rút ra (Moral)',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.goldCardText,
+                                  color: c.textPrimary,
                                 ),
                               ),
                             ],
@@ -842,7 +888,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                             style: TextStyle(
                               fontSize: 14.5 * _fontScale,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.goldCardText,
+                              color: c.textPrimary,
                             ),
                           ),
                           if ((story.moralVi ?? '').isNotEmpty && _showVietnamese) ...[
@@ -852,7 +898,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                               style: TextStyle(
                                 fontSize: 13.5 * _fontScale,
                                 fontStyle: FontStyle.italic,
-                                color: AppColors.textSecondary,
+                                color: c.textMuted,
                               ),
                             ),
                           ],
@@ -863,16 +909,11 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
 
                   // Comprehension Quiz Section
                   if (story.questions.isNotEmpty) ...[
-                    const SizedBox(height: 20),
-                    const Text(
-                      'Kiểm tra đọc hiểu nhanh',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
-                      ),
+                    const SizedBox(height: 22),
+                    const AppSectionHeader(
+                      title: 'Kiểm tra đọc hiểu nhanh',
+                      padding: EdgeInsets.only(bottom: 10),
                     ),
-                    const SizedBox(height: 10),
                     ...List.generate(story.questions.length, (qIdx) {
                       final q = story.questions[qIdx];
                       final picked = _selectedQuizAnswers[qIdx];
@@ -880,25 +921,25 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: c.surface,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppColors.borderCard),
+                          border: Border.all(color: c.border),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'Câu ${qIdx + 1}: ${q.promptEn}',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: c.textPrimary),
                             ),
                             if (q.promptVi.isNotEmpty && _showVietnamese) ...[
                               const SizedBox(height: 3),
                               Text(
                                 q.promptVi,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12.5,
                                   fontStyle: FontStyle.italic,
-                                  color: AppColors.textSecondary,
+                                  color: c.textMuted,
                                 ),
                               ),
                             ],
@@ -906,15 +947,15 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                             ...List.generate(q.choices.length, (cIdx) {
                               final isPicked = picked == cIdx;
                               final isRight = cIdx == q.correctIndex;
-                              Color bg = AppColors.background;
-                              Color border = AppColors.borderCard;
+                              Color bg = c.surfaceSoft;
+                              Color border = c.border;
                               if (picked != null) {
                                 if (isRight) {
-                                  bg = const Color(0xFFECFDF5);
-                                  border = AppColors.success;
+                                  bg = c.successSoft;
+                                  border = c.success;
                                 } else if (isPicked) {
-                                  bg = const Color(0xFFFEF2F2);
-                                  border = AppColors.error;
+                                  bg = c.errorSoft;
+                                  border = c.error;
                                 }
                               }
                               final choiceVi = cIdx < q.choicesVi.length ? q.choicesVi[cIdx] : '';
@@ -929,7 +970,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                                 child: Container(
                                   width: double.infinity,
                                   margin: const EdgeInsets.only(bottom: 8),
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                                   decoration: BoxDecoration(
                                     color: bg,
                                     borderRadius: BorderRadius.circular(12),
@@ -940,15 +981,15 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                                     children: [
                                       Text(
                                         q.choices[cIdx],
-                                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.textPrimary),
                                       ),
                                       if (choiceVi.isNotEmpty && _showVietnamese)
                                         Text(
                                           choiceVi,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 12,
                                             fontStyle: FontStyle.italic,
-                                            color: AppColors.textSecondary,
+                                            color: c.textMuted,
                                           ),
                                         ),
                                     ],
@@ -959,11 +1000,11 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                             if (picked != null && q.explanationVi.isNotEmpty) ...[
                               const SizedBox(height: 4),
                               Text(
-                                '💡 ${q.explanationVi}',
-                                style: const TextStyle(
+                                q.explanationVi,
+                                style: TextStyle(
                                   fontSize: 12.5,
-                                  color: AppColors.primaryDark,
-                                  fontWeight: FontWeight.w500,
+                                  color: c.accentStrong,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],
@@ -973,16 +1014,14 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                     }),
                   ],
 
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primaryDark,
-                        side: const BorderSide(color: AppColors.primary),
-                        backgroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        foregroundColor: c.accentStrong,
+                        side: BorderSide(color: c.primaryAction),
+                        backgroundColor: c.surface,
                       ),
                       onPressed: () {
                         HapticService.selection();
@@ -996,29 +1035,8 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                           ),
                         );
                       },
-                      icon: const Icon(Icons.auto_awesome_rounded, color: AppColors.primary),
-                      label: const Text(
-                        'Nhập vai / Luyện đọc theo truyện cùng bạn đồng hành',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _isCompleted ? AppColors.success : AppColors.primary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      ),
-                      onPressed: _completeReading,
-                      icon: Icon(_isCompleted ? Icons.check_circle_rounded : Icons.task_alt_rounded),
-                      label: Text(
-                        _isCompleted ? 'Đã hoàn thành truyện này ✓' : 'Hoàn thành bài đọc',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                      ),
+                      icon: Icon(Icons.auto_awesome_rounded, color: c.primaryAction),
+                      label: const Text('Nhập vai / Luyện đọc cùng bạn đồng hành'),
                     ),
                   ),
                   if (_isCompleted) ...[
@@ -1027,35 +1045,20 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.primaryDark,
-                              side: const BorderSide(color: AppColors.primary),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
                             onPressed: _goToStoryLibrary,
                             icon: const Icon(Icons.menu_book_rounded, size: 18),
-                            label: const Text(
-                              'Chọn truyện khác',
-                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                            ),
+                            label: const Text('Chọn truyện khác'),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.textPrimary,
-                              side: const BorderSide(color: AppColors.border),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              foregroundColor: c.textPrimary,
                             ),
                             onPressed: _goToHome,
                             icon: const Icon(Icons.home_rounded, size: 18),
-                            label: const Text(
-                              'Về trang chủ',
-                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                            ),
+                            label: const Text('Về trang chủ'),
                           ),
                         ),
                       ],
@@ -1071,35 +1074,38 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
   }
 
   Widget _buildActionPill({
+    required AppSemanticColors c,
     required IconData icon,
     required String label,
     bool active = false,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: active ? AppColors.primarySubtle : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: active ? AppColors.primary : AppColors.borderCard),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: active ? AppColors.primary : AppColors.textSecondary),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: active ? AppColors.primary : AppColors.textPrimary,
+    return Material(
+      color: active ? c.accentSoft : c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: active ? c.primaryAction : c.border),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: active ? c.primaryAction : c.textMuted),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: active ? c.accentStrong : c.textPrimary,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -1070,14 +1070,14 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     final isWagerRoom = isFriendRoom && _hasWager;
     final accentColor = isWagerRoom
         ? const Color(0xFF22D3EE)
-        : (isFriendRoom ? const Color(0xFFF59E0B) : const Color(0xFFF43F5E));
+        : (isFriendRoom ? const Color(0xFFF59E0B) : const Color(0xFFBE4F74));
     final deepColor = isWagerRoom
         ? const Color(0xFF0284C7)
-        : (isFriendRoom ? const Color(0xFFD97706) : const Color(0xFFE11D48));
+        : (isFriendRoom ? const Color(0xFFD97706) : const Color(0xFF894C5B));
     final opponentName = widget.customOpponentName ?? 'bạn bè';
 
     return Scaffold(
-      backgroundColor: const Color(0xFF130918),
+      backgroundColor: const Color(0xFF171418),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -1298,7 +1298,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     final myName = AuthService.currentUser?.fullName ?? 'Bạn';
 
     return Scaffold(
-      backgroundColor: const Color(0xFF130918),
+      backgroundColor: const Color(0xFF171418),
       body: SafeArea(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -1475,7 +1475,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
         }
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF0E0814),
+        backgroundColor: const Color(0xFF171418),
         body: SafeArea(
           child: Column(
             children: [
@@ -1483,8 +1483,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: const BoxDecoration(
-                  color: Color(0xFF130918),
-                  border: Border(bottom: BorderSide(color: Colors.white10, width: 0.8)),
+                  color: Color(0xFF221E24),
+                  border: Border(bottom: BorderSide(color: Color(0xFF403640), width: 0.9)),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1544,12 +1544,13 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                               onTap: _usePvpHint,
                               child: Container(
                                 margin: const EdgeInsets.only(right: 8),
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                                constraints: const BoxConstraints(minHeight: 38),
+                                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
                                 decoration: BoxDecoration(
                                   color: canUse
-                                      ? const Color(0xFF0284C7).withOpacity(0.24)
-                                      : Colors.white.withOpacity(0.06),
-                                  borderRadius: BorderRadius.circular(8),
+                                      ? const Color(0xFF0284C7).withValues(alpha: 0.24)
+                                      : Colors.white.withValues(alpha: 0.06),
+                                  borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
                                     color: canUse ? const Color(0xFF38BDF8) : Colors.white12,
                                   ),
@@ -1559,7 +1560,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                                   children: [
                                     Icon(
                                       Icons.search_rounded,
-                                      size: 14,
+                                      size: 15,
                                       color: canUse ? const Color(0xFF38BDF8) : Colors.white38,
                                     ),
                                     const SizedBox(width: 4),
@@ -1567,7 +1568,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                                       '50/50 (${wallet.arenaHints})',
                                       style: TextStyle(
                                         color: canUse ? const Color(0xFFBAE6FD) : Colors.white38,
-                                        fontSize: 11,
+                                        fontSize: 11.5,
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
@@ -1581,38 +1582,41 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                           onTap: _showPvpRulesSheet,
                           child: Container(
                             margin: const EdgeInsets.only(right: 8),
-                            padding: const EdgeInsets.all(5),
+                            width: 38,
+                            height: 38,
+                            alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.08),
+                              color: Colors.white.withValues(alpha: 0.08),
                               shape: BoxShape.circle,
                               border: Border.all(color: Colors.white24),
                             ),
                             child: const Icon(
                               Icons.help_outline_rounded,
                               color: Colors.white70,
-                              size: 15,
+                              size: 18,
                             ),
                           ),
                         ),
                         GestureDetector(
                           onTap: _showSurrenderConfirmation,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            constraints: const BoxConstraints(minHeight: 38),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE11D48).withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: const Color(0xFFE11D48).withOpacity(0.4)),
+                              color: const Color(0xFFE11D48).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFFE11D48).withValues(alpha: 0.4)),
                             ),
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.flag_outlined, color: Color(0xFFF43F5E), size: 14),
+                                Icon(Icons.flag_outlined, color: Color(0xFFF43F5E), size: 15),
                                 SizedBox(width: 4),
                                 Text(
                                   'Đầu hàng',
                                   style: TextStyle(
                                     color: Color(0xFFF43F5E),
-                                    fontSize: 11.5,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
@@ -1917,18 +1921,18 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                             padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
-                                colors: [Color(0xFF211129), Color(0xFF160B1C)],
+                                colors: [Color(0xFF221E24), Color(0xFF1C171E)],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               ),
                               borderRadius: BorderRadius.circular(22),
                               border: Border.all(
-                                color: const Color(0xFFE11D48).withOpacity(0.4),
+                                color: const Color(0xFFBE4F74).withOpacity(0.42),
                                 width: 1.5,
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFFE11D48).withOpacity(0.15),
+                                  color: const Color(0xFFBE4F74).withOpacity(0.14),
                                   blurRadius: 16,
                                   offset: const Offset(0, 4),
                                 ),
@@ -2010,9 +2014,9 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                             final isEliminated = _eliminatedOptions.contains(opt);
 
                             // Color state logic
-                            Color bgColor = isEliminated ? const Color(0xFF140C18) : const Color(0xFF1E1225);
-                            Color borderColor = isEliminated ? Colors.white10 : const Color(0xFF3B2048);
-                            Color textColor = isEliminated ? Colors.white24 : Colors.white;
+                            Color bgColor = isEliminated ? const Color(0xFF1B171D) : const Color(0xFF221E24);
+                            Color borderColor = isEliminated ? Colors.white10 : const Color(0xFF403640);
+                            Color textColor = isEliminated ? Colors.white24 : const Color(0xFFF5F0F3);
                             Widget? trailingIcon;
 
                             if (_isOptionLocked && !isEliminated) {
@@ -2119,7 +2123,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     final isVictory = !_isSurrendered && !isDraw && (_opponentSurrendered || _myScore > _opponentScore);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF130918),
+      backgroundColor: const Color(0xFF171418),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../../bilingual_stories/data/bilingual_story_repository.dart';
 import '../../mini_games/presentation/smart_review_screen.dart';
 import '../../personalization/models/personalization_models.dart';
@@ -112,8 +114,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final overview = await ApiClient.getStudentPortalOverview();
-      final notebook = await ApiClient.getStudentVocabularyNotebook();
+      final results = await Future.wait<dynamic>([
+        ApiClient.getStudentPortalOverview(),
+        ApiClient.getStudentVocabularyNotebook(),
+        LearningMemoryService.instance.getSkillStats(),
+        LearningMemoryService.instance.getActiveWeakWords(limit: 5),
+        BilingualStoryRepository.instance.getCompletedIds(),
+        BilingualStoryRepository.instance.loadStories(),
+      ]);
+
+      final overview = results[0] as Map<String, dynamic>?;
+      final notebook = results[1] as Map<String, dynamic>;
 
       if (overview != null) {
         final metrics = overview['metrics'] as Map<String, dynamic>?;
@@ -124,7 +135,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         _targetBand = (profile?['targetBand'] as num?)?.toDouble() ?? AuthService.currentUser?.targetBand ?? 7.0;
         _currentBand = (profile?['currentBand'] as num?)?.toDouble() ?? AuthService.currentUser?.currentBand;
 
-        // Calculate real daily minutes from activityCalendar
         int totalSeconds = 0;
         for (final act in activityCalendar) {
           if (act is Map) {
@@ -151,10 +161,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       _newWords = srsCounts.newWords;
 
       // Personalization & 4-pillar memory stats
-      _skillStats = await LearningMemoryService.instance.getSkillStats();
-      _weakWords = await LearningMemoryService.instance.getActiveWeakWords(limit: 5);
-      final doneStories = await BilingualStoryRepository.instance.getCompletedIds();
-      final allStories = await BilingualStoryRepository.instance.loadStories();
+      _skillStats = results[2] as SkillStats;
+      _weakWords = results[3] as List<WeakWordEntry>;
+      final doneStories = results[4] as Set<String>;
+      final allStories = results[5] as List<dynamic>;
       _completedStoriesCount = doneStories.length;
       if (allStories.isNotEmpty) {
         _totalStoriesCount = allStories.length;
@@ -173,10 +183,26 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     if (_isLoading) {
-      return const Scaffold(
-        backgroundColor: AppColors.background,
-        body: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+      return Scaffold(
+        backgroundColor: c.canvas,
+        appBar: AppBar(
+          backgroundColor: c.surface,
+          foregroundColor: c.textPrimary,
+          title: const Text('Thống kê học tập'),
+          centerTitle: false,
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(20),
+          children: const [
+            AppSkeletonBox(height: 136, borderRadius: BorderRadius.all(Radius.circular(20))),
+            SizedBox(height: 20),
+            AppSkeletonBox(height: 185, borderRadius: BorderRadius.all(Radius.circular(18))),
+            SizedBox(height: 20),
+            AppSkeletonBox(height: 210, borderRadius: BorderRadius.all(Radius.circular(18))),
+          ],
+        ),
       );
     }
 
@@ -184,8 +210,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final bool hasActivity = _weeklyMinutes > 0;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
         title: const Text('Thống kê học tập'),
         centerTitle: false,
         actions: [
@@ -198,83 +226,64 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       ),
       body: SafeArea(
         child: RefreshIndicator(
-          color: AppColors.primary,
+          color: c.primaryAction,
           onRefresh: _loadAnalytics,
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              // Weekly Summary Card (Real Data 100%)
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFFF0F3), Color(0xFFFFE3E8)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+              // 1. Unified Top Stat Strip
+              AppStatStrip(
+                items: [
+                  AppStatItem(
+                    label: 'Thời gian tuần',
+                    value: '${_weeklyMinutes}p',
+                    accent: c.accentStrong,
                   ),
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: AppColors.borderCard),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Tổng quan tuần này',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        Icon(Icons.insights_rounded, color: AppColors.primary),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        _buildMetricItem('$_weeklyMinutes phút', 'Thời gian học', Icons.timer_outlined),
-                        _buildMetricItem('$_masteredWords từ', 'Từ vựng thuộc', Icons.auto_stories_outlined),
-                        _buildMetricItem('$_streakDays ngày', 'Chuỗi Streak', Icons.local_fire_department_outlined),
-                      ],
-                    ),
-                  ],
-                ),
+                  AppStatItem(
+                    label: 'Từ đã thuộc',
+                    value: '$_masteredWords',
+                    accent: c.success,
+                  ),
+                  AppStatItem(
+                    label: 'Chuỗi Streak',
+                    value: '$_streakDays ngày',
+                    accent: c.warning,
+                  ),
+                ],
               ),
               const SizedBox(height: 24),
 
-              // Weekly Study Activity Bar Chart
-              const Text(
-                '✦ Hoạt động 7 ngày gần nhất',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+              // 2. Weekly Study Activity & Band Progress
+              const AppSectionHeader(
+                title: 'Hoạt động 7 ngày gần nhất',
+                subtitle: 'Mục tiêu: 30 phút/ngày',
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppColors.borderCard),
+                  border: Border.all(color: c.borderCard),
                 ),
                 child: Column(
                   children: [
                     if (!hasActivity) ...[
                       Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24.0),
+                        padding: const EdgeInsets.symmetric(vertical: 20.0),
                         child: Column(
                           children: [
-                            Icon(Icons.query_builder_rounded, size: 40, color: AppColors.textTertiary.withOpacity(0.6)),
+                            Icon(Icons.query_builder_rounded, size: 38, color: c.textSoft),
                             const SizedBox(height: 8),
-                            const Text(
+                            Text(
                               'Chưa có hoạt động học tập nào trong tuần này',
-                              style: TextStyle(fontSize: 13, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
+                              style: TextStyle(fontSize: 13, color: c.textMuted, fontWeight: FontWeight.w600),
                             ),
                             const SizedBox(height: 4),
-                            const Text(
+                            Text(
                               'Hãy làm bài tập hoặc chơi mini-game để ghi nhận thời gian học!',
-                              style: TextStyle(fontSize: 11.5, color: AppColors.textTertiary),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 11.5, color: c.textSoft),
                             ),
                           ],
                         ),
@@ -284,23 +293,28 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          _buildBarCol('T2', _dailyMinutes['T2'] ?? 0, false),
-                          _buildBarCol('T3', _dailyMinutes['T3'] ?? 0, false),
-                          _buildBarCol('T4', _dailyMinutes['T4'] ?? 0, false),
-                          _buildBarCol('T5', _dailyMinutes['T5'] ?? 0, false),
-                          _buildBarCol('T6', _dailyMinutes['T6'] ?? 0, false),
-                          _buildBarCol('T7', _dailyMinutes['T7'] ?? 0, false),
-                          _buildBarCol('CN', _dailyMinutes['CN'] ?? 0, true),
+                          _buildBarCol(c, 'T2', _dailyMinutes['T2'] ?? 0, false),
+                          _buildBarCol(c, 'T3', _dailyMinutes['T3'] ?? 0, false),
+                          _buildBarCol(c, 'T4', _dailyMinutes['T4'] ?? 0, false),
+                          _buildBarCol(c, 'T5', _dailyMinutes['T5'] ?? 0, false),
+                          _buildBarCol(c, 'T6', _dailyMinutes['T6'] ?? 0, false),
+                          _buildBarCol(c, 'T7', _dailyMinutes['T7'] ?? 0, false),
+                          _buildBarCol(c, 'CN', _dailyMinutes['CN'] ?? 0, true),
                         ],
                       ),
                       const SizedBox(height: 16),
-                      const Divider(color: AppColors.borderLight),
+                      Divider(color: c.borderSoft),
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Mục tiêu mỗi ngày: 30 phút', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                          Text('Đạt $_weeklyMinutes phút tuần này', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                          Text('Mục tiêu mỗi ngày: 30 phút', style: TextStyle(fontSize: 12, color: c.textMuted)),
+                          Text(
+                            'Đạt $_weeklyMinutes phút tuần này',
+                            style: AppTypography.tabularStyle(
+                              TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.accentStrong),
+                            ),
+                          ),
                         ],
                       ),
                     ],
@@ -309,145 +323,160 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               ),
               const SizedBox(height: 24),
 
-              // SRS Retention Distribution
-              const Text(
-                '✦ Phân bố Sổ từ SRS',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+              // 3. Target Band Progress (Official 4-Skill Brand Palette)
+              AppSectionHeader(
+                title: 'Tiến độ mục tiêu IELTS Band ${_targetBand.toStringAsFixed(1)}',
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppColors.borderCard),
+                  border: Border.all(color: c.borderCard),
+                ),
+                child: Column(
+                  children: [
+                    _buildSkillRow(
+                      c,
+                      'Reading',
+                      _currentBand != null ? 'Band ${_currentBand!.toStringAsFixed(1)} / ${_targetBand.toStringAsFixed(1)}' : 'Chưa có kết quả test',
+                      _currentBand != null ? (_currentBand! / _targetBand).clamp(0.0, 1.0) : 0.0,
+                      c.readingAccent,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildSkillRow(
+                      c,
+                      'Listening',
+                      _currentBand != null ? 'Band ${_currentBand!.toStringAsFixed(1)} / ${_targetBand.toStringAsFixed(1)}' : 'Chưa có kết quả test',
+                      _currentBand != null ? (_currentBand! / _targetBand).clamp(0.0, 1.0) : 0.0,
+                      c.listeningAccent,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildSkillRow(c, 'Writing', 'Chưa có kết quả test', 0.0, c.writingAccent),
+                    const SizedBox(height: 12),
+                    _buildSkillRow(c, 'Speaking', 'Chưa có kết quả test', 0.0, c.speakingAccent),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // 4. SRS Retention Distribution
+              const AppSectionHeader(title: 'Phân bố Sổ từ SRS'),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: c.borderCard),
                 ),
                 child: totalWords == 0
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 20.0),
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16.0),
                         child: Center(
                           child: Text(
                             'Chưa có từ vựng nào trong sổ từ cá nhân.\nHãy bắt đầu thêm từ mới từ bài đọc hoặc bộ từ tuyển chọn!',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+                            style: TextStyle(fontSize: 13, color: c.textMuted, height: 1.4),
                           ),
                         ),
                       )
                     : Column(
                         children: [
                           _buildProgressRow(
+                            c,
                             'Đã thuộc (Mastered)',
                             totalWords > 0 ? (_masteredWords / totalWords) : 0.0,
                             '$_masteredWords từ',
-                            AppColors.freezeBlue,
+                            c.info,
                           ),
                           const SizedBox(height: 14),
                           _buildProgressRow(
+                            c,
                             'Đang ôn lại (Reviewing)',
                             totalWords > 0 ? (_reviewingWords / totalWords) : 0.0,
                             '$_reviewingWords từ',
-                            AppColors.success,
+                            c.success,
                           ),
                           const SizedBox(height: 14),
                           _buildProgressRow(
+                            c,
                             'Đang học (Learning)',
                             totalWords > 0 ? (_learningWords / totalWords) : 0.0,
                             '$_learningWords từ',
-                            AppColors.warning,
+                            c.warning,
                           ),
                           const SizedBox(height: 14),
                           _buildProgressRow(
+                            c,
                             'Từ mới (New)',
                             totalWords > 0 ? (_newWords / totalWords) : 0.0,
                             '$_newWords từ',
-                            AppColors.error,
+                            c.error,
                           ),
                         ],
                       ),
               ),
               const SizedBox(height: 24),
 
-              // Target Band Progress
-              Text(
-                '✦ Tiến độ mục tiêu IELTS Band ${_targetBand.toStringAsFixed(1)}',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+              // 5. Personalized 4-Pillar Competence & Weak Words Vault
+              AppSectionHeader(
+                title: 'Bản đồ Năng lực Cá nhân (${LearnerProfileService.instance.current.cefrLevel.name.toUpperCase()})',
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppColors.borderCard),
-                ),
-                child: Column(
-                  children: [
-                    _buildSkillRow('Reading', _currentBand != null ? 'Band ${_currentBand!.toStringAsFixed(1)} / ${_targetBand.toStringAsFixed(1)}' : 'Chưa có kết quả test', _currentBand != null ? (_currentBand! / _targetBand).clamp(0.0, 1.0) : 0.0),
-                    const SizedBox(height: 12),
-                    _buildSkillRow('Listening', _currentBand != null ? 'Band ${_currentBand!.toStringAsFixed(1)} / ${_targetBand.toStringAsFixed(1)}' : 'Chưa có kết quả test', _currentBand != null ? (_currentBand! / _targetBand).clamp(0.0, 1.0) : 0.0),
-                    const SizedBox(height: 12),
-                    _buildSkillRow('Writing', 'Chưa có kết quả test', 0.0),
-                    const SizedBox(height: 12),
-                    _buildSkillRow('Speaking', 'Chưa có kết quả test', 0.0),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Personalized 4-Pillar Competence & Weak Words Vault
-              Text(
-                '✦ Bản đồ Năng lực Cá nhân (${LearnerProfileService.instance.current.cefrLevel.name.toUpperCase()})',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppColors.borderCard),
+                  border: Border.all(color: c.borderCard),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _buildProgressRow(
+                      c,
                       'Từ vựng phản xạ (Speed Vocab)',
                       _skillStats.vocabAccuracy,
                       _skillStats.vocabTotal > 0 ? '${(_skillStats.vocabAccuracy * 100).round()}%' : 'Chưa chơi',
-                      AppColors.primary,
+                      c.primaryAction,
                     ),
                     const SizedBox(height: 12),
                     _buildProgressRow(
+                      c,
                       'Cụm từ học thuật (Collocation)',
                       _skillStats.collocationAccuracy,
                       _skillStats.collocationTotal > 0 ? '${(_skillStats.collocationAccuracy * 100).round()}%' : 'Chưa chơi',
-                      AppColors.success,
+                      c.success,
                     ),
                     const SizedBox(height: 12),
                     _buildProgressRow(
+                      c,
                       'Ngữ pháp (Grammar Detective)',
                       _skillStats.grammarAccuracy,
                       _skillStats.grammarTotal > 0 ? '${(_skillStats.grammarAccuracy * 100).round()}%' : 'Chưa chơi',
-                      AppColors.gold,
+                      c.gold,
                     ),
                     const SizedBox(height: 12),
                     _buildProgressRow(
+                      c,
                       'Truyện Song Ngữ đã hoàn thành',
                       _totalStoriesCount > 0 ? (_completedStoriesCount / _totalStoriesCount).clamp(0.0, 1.0) : 0.0,
                       '$_completedStoriesCount/$_totalStoriesCount truyện',
-                      AppColors.freezeBlue,
+                      c.readingAccent,
                     ),
                     if (_weakWords.isNotEmpty) ...[
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 14),
-                        child: Divider(color: AppColors.borderLight),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        child: Divider(color: c.borderSoft),
                       ),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             'Từ hay nhầm cần ôn lại:',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: c.textPrimary),
                           ),
                           TextButton(
                             onPressed: () {
@@ -456,7 +485,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                                 MaterialPageRoute(builder: (_) => const SmartReviewScreen()),
                               ).then((_) => _loadAnalytics());
                             },
-                            child: const Text('Ôn ngay →'),
+                            child: const Text('Ôn ngay'),
                           ),
                         ],
                       ),
@@ -465,11 +494,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                         runSpacing: 6,
                         children: _weakWords.map((w) {
                           return Chip(
-                            backgroundColor: AppColors.orangePillBg,
-                            side: BorderSide(color: AppColors.orangePillText.withOpacity(0.3)),
+                            backgroundColor: c.warning.withValues(alpha: 0.14),
+                            side: BorderSide(color: c.warning.withValues(alpha: 0.35)),
                             label: Text(
                               '${w.word} (${w.mistakeCount}x)',
-                              style: const TextStyle(fontSize: 11.5, color: AppColors.orangePillText, fontWeight: FontWeight.w600),
+                              style: TextStyle(fontSize: 11.5, color: c.warning, fontWeight: FontWeight.w700),
                             ),
                           );
                         }).toList(),
@@ -485,38 +514,19 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
-  Widget _buildMetricItem(String val, String label, IconData icon) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: AppColors.primary, size: 20),
-          const SizedBox(height: 8),
-          Text(
-            val,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBarCol(String day, int minutes, bool isToday) {
+  Widget _buildBarCol(AppSemanticColors c, String day, int minutes, bool isToday) {
     final double height = minutes > 0 ? (minutes / 50.0 * 100.0).clamp(16.0, 100.0) : 6.0;
     return Column(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         Text(
           '$minutes\'',
-          style: TextStyle(
-            fontSize: 10,
-            color: isToday ? AppColors.primary : AppColors.textTertiary,
-            fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
+          style: AppTypography.tabularStyle(
+            TextStyle(
+              fontSize: 10,
+              color: isToday ? c.accentStrong : c.textSoft,
+              fontWeight: isToday ? FontWeight.w700 : FontWeight.normal,
+            ),
           ),
         ),
         const SizedBox(height: 6),
@@ -524,7 +534,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           width: 22,
           height: height,
           decoration: BoxDecoration(
-            color: minutes > 0 ? (isToday ? AppColors.primary : const Color(0xFFF2D5DD)) : const Color(0xFFE5E7EB),
+            color: minutes > 0 ? (isToday ? c.primaryAction : c.accentSoft) : c.borderSoft,
             borderRadius: BorderRadius.circular(6),
           ),
         ),
@@ -533,23 +543,41 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           day,
           style: TextStyle(
             fontSize: 12,
-            fontWeight: isToday ? FontWeight.bold : FontWeight.w500,
-            color: isToday ? AppColors.primary : AppColors.textSecondary,
+            fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
+            color: isToday ? c.accentStrong : c.textMuted,
           ),
         ),
       ],
     );
   }
 
-  Widget _buildProgressRow(String label, double percent, String count, Color color) {
+  Widget _buildProgressRow(
+    AppSemanticColors c,
+    String label,
+    double percent,
+    String count,
+    Color color,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
-            Text(count, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              count,
+              style: AppTypography.tabularStyle(
+                TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 6),
@@ -558,7 +586,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           child: LinearProgressIndicator(
             value: percent,
             minHeight: 7,
-            backgroundColor: const Color(0xFFF3E8EC),
+            backgroundColor: c.surfaceMuted,
             valueColor: AlwaysStoppedAnimation(color),
           ),
         ),
@@ -566,15 +594,26 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
-  Widget _buildSkillRow(String skill, String band, double progress) {
+  Widget _buildSkillRow(
+    AppSemanticColors c,
+    String skill,
+    String band,
+    double progress,
+    Color accent,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(skill, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
-            Text(band, style: const TextStyle(fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.w600)),
+            Text(skill, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary)),
+            Text(
+              band,
+              style: AppTypography.tabularStyle(
+                TextStyle(fontSize: 12, color: accent, fontWeight: FontWeight.w600),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 6),
@@ -583,8 +622,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           child: LinearProgressIndicator(
             value: progress,
             minHeight: 6,
-            backgroundColor: const Color(0xFFF3E8EC),
-            valueColor: const AlwaysStoppedAnimation(AppColors.primary),
+            backgroundColor: c.surfaceMuted,
+            valueColor: AlwaysStoppedAnimation(accent),
           ),
         ),
       ],

@@ -3,6 +3,7 @@ import '../../../core/services/audio_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../../home/presentation/home_screen.dart';
 import '../../mini_games/data/mini_games_dataset.dart';
 import '../../notifications/services/notification_center_service.dart';
@@ -324,13 +325,14 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return PopScope(
       canPop: !widget.isMandatory,
       child: Scaffold(
-        backgroundColor: _phase == 1 ? const Color(0xFF0F172A) : AppColors.background,
+        backgroundColor: _phase == 1 ? const Color(0xFF171418) : c.canvas,
         appBar: AppBar(
-          backgroundColor: _phase == 1 ? const Color(0xFF0F172A) : null,
-          foregroundColor: _phase == 1 ? Colors.white : null,
+          backgroundColor: _phase == 1 ? const Color(0xFF171418) : c.canvas,
+          foregroundColor: _phase == 1 ? const Color(0xFFF5F0F3) : c.textPrimary,
           elevation: 0,
           automaticallyImplyLeading: !widget.isMandatory,
           leading: !widget.isMandatory
@@ -383,13 +385,32 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
               : null,
         ),
         body: SafeArea(
-          child: _phase == 0 ? _buildSelectionPhase() : _buildSpotlightDialoguePhase(),
+          child: _phase == 0 ? _buildSelectionPhase(c) : _buildSpotlightDialoguePhase(c),
         ),
+        bottomNavigationBar: _phase == 0
+            ? AppBottomActionDock(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _mascotKind.accentColor,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: _startDialoguePhase,
+                      icon: const Icon(Icons.chat_bubble_rounded, size: 19),
+                      label: Text('Trò chuyện ngắn cùng ${_mascotKind.displayName} →'),
+                    ),
+                  ),
+                ),
+              )
+            : null,
       ),
     );
   }
 
-  Widget _buildSelectionPhase() {
+  Widget _buildSelectionPhase(AppSemanticColors c) {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
@@ -398,24 +419,24 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 'Ai sẽ đồng hành cùng bạn mỗi ngày?',
-                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: AppColors.textPrimary),
+                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: c.textPrimary),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Rồng Ignis luôn có giọng Nam (US/UK) • Cú Spellie luôn có giọng Nữ (US/UK). Hãy chọn nhân vật và Accent bạn muốn luyện:',
-                style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 13.5, color: c.textMuted, height: 1.4),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 20),
 
               Row(
                 children: [
-                  Expanded(child: _buildMascotCard(MascotKind.dragon)),
+                  Expanded(child: _buildMascotCard(c, MascotKind.dragon)),
                   const SizedBox(width: 12),
-                  Expanded(child: _buildMascotCard(MascotKind.owl)),
+                  Expanded(child: _buildMascotCard(c, MascotKind.owl)),
                 ],
               ),
               const SizedBox(height: 20),
@@ -423,19 +444,19 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppColors.borderCard),
+                  border: Border.all(color: c.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             'Chọn giọng đọc mục tiêu (Accent):',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: c.textPrimary),
                           ),
                         ),
                         TextButton.icon(
@@ -463,10 +484,10 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
                               margin: EdgeInsets.only(right: acc == MascotAccent.us ? 8 : 0),
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               decoration: BoxDecoration(
-                                color: selected ? _mascotKind.accentColor : AppColors.background,
+                                color: selected ? _mascotKind.accentColor : c.surfaceSoft,
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: selected ? _mascotKind.accentColor : AppColors.borderCard,
+                                  color: selected ? _mascotKind.accentColor : c.border,
                                 ),
                               ),
                               child: Center(
@@ -475,7 +496,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
                                   style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 13.5,
-                                    color: selected ? Colors.white : AppColors.textPrimary,
+                                    color: selected ? Colors.white : c.textPrimary,
                                   ),
                                 ),
                               ),
@@ -487,14 +508,14 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
                     const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                       decoration: BoxDecoration(
-                        color: _mascotKind.subtleBg,
+                        color: _mascotKind.accentColor.withOpacity(c.isDark ? 0.16 : 0.10),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.record_voice_over_rounded, size: 15, color: _mascotKind.accentColor),
+                          Icon(Icons.record_voice_over_rounded, size: 16, color: _mascotKind.accentColor),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
@@ -512,22 +533,6 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
                   ],
                 ),
               ),
-              const SizedBox(height: 22),
-
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _mascotKind.accentColor,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                onPressed: _startDialoguePhase,
-                icon: const Icon(Icons.chat_bubble_rounded, size: 19),
-                label: Text(
-                  'Trò chuyện ngắn cùng ${_mascotKind.displayName} →',
-                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
-                ),
-              ),
             ],
           ),
         ),
@@ -535,7 +540,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
     );
   }
 
-  Widget _buildMascotCard(MascotKind kind) {
+  Widget _buildMascotCard(AppSemanticColors c, MascotKind kind) {
     final selected = _mascotKind == kind;
     return GestureDetector(
       onTap: () {
@@ -547,16 +552,16 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
         duration: const Duration(milliseconds: 220),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: selected ? kind.subtleBg : Colors.white,
+          color: selected ? kind.accentColor.withOpacity(c.isDark ? 0.18 : 0.08) : c.surface,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: selected ? kind.accentColor : AppColors.borderCard,
+            color: selected ? kind.accentColor : c.border,
             width: selected ? 2.2 : 1,
           ),
           boxShadow: selected
               ? [
                   BoxShadow(
-                    color: kind.accentColor.withOpacity(0.16),
+                    color: kind.accentColor.withOpacity(0.14),
                     blurRadius: 14,
                     offset: const Offset(0, 5),
                   ),
@@ -568,7 +573,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
             SpellieMascotWidget(
               kind: kind,
               pose: selected ? MascotPose.greeting : MascotPose.idle,
-              size: 108,
+              size: 104,
               animateFloat: selected,
             ),
             const SizedBox(height: 8),
@@ -576,8 +581,8 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
               kind.displayName,
               style: TextStyle(
                 fontSize: 18,
-                fontWeight: FontWeight.w900,
-                color: selected ? kind.accentColor : AppColors.textPrimary,
+                fontWeight: FontWeight.w800,
+                color: selected ? kind.accentColor : c.textPrimary,
               ),
             ),
             const SizedBox(height: 4),
@@ -602,7 +607,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
               textAlign: TextAlign.center,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary, height: 1.35),
+              style: TextStyle(fontSize: 12, color: c.textMuted, height: 1.35),
             ),
           ],
         ),
@@ -612,7 +617,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
 
   /// Story-game NPC Spotlight Dialogue: dims the backdrop around the non-active elements
   /// so user focuses exclusively on the NPC speech bubble and required reply controls.
-  Widget _buildSpotlightDialoguePhase() {
+  Widget _buildSpotlightDialoguePhase(AppSemanticColors c) {
     final activeNpcMsg = _messages.lastWhere(
       (m) => !m.isUser,
       orElse: () => const _OnboardingMessage(isUser: false, en: ''),
@@ -633,7 +638,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
                   radius: 1.05,
                   colors: [
                     _mascotKind.accentColor.withOpacity(0.24),
-                    const Color(0xFF090D16),
+                    const Color(0xFF171418),
                   ],
                 ),
               ),
@@ -817,12 +822,12 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
                         child: Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: c.surface,
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: _mascotKind.accentColor, width: 2),
+                            border: Border.all(color: _mascotKind.accentColor, width: 1.6),
                             boxShadow: [
                               BoxShadow(
-                                color: _mascotKind.accentColor.withOpacity(0.35),
+                                color: _mascotKind.accentColor.withOpacity(0.28),
                                 blurRadius: 20,
                                 offset: const Offset(0, 6),
                               ),
@@ -833,23 +838,23 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
                             children: [
                               Text(
                                 activeNpcMsg.en,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
+                                  color: c.textPrimary,
                                   height: 1.4,
                                 ),
                               ),
                               if (activeNpcMsg.vi.isNotEmpty) ...[
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 8),
-                                  child: Divider(height: 1, color: AppColors.borderLight),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                  child: Divider(height: 1, color: c.borderSubtle),
                                 ),
                                 Text(
                                   activeNpcMsg.vi,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
-                                    color: AppColors.textSecondary,
+                                    color: c.textMuted,
                                     height: 1.4,
                                   ),
                                 ),
@@ -905,9 +910,9 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
                       // Spotlight Target Controls Container
                       AnimatedContainer(
                         duration: const Duration(milliseconds: 220),
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.96),
+                          color: c.surface,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
                             color: _spotlightNudge ? Colors.amber : _mascotKind.accentColor,
@@ -916,7 +921,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
                           boxShadow: [
                             BoxShadow(
                               color: (_spotlightNudge ? Colors.amber : _mascotKind.accentColor)
-                                  .withOpacity(0.32),
+                                  .withOpacity(0.28),
                               blurRadius: 18,
                             ),
                           ],
@@ -1129,6 +1134,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
   }
 
   Widget _timePill(int targetVal, String label) {
+    final c = AppColors.of(context);
     final selected = _dailyTargetXp == targetVal;
     return Expanded(
       child: GestureDetector(
@@ -1136,18 +1142,18 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
           decoration: BoxDecoration(
-            color: selected ? _mascotKind.accentColor : AppColors.background,
+            color: selected ? _mascotKind.accentColor : c.surfaceSoft,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: selected ? _mascotKind.accentColor : AppColors.borderCard),
+            border: Border.all(color: selected ? _mascotKind.accentColor : c.border),
           ),
           child: Center(
             child: Text(
               label,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.bold,
-                color: selected ? Colors.white : AppColors.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : c.textPrimary,
               ),
             ),
           ),
@@ -1157,41 +1163,37 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
   }
 
   Widget _buildStep3SummaryCard() {
+    final c = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Lộ trình hằng ngày (${_cefrLevel.code} • Nhắc lúc $_preferredStudyTime)',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: _mascotKind.accentColor),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _mascotKind.accentColor),
         ),
         const SizedBox(height: 10),
-        _routinePreviewRow('1. Khởi động (+10 💎)', '${_gameLabel(_preferredGame)} cấp ${_cefrLevel.code}'),
-        _routinePreviewRow('2. Đọc & Lưu từ (+10 💎)', '1 Truyện Song Ngữ (${_favoriteCategories.first})'),
-        _routinePreviewRow('3. Phản xạ Nói (+10 💎)', 'Nói cùng ${_mascotKind.displayName} (${_accent.shortLabel})'),
-        _routinePreviewRow('🎁 Rương ngày 3/3', 'Nhận thêm +25 💎 để mua Khiên & Trang bị!'),
+        _routinePreviewRow(c, '1. Khởi động (+10 💎)', '${_gameLabel(_preferredGame)} cấp ${_cefrLevel.code}'),
+        _routinePreviewRow(c, '2. Đọc & Lưu từ (+10 💎)', '1 Truyện Song Ngữ (${_favoriteCategories.first})'),
+        _routinePreviewRow(c, '3. Phản xạ Nói (+10 💎)', 'Nói cùng ${_mascotKind.displayName} (${_accent.shortLabel})'),
+        _routinePreviewRow(c, 'Rương ngày 3/3', 'Nhận thêm +25 💎 để mua Khiên & Trang bị!'),
         const SizedBox(height: 14),
         SizedBox(
           width: double.infinity,
           child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.success,
+              backgroundColor: c.success,
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
             onPressed: _isSaving ? null : _finishOnboarding,
             icon: const Icon(Icons.rocket_launch_rounded),
-            label: Text(
-              _isSaving ? 'Đang lưu...' : 'Bắt đầu ngay cùng ${_mascotKind.displayName} 🚀',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-            ),
+            label: Text(_isSaving ? 'Đang lưu...' : 'Bắt đầu ngay cùng ${_mascotKind.displayName}'),
           ),
         ),
       ],
     );
   }
 
-  Widget _routinePreviewRow(String title, String detail) {
+  Widget _routinePreviewRow(AppSemanticColors c, String title, String detail) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
@@ -1201,10 +1203,10 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
           Expanded(
             child: RichText(
               text: TextSpan(
-                style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                style: TextStyle(fontSize: 13, color: c.textPrimary),
                 children: [
                   TextSpan(text: '$title: ', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  TextSpan(text: detail, style: const TextStyle(color: AppColors.textSecondary)),
+                  TextSpan(text: detail, style: TextStyle(color: c.textMuted)),
                 ],
               ),
             ),

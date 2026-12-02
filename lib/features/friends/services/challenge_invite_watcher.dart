@@ -14,7 +14,7 @@ import 'friend_service.dart';
 
 /// Polls for incoming 1v1 challenges & responses across the app so opponents
 /// immediately receive a 15-second popup dialog regardless of active screen.
-class ChallengeInviteWatcher {
+class ChallengeInviteWatcher with WidgetsBindingObserver {
   ChallengeInviteWatcher._();
   static final ChallengeInviteWatcher instance = ChallengeInviteWatcher._();
 
@@ -33,6 +33,8 @@ class ChallengeInviteWatcher {
   final Set<String> _autoDeclinedBusyIds = <String>{};
 
   Timer? _pollTimer;
+  bool _observerRegistered = false;
+  bool _isAppActive = true;
   bool _isPolling = false;
   bool _isDialogOpen = false;
   String _currentActivity = 'ONLINE';
@@ -40,6 +42,16 @@ class ChallengeInviteWatcher {
 
   bool get isUserBusy =>
       _isDialogOpen || PvpArenaScreen.isMatchActive || _currentActivity != 'ONLINE';
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (_isAppActive == active) return;
+    _isAppActive = active;
+    if (active && _pollTimer?.isActive == true) {
+      unawaited(refreshNow());
+    }
+  }
 
   void setActivityStatus(String activity, {String? autoDeclineReason}) {
     _currentActivity = activity.trim().toUpperCase();
@@ -49,17 +61,31 @@ class ChallengeInviteWatcher {
 
   void start() {
     if (AuthService.isTestEnvironment || !AuthService.isAuthenticated) return;
+    if (!_observerRegistered) {
+      WidgetsBinding.instance.addObserver(this);
+      _observerRegistered = true;
+    }
+    _isAppActive = true;
     if (_pollTimer?.isActive == true) {
       unawaited(refreshNow());
       return;
     }
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshNow());
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (_isAppActive) {
+        unawaited(refreshNow());
+      }
+    });
     unawaited(refreshNow());
   }
 
   void stop() {
     _pollTimer?.cancel();
     _pollTimer = null;
+    if (_observerRegistered) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observerRegistered = false;
+    }
+    _isAppActive = true;
     _promptedIncomingIds.clear();
     _shownDeclinedNoticeIds.clear();
     _autoDeclinedBusyIds.clear();

@@ -16,6 +16,7 @@ class StreakCalendarModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final now = DateTime.now();
     final List<Map<String, dynamic>> history = [];
     final int streakCount = streak.currentStreak;
@@ -32,9 +33,9 @@ class StreakCalendarModal extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: SafeArea(
         top: false,
@@ -47,7 +48,7 @@ class StreakCalendarModal extends StatelessWidget {
                 width: 44,
                 height: 5,
                 decoration: BoxDecoration(
-                  color: AppColors.borderLight,
+                  color: c.borderSoft,
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
@@ -55,9 +56,9 @@ class StreakCalendarModal extends StatelessWidget {
             const SizedBox(height: 18),
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.local_fire_department_rounded,
-                  color: AppColors.flameOrange,
+                  color: c.warning,
                   size: 32,
                 ),
                 const SizedBox(width: 10),
@@ -66,17 +67,17 @@ class StreakCalendarModal extends StatelessWidget {
                   children: [
                     Text(
                       'Chuỗi ${streak.currentStreak} ngày',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
                       ),
                     ),
                     Text(
                       'Kỷ lục dài nhất: ${streak.longestStreak} ngày',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
-                        color: AppColors.textSecondary,
+                        color: c.textMuted,
                       ),
                     ),
                   ],
@@ -84,40 +85,39 @@ class StreakCalendarModal extends StatelessWidget {
                 const Spacer(),
                 IconButton(
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded, color: AppColors.textSecondary),
+                  icon: Icon(Icons.close_rounded, color: c.textMuted),
                 ),
               ],
             ),
             const SizedBox(height: 20),
-            // Streak Status Cards Row
             Row(
               children: [
                 Expanded(
                   child: Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: AppColors.background,
+                      color: c.canvas,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: c.borderCard),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Khiên bảo vệ',
-                          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                          style: TextStyle(fontSize: 12, color: c.textMuted),
                         ),
                         const SizedBox(height: 4),
                         Row(
                           children: [
-                            const Icon(Icons.shield_rounded, color: AppColors.freezeBlue, size: 20),
+                            Icon(Icons.shield_rounded, color: c.info, size: 20),
                             const SizedBox(width: 6),
                             Text(
                               '${streak.freezeShields} / ${streak.maxFreezeShields}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w700,
+                                color: c.textPrimary,
                               ),
                             ),
                           ],
@@ -139,29 +139,31 @@ class StreakCalendarModal extends StatelessWidget {
                     child: Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: AppColors.freezeBlue.withOpacity(0.12),
+                        color: c.info.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.freezeBlue.withOpacity(0.4)),
+                        border: Border.all(color: c.info.withValues(alpha: 0.4)),
                       ),
-                      child: const Column(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Kích hoạt khiên',
-                            style: TextStyle(fontSize: 12, color: AppColors.freezeBlue),
+                            style: TextStyle(fontSize: 12, color: c.info),
                           ),
-                          SizedBox(height: 4),
+                          const SizedBox(height: 4),
                           Row(
                             children: [
-                              Icon(Icons.add_circle_outline_rounded,
-                                  color: AppColors.freezeBlue, size: 18),
-                              SizedBox(width: 4),
-                              Text(
-                                'Mua khiên bảo vệ',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.textPrimary,
+                              Icon(Icons.add_circle_outline_rounded, color: c.info, size: 18),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'Mua khiên bảo vệ',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.textPrimary,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ],
@@ -174,16 +176,15 @@ class StreakCalendarModal extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 24),
-            const Text(
+            Text(
               'Nhật ký hoạt động tháng này',
               style: TextStyle(
                 fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w700,
+                color: c.textPrimary,
               ),
             ),
             const SizedBox(height: 12),
-            // Calendar Grid Visualization
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -192,13 +193,13 @@ class StreakCalendarModal extends StatelessWidget {
                 final isCompleted = status == 'COMPLETED';
                 final isFrozen = status == 'FROZEN';
 
-                Color dotColor = AppColors.border;
+                Color dotColor = c.borderCard;
                 IconData? icon;
                 if (isCompleted) {
-                  dotColor = AppColors.flameOrange;
+                  dotColor = c.warning;
                   icon = Icons.local_fire_department_rounded;
                 } else if (isFrozen) {
-                  dotColor = AppColors.freezeBlue;
+                  dotColor = c.info;
                   icon = Icons.shield_rounded;
                 }
 
@@ -209,7 +210,7 @@ class StreakCalendarModal extends StatelessWidget {
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: dotColor.withOpacity(0.15),
+                      color: dotColor.withValues(alpha: 0.15),
                       shape: BoxShape.circle,
                       border: Border.all(color: dotColor, width: 1.5),
                     ),
@@ -221,15 +222,14 @@ class StreakCalendarModal extends StatelessWidget {
               }).toList(),
             ),
             const SizedBox(height: 18),
-            // Legend
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 16,
+              runSpacing: 8,
               children: [
-                _buildLegendItem(AppColors.flameOrange, 'Đã học'),
-                const SizedBox(width: 20),
-                _buildLegendItem(AppColors.freezeBlue, 'Khiên bảo vệ (Đóng băng)'),
-                const SizedBox(width: 20),
-                _buildLegendItem(AppColors.borderLight, 'Chưa học'),
+                _buildLegendItem(c, c.warning, 'Đã học'),
+                _buildLegendItem(c, c.info, 'Khiên bảo vệ'),
+                _buildLegendItem(c, c.borderSoft, 'Chưa học'),
               ],
             ),
             const SizedBox(height: 14),
@@ -239,7 +239,7 @@ class StreakCalendarModal extends StatelessWidget {
     );
   }
 
-  Widget _buildLegendItem(Color color, String label) {
+  Widget _buildLegendItem(AppSemanticColors c, Color color, String label) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -251,7 +251,7 @@ class StreakCalendarModal extends StatelessWidget {
         const SizedBox(width: 6),
         Text(
           label,
-          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 12, color: c.textMuted),
         ),
       ],
     );

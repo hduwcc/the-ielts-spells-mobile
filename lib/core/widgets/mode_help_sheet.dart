@@ -24,11 +24,15 @@ class ModeHelpSheet {
     bool darkTheme = false,
   }) async {
     HapticService.selection();
-    final bgColor = darkTheme ? const Color(0xFF1A0D21) : AppColors.surface;
-    final cardColor = darkTheme ? const Color(0xFF261430) : AppColors.background;
-    final borderColor = darkTheme ? Colors.white12 : AppColors.borderCard;
-    final titleColor = darkTheme ? Colors.white : AppColors.textPrimary;
-    final bodyColor = darkTheme ? Colors.white70 : AppColors.textSecondary;
+    final baseColors = AppColors.of(context);
+    final palette = (darkTheme || baseColors.isDark)
+        ? AppSemanticColors.dark
+        : AppSemanticColors.light;
+    final bgColor = palette.surface;
+    final cardColor = palette.surfaceSoft;
+    final borderColor = palette.border;
+    final titleColor = palette.textPrimary;
+    final bodyColor = palette.textMuted;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -42,9 +46,7 @@ class ModeHelpSheet {
         decoration: BoxDecoration(
           color: bgColor,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: darkTheme
-              ? const Border(top: BorderSide(color: Color(0xFFE11D48), width: 1.4))
-              : null,
+          border: Border(top: BorderSide(color: borderColor, width: 1.1)),
         ),
         child: SafeArea(
           top: false,
@@ -57,7 +59,7 @@ class ModeHelpSheet {
                   width: 42,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: darkTheme ? Colors.white24 : AppColors.border,
+                    color: palette.border,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -65,7 +67,7 @@ class ModeHelpSheet {
               const SizedBox(height: 14),
               Row(
                 children: [
-                  const Icon(Icons.help_outline_rounded, color: Color(0xFFF59E0B), size: 24),
+                  Icon(Icons.help_outline_rounded, color: palette.warning, size: 24),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(
@@ -150,7 +152,7 @@ class ModeHelpSheet {
                 width: double.infinity,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE11D48),
+                    backgroundColor: palette.primaryAction,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

@@ -172,8 +172,9 @@ class _SmartReviewScreenState extends State<SmartReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
         title: const Text('Phòng Ôn Từ Yếu (Smart Review)'),
         actions: [
@@ -202,7 +203,7 @@ class _SmartReviewScreenState extends State<SmartReviewScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+          ? Center(child: CircularProgressIndicator(color: c.accentStrong))
           : _questions.isEmpty
               ? Center(
                   child: Padding(
@@ -210,18 +211,18 @@ class _SmartReviewScreenState extends State<SmartReviewScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.verified_rounded, size: 64, color: AppColors.success),
+                        Icon(Icons.verified_rounded, size: 64, color: c.success),
                         const SizedBox(height: 14),
-                        const Text(
+                        Text(
                           'Kho từ yếu của bạn đang trống!',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary),
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 8),
-                        const Text(
+                        Text(
                           'Hãy chơi Speed Vocab, Collocation Hunter hoặc bấm lưu từ mới trong Truyện Song Ngữ — mọi từ bạn hay nhầm hoặc quan tâm sẽ tự động tập hợp tại đây để ôn tập.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: AppColors.textSecondary, height: 1.4),
+                          style: TextStyle(color: c.textMuted, height: 1.4),
                         ),
                         const SizedBox(height: 20),
                         ElevatedButton(
@@ -243,13 +244,13 @@ class _SmartReviewScreenState extends State<SmartReviewScreen> {
                           children: [
                             Text(
                               'Câu ${_index + 1}/${_questions.length}',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: c.textPrimary),
                             ),
                             Text(
                               'Điểm: $_score • Combo x$_combo',
-                              style: const TextStyle(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.bold,
+                              style: TextStyle(
+                                color: c.accentStrong,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
@@ -257,20 +258,18 @@ class _SmartReviewScreenState extends State<SmartReviewScreen> {
                         const SizedBox(height: 8),
                         LinearProgressIndicator(
                           value: (_index + 1) / _questions.length,
-                          backgroundColor: AppColors.border,
-                          color: AppColors.primary,
+                          backgroundColor: c.borderSoft,
+                          color: c.primaryAction,
                           minHeight: 7,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         const SizedBox(height: 22),
-
-                        // Word Card
                         Container(
                           padding: const EdgeInsets.all(22),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: c.surface,
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.borderCard),
+                            border: Border.all(color: c.borderCard),
                           ),
                           child: Column(
                             children: [
@@ -280,20 +279,20 @@ class _SmartReviewScreenState extends State<SmartReviewScreen> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: AppColors.orangePillBg,
+                                      color: c.warning.withValues(alpha: 0.14),
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Text(
                                       'Nguồn: ${_questions[_index].entry.source} • ${_questions[_index].entry.cefr}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.orangePillText,
+                                        fontWeight: FontWeight.w700,
+                                        color: c.warning,
                                       ),
                                     ),
                                   ),
                                   IconButton(
-                                    icon: const Icon(Icons.volume_up_rounded, color: AppColors.primary),
+                                    icon: Icon(Icons.volume_up_rounded, color: c.accentStrong),
                                     onPressed: () => AudioService.speak(_questions[_index].entry.word),
                                   ),
                                 ],
@@ -301,35 +300,34 @@ class _SmartReviewScreenState extends State<SmartReviewScreen> {
                               const SizedBox(height: 12),
                               Text(
                                 _questions[_index].entry.word,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 26,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppColors.textPrimary,
+                                  fontWeight: FontWeight.w800,
+                                  color: c.textPrimary,
                                 ),
                                 textAlign: TextAlign.center,
                               ),
                               const SizedBox(height: 6),
                               Text(
                                 'Đúng ${_questions[_index].entry.streakCorrect}/3 lần để tốt nghiệp từ này',
-                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                style: TextStyle(fontSize: 12, color: c.textMuted),
                               ),
                             ],
                           ),
                         ),
                         const SizedBox(height: 18),
-
                         ..._questions[_index].options.map((opt) {
                           final isRight = opt == _questions[_index].entry.meaningVi.trim();
                           final isPicked = opt == _pickedOption;
-                          Color bg = Colors.white;
-                          Color border = AppColors.borderCard;
+                          Color bg = c.surface;
+                          Color border = c.borderCard;
                           if (_answered) {
                             if (isRight) {
-                              bg = const Color(0xFFECFDF5);
-                              border = AppColors.success;
+                              bg = c.success.withValues(alpha: 0.14);
+                              border = c.success;
                             } else if (isPicked) {
-                              bg = const Color(0xFFFEF2F2);
-                              border = AppColors.error;
+                              bg = c.error.withValues(alpha: 0.14);
+                              border = c.error;
                             }
                           }
                           return Container(
@@ -346,7 +344,11 @@ class _SmartReviewScreenState extends State<SmartReviewScreen> {
                                 ),
                                 child: Text(
                                   opt,
-                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: c.textPrimary,
+                                  ),
                                 ),
                               ),
                             ),

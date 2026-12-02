@@ -159,8 +159,9 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -179,10 +180,11 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                           height: 68,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.primaryLight, width: 2),
+                            color: c.surface,
+                            border: Border.all(color: c.border, width: 1.5),
                             boxShadow: [
                               BoxShadow(
-                                color: AppColors.primary.withOpacity(0.14),
+                                color: Colors.black.withOpacity(c.isDark ? 0.3 : 0.06),
                                 blurRadius: 16,
                                 offset: const Offset(0, 4),
                               ),
@@ -191,20 +193,24 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                           child: ClipOval(
                             child: Image.asset(
                               'assets/images/logo.jpg',
+                              width: 68,
+                              height: 68,
+                              cacheWidth: 136,
+                              cacheHeight: 136,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => const Center(
-                                child: Text('S', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                              errorBuilder: (_, __, ___) => Center(
+                                child: Text('S', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: c.primaryAction)),
                               ),
                             ),
                           ),
                         ),
                         const SizedBox(height: 14),
-                        const Text(
+                        Text(
                           'The IELTS Spells',
                           style: TextStyle(
                             fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                            color: c.textPrimary,
                             letterSpacing: -0.3,
                           ),
                         ),
@@ -212,15 +218,15 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                           decoration: BoxDecoration(
-                            color: AppColors.primarySubtle,
+                            color: c.accentSoft,
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Text(
+                          child: Text(
                             'CỔNG HỌC VIÊN',
                             style: TextStyle(
                               fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primary,
+                              fontWeight: FontWeight.w700,
+                              color: c.accentStrong,
                               letterSpacing: 1.0,
                             ),
                           ),
@@ -232,50 +238,48 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 28),
 
                   // Heading: Chào mừng trở lại
-                  const Text(
+                  Text(
                     'Chào mừng trở lại',
                     style: TextStyle(
                       fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w800,
+                      color: c.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'Đăng nhập để vào không gian học tập, làm bài và theo dõi tiến độ.',
-                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.35),
+                    style: TextStyle(fontSize: 13.5, color: c.textMuted, height: 1.35),
                   ),
 
                   const SizedBox(height: 20),
 
-                  // Social OAuth Buttons: Google & Facebook (giống bản web)
+                  // Social OAuth Buttons
                   Row(
                     children: [
                       Expanded(
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            side: const BorderSide(color: AppColors.borderCard, width: 1.2),
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            backgroundColor: c.surface,
+                            foregroundColor: c.textPrimary,
+                            side: BorderSide(color: c.border, width: 1.2),
                           ),
                           onPressed: _handleGoogleLogin,
                           icon: const Text('G', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFEA4335))),
-                          label: const Text('Google', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                          label: Text('Google', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            side: const BorderSide(color: AppColors.borderCard, width: 1.2),
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            backgroundColor: c.surface,
+                            foregroundColor: c.textPrimary,
+                            side: BorderSide(color: c.border, width: 1.2),
                           ),
                           onPressed: _handleFacebookLogin,
                           icon: const Icon(Icons.facebook_rounded, color: Color(0xFF1877F2), size: 22),
-                          label: const Text('Facebook', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                          label: Text('Facebook', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
                         ),
                       ),
                     ],
@@ -286,15 +290,15 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                   // Divider "HOẶC DÙNG EMAIL"
                   Row(
                     children: [
-                      Expanded(child: Container(height: 1, color: AppColors.borderCard)),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12),
+                      Expanded(child: Container(height: 1, color: c.border)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: Text(
                           'HOẶC DÙNG EMAIL',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFAAA0A5), letterSpacing: 0.8),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.textSoft, letterSpacing: 0.8),
                         ),
                       ),
-                      Expanded(child: Container(height: 1, color: AppColors.borderCard)),
+                      Expanded(child: Container(height: 1, color: c.border)),
                     ],
                   ),
 
@@ -305,18 +309,18 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.error.withOpacity(0.1),
+                        color: c.errorSoft,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.error.withOpacity(0.3)),
+                        border: Border.all(color: c.error.withOpacity(0.35)),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.error_outline_rounded, color: AppColors.error, size: 20),
+                          Icon(Icons.error_outline_rounded, color: c.error, size: 20),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               _errorMessage!,
-                              style: const TextStyle(fontSize: 12.5, color: AppColors.error, height: 1.3),
+                              style: TextStyle(fontSize: 12.5, color: c.error, height: 1.3),
                             ),
                           ),
                         ],
@@ -329,18 +333,18 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.success.withOpacity(0.1),
+                        color: c.successSoft,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.success.withOpacity(0.3)),
+                        border: Border.all(color: c.success.withOpacity(0.35)),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.check_circle_outline_rounded, color: AppColors.success, size: 20),
+                          Icon(Icons.check_circle_outline_rounded, color: c.success, size: 20),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               _successMessage!,
-                              style: const TextStyle(fontSize: 12.5, color: AppColors.success, height: 1.3),
+                              style: TextStyle(fontSize: 12.5, color: c.success, height: 1.3),
                             ),
                           ),
                         ],
@@ -350,77 +354,41 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                   ],
 
                   // Email Field
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: TextField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
-                      decoration: InputDecoration(
-                        labelText: 'Email học viên',
-                        hintText: 'student@theieltsspells.vn',
-                        prefixIcon: const Icon(Icons.mail_outline_rounded, size: 20),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.borderCard),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.borderCard),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-                        ),
-                      ),
+                  TextField(
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    style: TextStyle(fontSize: 14, color: c.textPrimary),
+                    decoration: const InputDecoration(
+                      labelText: 'Email học viên',
+                      hintText: 'student@theieltsspells.vn',
+                      prefixIcon: Icon(Icons.mail_outline_rounded, size: 20),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     ),
                   ),
 
                   const SizedBox(height: 14),
 
                   // Password Field
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: TextField(
-                      controller: _passwordController,
-                      obscureText: _obscurePassword,
-                      style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
-                      decoration: InputDecoration(
-                        labelText: 'Mật khẩu',
-                        prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                            size: 20,
-                            color: AppColors.textSecondary,
-                          ),
-                          onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                  TextField(
+                    controller: _passwordController,
+                    obscureText: _obscurePassword,
+                    style: TextStyle(fontSize: 14, color: c.textPrimary),
+                    decoration: InputDecoration(
+                      labelText: 'Mật khẩu',
+                      prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                          size: 20,
+                          color: c.textMuted,
                         ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.borderCard),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.borderCard),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-                        ),
+                        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                       ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     ),
                   ),
 
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
 
                   // Forgot Password Link
                   Align(
@@ -431,34 +399,25 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                           const SnackBar(content: Text('Vui lòng nhập email và chọn "Gửi lại xác nhận" trên bản web hoặc liên hệ giáo viên.')),
                         );
                       },
-                      child: const Text(
+                      child: Text(
                         'Quên mật khẩu?',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primary),
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.accentStrong),
                       ),
                     ),
                   ),
 
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
 
                   // Submit Button
                   ElevatedButton(
                     onPressed: _isLoading ? null : _handleEmailLogin,
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      backgroundColor: AppColors.primary,
-                      elevation: 0,
-                    ),
                     child: _isLoading
                         ? const SizedBox(
                             width: 22,
                             height: 22,
                             child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
                           )
-                        : const Text(
-                            'Đăng nhập vào không gian học',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                          ),
+                        : const Text('Đăng nhập vào không gian học'),
                   ),
 
                   const SizedBox(height: 20),
@@ -468,9 +427,9 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                     alignment: WrapAlignment.center,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      const Text(
+                      Text(
                         'Chưa có tài khoản học viên? ',
-                        style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                        style: TextStyle(fontSize: 13, color: c.textMuted),
                       ),
                       GestureDetector(
                         onTap: () {
@@ -480,27 +439,24 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                             MaterialPageRoute(builder: (_) => const RegisterScreen()),
                           );
                         },
-                        child: const Text(
+                        child: Text(
                           'Đăng ký ngay',
                           style: TextStyle(
                             fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primary,
+                            fontWeight: FontWeight.w700,
+                            color: c.accentStrong,
                           ),
                         ),
                       ),
                     ],
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
 
                   // Quick test fill button for reviewers / examiners
                   Center(
                     child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.textTertiary,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      ),
+                      style: TextButton.styleFrom(foregroundColor: c.textSoft),
                       onPressed: _fillDemoAccount,
                       icon: const Icon(Icons.flash_on_rounded, size: 16),
                       label: const Text(

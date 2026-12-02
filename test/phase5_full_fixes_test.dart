@@ -7,6 +7,11 @@ import 'package:the_ielts_spells_mobile/core/network/offline_cache_manager.dart'
 import 'package:the_ielts_spells_mobile/core/services/app_navigation.dart';
 import 'package:the_ielts_spells_mobile/core/services/auth_service.dart';
 import 'package:the_ielts_spells_mobile/core/services/session_scope.dart';
+import 'package:the_ielts_spells_mobile/core/theme/app_colors.dart';
+import 'package:the_ielts_spells_mobile/core/theme/app_theme.dart';
+import 'package:the_ielts_spells_mobile/core/theme/theme_picker_sheet.dart';
+import 'package:the_ielts_spells_mobile/core/theme/theme_service.dart';
+import 'package:the_ielts_spells_mobile/core/widgets/app_skeleton.dart';
 import 'package:the_ielts_spells_mobile/features/bilingual_stories/data/bilingual_story_repository.dart';
 import 'package:the_ielts_spells_mobile/features/bilingual_stories/models/bilingual_story_models.dart';
 import 'package:the_ielts_spells_mobile/features/bilingual_stories/presentation/story_reader_screen.dart';
@@ -629,5 +634,73 @@ void main() {
     await tester.tap(find.byIcon(Icons.help_outline_rounded));
     await tester.pumpAndSettle();
     expect(find.text('Thể lệ & Tính điểm Đấu Trường 1v1'), findsOneWidget);
+  });
+
+  test('ThemeService persists ThemeMode across light, dark and system choices', () async {
+    SharedPreferences.setMockInitialValues({});
+    await ThemeService.instance.init();
+    expect(ThemeService.instance.themeMode, ThemeMode.light);
+    expect(ThemeService.labelOf(ThemeMode.system), 'Hệ thống');
+
+    await ThemeService.instance.setThemeMode(ThemeMode.dark);
+    expect(ThemeService.instance.themeMode, ThemeMode.dark);
+    expect(ThemeService.labelOf(ThemeMode.dark), 'Tối');
+
+    await ThemeService.instance.setThemeMode(ThemeMode.light);
+    expect(ThemeService.instance.themeMode, ThemeMode.light);
+    expect(ThemeService.labelOf(ThemeMode.light), 'Sáng');
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('app_theme_mode'), 'light');
+
+    await ThemeService.instance.setThemeMode(ThemeMode.system);
+  });
+
+  testWidgets('AppTheme light and dark provide AppSemanticColors and ThemePickerSheet switches mode',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await ThemeService.instance.init();
+    await ThemeService.instance.setThemeMode(ThemeMode.light);
+
+    await tester.pumpWidget(
+      ValueListenableBuilder<ThemeMode>(
+        valueListenable: ThemeService.instance.themeModeNotifier,
+        builder: (_, mode, __) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          home: Builder(
+            builder: (ctx) {
+              final c = AppColors.of(ctx);
+              return Scaffold(
+                backgroundColor: c.canvas,
+                body: Column(
+                  children: [
+                    ElevatedButton(
+                      onPressed: () => ThemePickerSheet.show(ctx),
+                      child: const Text('Mở chọn giao diện'),
+                    ),
+                    const Expanded(child: HomeDashboardSkeleton()),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(HomeDashboardSkeleton), findsOneWidget);
+
+    await tester.tap(find.text('Mở chọn giao diện'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Chủ đề giao diện'), findsOneWidget);
+
+    await tester.tap(find.text('Giao diện Tối'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(ThemeService.instance.themeMode, ThemeMode.dark);
+    await ThemeService.instance.setThemeMode(ThemeMode.system);
   });
 }

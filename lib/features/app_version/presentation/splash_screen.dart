@@ -109,8 +109,9 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -125,10 +126,11 @@ class _SplashScreenState extends State<SplashScreen>
                     height: 100,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.primaryLight, width: 2.5),
+                      color: c.surface,
+                      border: Border.all(color: c.border, width: 2),
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.primary.withOpacity(0.2),
+                          color: Colors.black.withOpacity(c.isDark ? 0.35 : 0.08),
                           blurRadius: 24,
                           spreadRadius: 2,
                         ),
@@ -137,11 +139,15 @@ class _SplashScreenState extends State<SplashScreen>
                     child: ClipOval(
                       child: Image.asset(
                         'assets/images/logo.jpg',
+                        width: 100,
+                        height: 100,
+                        cacheWidth: 200,
+                        cacheHeight: 200,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const Center(
+                        errorBuilder: (_, __, ___) => Center(
                           child: Text(
                             'S',
-                            style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+                            style: TextStyle(fontWeight: FontWeight.bold, color: c.primaryAction),
                           ),
                         ),
                       ),
@@ -151,31 +157,31 @@ class _SplashScreenState extends State<SplashScreen>
               },
             ),
             const SizedBox(height: 28),
-            const Text(
+            Text(
               'The IELTS Spells',
               style: TextStyle(
                 fontSize: 26,
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w800,
                 letterSpacing: -0.5,
-                color: AppColors.textPrimary,
+                color: c.textPrimary,
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               'Mobile Companion • Micro-learning & Habit',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary,
+                color: c.textMuted,
               ),
             ),
             const SizedBox(height: 48),
-            const SizedBox(
+            SizedBox(
               width: 24,
               height: 24,
               child: CircularProgressIndicator(
                 strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                valueColor: AlwaysStoppedAnimation<Color>(c.primaryAction),
               ),
             ),
           ],

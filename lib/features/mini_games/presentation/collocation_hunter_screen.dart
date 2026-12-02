@@ -261,10 +261,11 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final bool isFever = _combo >= 10;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
         title: Row(
           mainAxisSize: MainAxisSize.min,
@@ -274,12 +275,12 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFE8EE),
+                color: c.accentSoft,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 _activeCefr.code,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.primary),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.accentStrong),
               ),
             ),
           ],
@@ -311,12 +312,10 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
             margin: const EdgeInsets.only(right: 16),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
-              color: _secondsRemaining <= 5
-                  ? AppColors.error.withOpacity(0.2)
-                  : AppColors.surface,
+              color: _secondsRemaining <= 5 ? c.error.withValues(alpha: 0.16) : c.surface,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: _secondsRemaining <= 5 ? AppColors.error : AppColors.border,
+                color: _secondsRemaining <= 5 ? c.error : c.borderCard,
               ),
             ),
             child: Row(
@@ -324,15 +323,16 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
                 Icon(
                   Icons.timer_outlined,
                   size: 18,
-                  color: _secondsRemaining <= 5 ? AppColors.error : AppColors.textPrimary,
+                  color: _secondsRemaining <= 5 ? c.error : c.textPrimary,
                 ),
                 const SizedBox(width: 6),
                 Text(
                   '${_secondsRemaining}s',
                   style: TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: _secondsRemaining <= 5 ? AppColors.error : AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    color: _secondsRemaining <= 5 ? c.error : c.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
@@ -341,137 +341,127 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
         ],
       ),
       body: _isLoadingDeck
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+          ? Center(child: CircularProgressIndicator(color: c.accentStrong))
           : Container(
               decoration: isFever
-            ? BoxDecoration(
-                border: Border.all(color: AppColors.feverGlow, width: 3),
-              )
-            : null,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              children: [
-                // Score & Combo Banner
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('ĐIỂM SỐ', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-                        Text(
-                          '$_score',
-                          style: const TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primaryLight,
+                  ? BoxDecoration(
+                      border: Border.all(color: c.gold, width: 3),
+                    )
+                  : null,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('ĐIỂM SỐ', style: TextStyle(fontSize: 11, color: c.textMuted)),
+                              Text(
+                                '$_score',
+                                style: TextStyle(
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.accentStrong,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
-                    ),
-                    if (_combo > 1)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: isFever ? AppColors.feverGlow : AppColors.flameOrange.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: isFever ? Colors.white : AppColors.flameOrange,
-                            width: 1.5,
-                          ),
-                        ),
-                        child: Text(
-                          isFever ? '🔥 FEVER x3.0 ($_combo)' : '🔥 COMBO x${(_combo >= 6 ? '2.0' : '1.5')} ($_combo)',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Chạm 1 nửa cụm từ bên trái và nối với 1 nửa bên phải thích hợp:',
-                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                // Card Grid
-                Expanded(
-                  child: GridView.builder(
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: 2.2,
-                    ),
-                    itemCount: _activeCards.length,
-                    itemBuilder: (context, index) {
-                      final card = _activeCards[index];
-                      final isSelected = _selectedCard?.id == card.id;
-
-                      if (card.isMatched) {
-                        return Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.surface.withOpacity(0.3),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppColors.border.withOpacity(0.4)),
-                          ),
-                          child: const Center(
-                            child: Icon(Icons.check_circle_rounded, color: AppColors.success, size: 28),
-                          ),
-                        );
-                      }
-
-                      return GestureDetector(
-                        onTap: () => _onCardTap(card),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? AppColors.primary.withOpacity(0.2)
-                                : AppColors.surface,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: isSelected ? AppColors.primaryLight : AppColors.border,
-                              width: isSelected ? 2 : 1,
-                            ),
-                            boxShadow: isSelected
-                                ? [
-                                    BoxShadow(
-                                      color: AppColors.primary.withOpacity(0.3),
-                                      blurRadius: 10,
-                                      offset: const Offset(0, 2),
-                                    )
-                                  ]
-                                : null,
-                          ),
-                          child: Center(
-                            child: Text(
-                              card.text,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                color: isSelected ? Colors.white : AppColors.textPrimary,
+                          if (_combo > 1)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: isFever ? c.gold : c.warning.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: isFever ? Colors.white : c.warning,
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: Text(
+                                isFever
+                                    ? 'FEVER x3.0 ($_combo)'
+                                    : 'COMBO x${(_combo >= 6 ? '2.0' : '1.5')} ($_combo)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: isFever ? Colors.white : c.warning,
+                                ),
                               ),
                             ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Chạm 1 nửa cụm từ bên trái và nối với 1 nửa bên phải thích hợp:',
+                        style: TextStyle(fontSize: 13, color: c.textMuted),
+                      ),
+                      const SizedBox(height: 16),
+                      Expanded(
+                        child: GridView.builder(
+                          physics: const NeverScrollableScrollPhysics(),
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            childAspectRatio: 2.2,
                           ),
+                          itemCount: _activeCards.length,
+                          itemBuilder: (context, index) {
+                            final card = _activeCards[index];
+                            final isSelected = _selectedCard?.id == card.id;
+
+                            if (card.isMatched) {
+                              return Container(
+                                decoration: BoxDecoration(
+                                  color: c.success.withValues(alpha: 0.10),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: c.success.withValues(alpha: 0.35)),
+                                ),
+                                child: Center(
+                                  child: Icon(Icons.check_circle_rounded, color: c.success, size: 28),
+                                ),
+                              );
+                            }
+
+                            return GestureDetector(
+                              onTap: () => _onCardTap(card),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: isSelected ? c.accentSoft : c.surface,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: isSelected ? c.accentStrong : c.borderCard,
+                                    width: isSelected ? 2 : 1,
+                                  ),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    card.text,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                                      color: isSelected ? c.accentStrong : c.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }

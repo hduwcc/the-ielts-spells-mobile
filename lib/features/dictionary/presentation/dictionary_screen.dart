@@ -199,35 +199,36 @@ class _DictionaryScreenState extends State<DictionaryScreen>
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: c.surface,
         elevation: 0,
-        title: const Text(
+        title: Text(
           'Từ Điển & Dịch Nghĩa',
           style: TextStyle(
-            color: AppColors.textPrimary,
-            fontWeight: FontWeight.bold,
+            color: c.textPrimary,
+            fontWeight: FontWeight.w700,
             fontSize: 18,
           ),
         ),
-        iconTheme: const IconThemeData(color: AppColors.textPrimary),
+        iconTheme: IconThemeData(color: c.textPrimary),
         actions: [
           TextButton.icon(
             onPressed: _openOfflineManagerModal,
-            icon: const Icon(Icons.cloud_download_outlined, size: 19, color: AppColors.primary),
-            label: const Text(
+            icon: Icon(Icons.cloud_download_outlined, size: 19, color: c.accentStrong),
+            label: Text(
               'Offline',
-              style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700),
+              style: TextStyle(color: c.accentStrong, fontWeight: FontWeight.w700),
             ),
           ),
         ],
         bottom: TabBar(
           controller: _tabController,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textSecondary,
-          indicatorColor: AppColors.primary,
+          labelColor: c.accentStrong,
+          unselectedLabelColor: c.textMuted,
+          indicatorColor: c.accentStrong,
           indicatorWeight: 3,
           tabs: const [
             Tab(icon: Icon(Icons.menu_book_rounded, size: 18), text: 'Tra từ (Anh - Việt)'),
@@ -246,10 +247,11 @@ class _DictionaryScreenState extends State<DictionaryScreen>
   }
 
   Widget _buildLookupTab() {
+    final c = AppColors.of(context);
     return Column(
       children: [
         Container(
-          color: Colors.white,
+          color: c.surface,
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Column(
             children: [
@@ -261,9 +263,10 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                       onChanged: _onWordInputChanged,
                       onSubmitted: _lookupWord,
                       textInputAction: TextInputAction.search,
+                      style: TextStyle(color: c.textPrimary),
                       decoration: InputDecoration(
                         hintText: 'Nhập từ cần tra (VD: resilient, kiên cường)...',
-                        prefixIcon: const Icon(Icons.search_rounded, color: AppColors.primary),
+                        prefixIcon: Icon(Icons.search_rounded, color: c.accentStrong),
                         suffixIcon: _wordController.text.isNotEmpty
                             ? IconButton(
                                 icon: const Icon(Icons.clear_rounded, size: 18),
@@ -278,19 +281,19 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                               )
                             : null,
                         filled: true,
-                        fillColor: AppColors.background,
+                        fillColor: c.canvas,
                         contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.border),
+                          borderSide: BorderSide(color: c.borderCard),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.border),
+                          borderSide: BorderSide(color: c.borderCard),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                          borderSide: BorderSide(color: c.accentStrong, width: 1.5),
                         ),
                       ),
                     ),
@@ -299,36 +302,40 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                   ElevatedButton(
                     onPressed: () => _lookupWord(_wordController.text),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
+                      backgroundColor: c.primaryAction,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      minimumSize: const Size(56, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
-                    child: const Text('Tra', style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: const Text('Tra', style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
                 ],
               ),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  _directionPill(DictionaryDirection.auto, 'Tự động'),
-                  const SizedBox(width: 8),
-                  _directionPill(DictionaryDirection.enVi, 'Anh ➔ Việt'),
-                  const SizedBox(width: 8),
-                  _directionPill(DictionaryDirection.viEn, 'Việt ➔ Anh'),
-                ],
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _directionPill(DictionaryDirection.auto, 'Tự động'),
+                    const SizedBox(width: 8),
+                    _directionPill(DictionaryDirection.enVi, 'Anh ➔ Việt'),
+                    const SizedBox(width: 8),
+                    _directionPill(DictionaryDirection.viEn, 'Việt ➔ Anh'),
+                  ],
+                ),
               ),
             ],
           ),
         ),
         Expanded(
           child: _isLookingUp
-              ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+              ? Center(child: CircularProgressIndicator(color: c.accentStrong))
               : _suggestions.isNotEmpty
                   ? ListView.separated(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       itemCount: _suggestions.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      separatorBuilder: (_, __) => Divider(height: 1, color: c.borderSoft),
                       itemBuilder: (_, i) {
                         final item = _suggestions[i];
                         return ListTile(
@@ -337,7 +344,7 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                               Flexible(
                                 child: Text(
                                   item.headword,
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                  style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -346,15 +353,15 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFFEF3C7),
+                                    color: c.warning.withValues(alpha: 0.14),
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
                                     item.cefrLevel!,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w700,
-                                      color: Color(0xFFB45309),
+                                      color: c.warning,
                                     ),
                                   ),
                                 ),
@@ -362,9 +369,14 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                             ],
                           ),
                           subtitle: item.summary != null && item.summary!.isNotEmpty
-                              ? Text(item.summary!, maxLines: 1, overflow: TextOverflow.ellipsis)
+                              ? Text(
+                                  item.summary!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: c.textMuted),
+                                )
                               : null,
-                          trailing: const Icon(Icons.chevron_right_rounded),
+                          trailing: Icon(Icons.chevron_right_rounded, color: c.textSoft),
                           onTap: () {
                             _wordController.text = item.headword;
                             _lookupWord(item.headword);
@@ -379,7 +391,7 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                             child: Text(
                               _lookupError!,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(color: AppColors.textSecondary),
+                              style: TextStyle(color: c.textMuted),
                             ),
                           ),
                         )
@@ -400,18 +412,19 @@ class _DictionaryScreenState extends State<DictionaryScreen>
   }
 
   Widget _directionPill(DictionaryDirection dir, String label) {
+    final c = AppColors.of(context);
     final selected = _lookupDirection == dir;
     return ChoiceChip(
       label: Text(label),
       selected: selected,
-      selectedColor: const Color(0xFFFFE8EE),
-      backgroundColor: AppColors.background,
+      selectedColor: c.accentSoft,
+      backgroundColor: c.canvas,
       labelStyle: TextStyle(
-        color: selected ? AppColors.primary : AppColors.textSecondary,
+        color: selected ? c.accentStrong : c.textMuted,
         fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
         fontSize: 12.5,
       ),
-      side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
+      side: BorderSide(color: selected ? c.accentStrong : c.borderCard),
       onSelected: (_) {
         setState(() => _lookupDirection = dir);
         if (_wordController.text.trim().isNotEmpty) {
@@ -422,14 +435,15 @@ class _DictionaryScreenState extends State<DictionaryScreen>
   }
 
   Widget _buildLookupEmptyState() {
+    final c = AppColors.of(context);
     const sampleWords = ['resilient', 'ubiquitous', 'mitigate', 'giáo dục', 'phát triển'];
     return ListView(
       padding: const EdgeInsets.all(18),
       children: [
         if (_recentQueries.isNotEmpty) ...[
-          const Text(
-            '✦ Vừa tra gần đây',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+          Text(
+            'Vừa tra gần đây',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -438,9 +452,9 @@ class _DictionaryScreenState extends State<DictionaryScreen>
             children: _recentQueries
                 .map(
                   (w) => ActionChip(
-                    label: Text(w),
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(color: AppColors.border),
+                    label: Text(w, style: TextStyle(color: c.textPrimary)),
+                    backgroundColor: c.surface,
+                    side: BorderSide(color: c.borderCard),
                     onPressed: () {
                       _wordController.text = w;
                       _lookupWord(w);
@@ -451,9 +465,9 @@ class _DictionaryScreenState extends State<DictionaryScreen>
           ),
           const SizedBox(height: 20),
         ],
-        const Text(
-          '✦ Từ vựng gợi ý IELTS',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+        Text(
+          'Từ vựng gợi ý IELTS',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary),
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -462,10 +476,10 @@ class _DictionaryScreenState extends State<DictionaryScreen>
           children: sampleWords
               .map(
                 (w) => ActionChip(
-                  avatar: const Icon(Icons.auto_awesome_rounded, size: 15, color: AppColors.primary),
-                  label: Text(w),
-                  backgroundColor: Colors.white,
-                  side: const BorderSide(color: Color(0xFFF7CCD6)),
+                  avatar: Icon(Icons.menu_book_rounded, size: 15, color: c.accentStrong),
+                  label: Text(w, style: TextStyle(color: c.textPrimary)),
+                  backgroundColor: c.surface,
+                  side: BorderSide(color: c.borderHighlight),
                   onPressed: () {
                     _wordController.text = w;
                     _lookupWord(w);
@@ -479,18 +493,19 @@ class _DictionaryScreenState extends State<DictionaryScreen>
   }
 
   Widget _translateModeChip(String src, String tgt, String label) {
+    final c = AppColors.of(context);
     final selected = _sourceLang == src && _targetLang == tgt;
     return ChoiceChip(
       label: Text(label),
       selected: selected,
-      selectedColor: const Color(0xFFFFE8EE),
-      backgroundColor: AppColors.background,
+      selectedColor: c.accentSoft,
+      backgroundColor: c.canvas,
       labelStyle: TextStyle(
-        color: selected ? AppColors.primary : AppColors.textSecondary,
+        color: selected ? c.accentStrong : c.textMuted,
         fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
         fontSize: 12,
       ),
-      side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
+      side: BorderSide(color: selected ? c.accentStrong : c.borderCard),
       onSelected: (_) {
         setState(() {
           _sourceLang = src;
@@ -501,8 +516,9 @@ class _DictionaryScreenState extends State<DictionaryScreen>
   }
 
   Widget _buildTranslateTab() {
+    final c = AppColors.of(context);
     final srcLabel = _sourceLang == 'auto'
-        ? '✨ Tự động nhận diện'
+        ? 'Tự động nhận diện'
         : (_sourceLang == 'en' ? 'Tiếng Anh (English)' : 'Tiếng Việt');
     final tgtLabel = _targetLang == 'auto'
         ? 'Anh - Việt'
@@ -514,9 +530,9 @@ class _DictionaryScreenState extends State<DictionaryScreen>
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: c.surface,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: c.borderCard),
           ),
           child: Column(
             children: [
@@ -526,14 +542,14 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                     child: Text(
                       srcLabel,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: c.textPrimary),
                     ),
                   ),
                   IconButton(
                     onPressed: _swapTranslateLanguages,
                     style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xFFFFE8EE),
-                      foregroundColor: AppColors.primary,
+                      backgroundColor: c.accentSoft,
+                      foregroundColor: c.accentStrong,
                     ),
                     icon: const Icon(Icons.swap_horiz_rounded),
                   ),
@@ -541,7 +557,7 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                     child: Text(
                       tgtLabel,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: c.textPrimary),
                     ),
                   ),
                 ],
@@ -550,7 +566,7 @@ class _DictionaryScreenState extends State<DictionaryScreen>
               Wrap(
                 spacing: 8,
                 children: [
-                  _translateModeChip('auto', 'auto', '✨ Tự động'),
+                  _translateModeChip('auto', 'auto', 'Tự động'),
                   _translateModeChip('en', 'vi', 'Anh ➔ Việt'),
                   _translateModeChip('vi', 'en', 'Việt ➔ Anh'),
                 ],
@@ -562,9 +578,9 @@ class _DictionaryScreenState extends State<DictionaryScreen>
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: c.surface,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: c.borderCard),
           ),
           child: Column(
             children: [
@@ -572,12 +588,14 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                 controller: _translateController,
                 maxLines: 5,
                 minLines: 3,
-                decoration: const InputDecoration(
+                style: TextStyle(color: c.textPrimary),
+                decoration: InputDecoration(
                   hintText: 'Nhập câu hoặc đoạn văn cần dịch...',
+                  hintStyle: TextStyle(color: c.textSoft),
                   border: InputBorder.none,
                 ),
               ),
-              const Divider(height: 16),
+              Divider(height: 16, color: c.borderSoft),
               Row(
                 children: [
                   Expanded(
@@ -586,10 +604,10 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                       onChanged: (v) => setState(() => _includeIeltsTip = v ?? true),
                       contentPadding: EdgeInsets.zero,
                       dense: true,
-                      activeColor: AppColors.primary,
-                      title: const Text(
+                      activeColor: c.primaryAction,
+                      title: Text(
                         'Gợi ý sắc thái & từ vựng IELTS (Online AI)',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.textPrimary),
                       ),
                     ),
                   ),
@@ -600,9 +618,9 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                 child: ElevatedButton.icon(
                   onPressed: _isTranslating ? null : _translateSentence,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
+                    backgroundColor: c.primaryAction,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   icon: _isTranslating
@@ -614,7 +632,7 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                       : const Icon(Icons.translate_rounded),
                   label: Text(
                     _isTranslating ? 'Đang dịch...' : 'Dịch Ngay',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                   ),
                 ),
               ),
@@ -626,11 +644,11 @@ class _DictionaryScreenState extends State<DictionaryScreen>
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFFFEF2F2),
+              color: c.error.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFFECACA)),
+              border: Border.all(color: c.error.withValues(alpha: 0.3)),
             ),
-            child: Text(_translateError!, style: const TextStyle(color: AppColors.error, fontSize: 13)),
+            child: Text(_translateError!, style: TextStyle(color: c.error, fontSize: 13)),
           ),
         ],
         if (_translationResult != null) ...[
@@ -638,9 +656,9 @@ class _DictionaryScreenState extends State<DictionaryScreen>
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: c.surface,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFF7CCD6)),
+              border: Border.all(color: c.borderHighlight),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -650,9 +668,7 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: _translationResult!.isOffline
-                            ? const Color(0xFFECFDF5)
-                            : const Color(0xFFEFF6FF),
+                        color: (_translationResult!.isOffline ? c.success : c.info).withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
@@ -662,19 +678,17 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: _translationResult!.isOffline
-                              ? AppColors.success
-                              : const Color(0xFF2563EB),
+                          color: _translationResult!.isOffline ? c.success : c.info,
                         ),
                       ),
                     ),
                     const Spacer(),
                     IconButton(
-                      icon: const Icon(Icons.volume_up_rounded, size: 20, color: AppColors.primary),
+                      icon: Icon(Icons.volume_up_rounded, size: 20, color: c.accentStrong),
                       onPressed: () => AudioService.speak(_translationResult!.translatedText),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.copy_rounded, size: 19, color: AppColors.textSecondary),
+                      icon: Icon(Icons.copy_rounded, size: 19, color: c.textMuted),
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: _translationResult!.translatedText));
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -687,10 +701,10 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                 const SizedBox(height: 8),
                 SelectableText(
                   _translationResult!.translatedText,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
+                    color: c.textPrimary,
                     height: 1.45,
                   ),
                 ),
@@ -700,18 +714,18 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFDF2F8),
+                      color: c.accentSoft.withValues(alpha: 0.55),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.lightbulb_rounded, color: AppColors.primary, size: 18),
+                        Icon(Icons.lightbulb_rounded, color: c.accentStrong, size: 18),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             _translationResult!.ieltsTip!,
-                            style: const TextStyle(fontSize: 13, color: AppColors.textPrimary, height: 1.4),
+                            style: TextStyle(fontSize: 13, color: c.textPrimary, height: 1.4),
                           ),
                         ),
                       ],
@@ -720,9 +734,9 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                 ],
                 if (_translationResult!.keyVocabulary.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     'Từ khóa nổi bật (chạm để tra):',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textMuted),
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -730,9 +744,12 @@ class _DictionaryScreenState extends State<DictionaryScreen>
                     runSpacing: 8,
                     children: _translationResult!.keyVocabulary.map((kv) {
                       return ActionChip(
-                        backgroundColor: AppColors.background,
-                        label: Text('${kv.term} (${kv.partOfSpeech}): ${kv.meaning}',
-                            style: const TextStyle(fontSize: 12)),
+                        backgroundColor: c.canvas,
+                        side: BorderSide(color: c.borderCard),
+                        label: Text(
+                          '${kv.term} (${kv.partOfSpeech}): ${kv.meaning}',
+                          style: TextStyle(fontSize: 12, color: c.textPrimary),
+                        ),
                         onPressed: () {
                           _wordController.text = kv.term;
                           _tabController.animateTo(0);
@@ -816,6 +833,7 @@ class _OfflinePackSheetState extends State<_OfflinePackSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final s = _status;
     final supportsNative = s?['supportsNativeOffline'] == true;
     final sqliteInstalled = s?['sqliteInstalled'] == true;
@@ -825,9 +843,9 @@ class _OfflinePackSheetState extends State<_OfflinePackSheet> {
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -837,72 +855,78 @@ class _OfflinePackSheetState extends State<_OfflinePackSheet> {
             child: Container(
               width: 42,
               height: 4,
-              decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(4)),
+              decoration: BoxDecoration(color: c.borderSoft, borderRadius: BorderRadius.circular(4)),
             ),
           ),
           const SizedBox(height: 14),
-          const Text(
+          Text(
             'Quản lý Dữ liệu Từ điển & Dịch Offline',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary),
           ),
           const SizedBox(height: 12),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const CircleAvatar(
-              backgroundColor: Color(0xFFECFDF5),
-              child: Icon(Icons.bolt_rounded, color: AppColors.success),
+            leading: CircleAvatar(
+              backgroundColor: c.success.withValues(alpha: 0.14),
+              child: Icon(Icons.bolt_rounded, color: c.success),
             ),
-            title: const Text('Từ điển cốt lõi IELTS (Tích hợp sẵn)', style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Text('$coreCount từ trọng tâm hoạt động mọi lúc (kể cả trên Web)'),
-            trailing: const Icon(Icons.check_circle_rounded, color: AppColors.success),
+            title: Text('Từ điển cốt lõi IELTS (Tích hợp sẵn)',
+                style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary)),
+            subtitle: Text('$coreCount từ trọng tâm hoạt động mọi lúc (kể cả trên Web)',
+                style: TextStyle(color: c.textMuted)),
+            trailing: Icon(Icons.check_circle_rounded, color: c.success),
           ),
-          const Divider(),
+          Divider(color: c.borderSoft),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const CircleAvatar(
-              backgroundColor: Color(0xFFFFE8EE),
-              child: Icon(Icons.storage_rounded, color: AppColors.primary),
+            leading: CircleAvatar(
+              backgroundColor: c.accentSoft,
+              child: Icon(Icons.storage_rounded, color: c.accentStrong),
             ),
-            title: const Text('Kho từ điển đầy đủ SQLite (~128.000 từ)', style: TextStyle(fontWeight: FontWeight.w700)),
+            title: Text('Kho từ điển đầy đủ SQLite (~128.000 từ)',
+                style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary)),
             subtitle: Text(
               !supportsNative
                   ? 'Chỉ hỗ trợ lưu file SQLite trên Android/iOS (Web gọi API + Core).'
                   : (sqliteInstalled
                       ? 'Đã cài đặt ($sqliteCount mục từ Anh - Việt)'
                       : 'Tải 1 lần (~55 MB) để tra hơn 128.000 từ khi mất mạng'),
+              style: TextStyle(color: c.textMuted),
             ),
             trailing: !supportsNative
                 ? null
                 : sqliteInstalled
-                    ? const Icon(Icons.check_circle_rounded, color: AppColors.success)
+                    ? Icon(Icons.check_circle_rounded, color: c.success)
                     : ElevatedButton(
                         onPressed: _downloadingSqlite ? null : _downloadSqlite,
-                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                        style: ElevatedButton.styleFrom(backgroundColor: c.primaryAction, foregroundColor: Colors.white),
                         child: Text(_downloadingSqlite
                             ? '${(_sqliteProgress * 100).toStringAsFixed(0)}%'
                             : 'Tải về'),
                       ),
           ),
-          const Divider(),
+          Divider(color: c.borderSoft),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const CircleAvatar(
-              backgroundColor: Color(0xFFEFF6FF),
-              child: Icon(Icons.translate_rounded, color: Color(0xFF2563EB)),
+            leading: CircleAvatar(
+              backgroundColor: c.info.withValues(alpha: 0.14),
+              child: Icon(Icons.translate_rounded, color: c.info),
             ),
-            title: const Text('Gói dịch câu Offline (Google ML Kit)', style: TextStyle(fontWeight: FontWeight.w700)),
+            title: Text('Gói dịch câu Offline (Google ML Kit)',
+                style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary)),
             subtitle: Text(
               !supportsNative
                   ? 'Chỉ hỗ trợ trên app Android/iOS (trên Web dùng server online).'
                   : (mlkitReady ? 'Đã sẵn sàng dịch Anh - Việt không cần mạng' : 'Tải 1 lần (~30 MB) để dịch câu khi mất mạng'),
+              style: TextStyle(color: c.textMuted),
             ),
             trailing: !supportsNative
                 ? null
                 : mlkitReady
-                    ? const Icon(Icons.check_circle_rounded, color: AppColors.success)
+                    ? Icon(Icons.check_circle_rounded, color: c.success)
                     : ElevatedButton(
                         onPressed: _downloadingMlKit ? null : _downloadMlKit,
-                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white),
+                        style: ElevatedButton.styleFrom(backgroundColor: c.info, foregroundColor: Colors.white),
                         child: Text(_downloadingMlKit ? 'Đang tải...' : 'Tải gói'),
                       ),
           ),

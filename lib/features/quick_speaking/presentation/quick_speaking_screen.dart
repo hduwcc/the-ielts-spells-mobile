@@ -7,6 +7,7 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../../../core/widgets/mode_help_sheet.dart';
 import '../../../core/network/mock_data.dart';
 import '../../friends/services/challenge_invite_watcher.dart';
@@ -315,9 +316,12 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
         title: const Text('Luyện Nói Phản Xạ'),
         actions: [
           IconButton(
@@ -359,9 +363,84 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: AppBottomActionDock(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            RepaintBoundary(
+              child: ValueListenableBuilder<double>(
+                valueListenable: _amplitudeNotifier,
+                builder: (_, amp, __) => LiveWaveformWidget(
+                  isRecording: _isRecording,
+                  amplitudeLevel: amp,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _isEvaluating
+                  ? 'Đang phân tích phát âm & độ trôi chảy...'
+                  : _isRecording
+                      ? '00:${_secondsRecorded.toString().padLeft(2, '0')} / 00:${_prompt.targetTimeSeconds}'
+                      : 'Chạm micro để bắt đầu nói (${_prompt.targetTimeSeconds}s)',
+              style: TextStyle(
+                fontSize: _isRecording ? 19 : 13.5,
+                fontWeight: _isRecording ? FontWeight.w700 : FontWeight.w600,
+                fontFeatures: AppTypography.tabular,
+                color: _isRecording ? c.primaryAction : c.textMuted,
+              ),
+            ),
+            if (_isRecording)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Chạm lại để hoàn tất và nhận nhận xét',
+                  style: TextStyle(fontSize: 12, color: c.textSoft),
+                ),
+              ),
+            const SizedBox(height: 12),
+            Center(
+              child: _isEvaluating
+                  ? SizedBox(
+                      width: 68,
+                      height: 68,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        valueColor: AlwaysStoppedAnimation<Color>(c.primaryAction),
+                      ),
+                    )
+                  : GestureDetector(
+                      onTap: _toggleRecording,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        width: 72,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _isRecording ? c.accentStrong : c.primaryAction,
+                          boxShadow: [
+                            BoxShadow(
+                              color: c.primaryAction.withOpacity(_isRecording ? 0.5 : 0.25),
+                              blurRadius: _isRecording ? 22 : 12,
+                              spreadRadius: _isRecording ? 4 : 1,
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          _isRecording ? Icons.stop_rounded : Icons.mic_rounded,
+                          color: Colors.white,
+                          size: 36,
+                        ),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20.0),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -369,34 +448,28 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.primarySubtle.withOpacity(0.12),
+                  color: c.speakingSoft,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   _prompt.topicCategory,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primaryLight,
+                    fontWeight: FontWeight.w700,
+                    color: c.speakingAccent,
                   ),
                 ),
               ),
               const SizedBox(height: 12),
-              // Daily Question Card
+
+              // Daily Question Stage
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(22),
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppColors.border),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.primary.withOpacity(0.06),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: c.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -407,23 +480,13 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                         final mentor = profile.mentor;
                         return Row(
                           children: [
-                            Container(
-                              width: 50,
-                              height: 50,
-                              decoration: BoxDecoration(
-                                color: profile.mascotKind.subtleBg,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Center(
-                                child: SpellieMascotWidget(
-                                  kind: profile.mascotKind,
-                                  pose: (_isRecording || _isEvaluating)
-                                      ? MascotPose.speaking
-                                      : MascotPose.ieltsListening,
-                                  size: 46,
-                                  animateFloat: false,
-                                ),
-                              ),
+                            SpellieMascotWidget(
+                              kind: profile.mascotKind,
+                              pose: (_isRecording || _isEvaluating)
+                                  ? MascotPose.speaking
+                                  : MascotPose.ieltsListening,
+                              size: 46,
+                              animateFloat: false,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -434,15 +497,15 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                                     '${mentor.name} • Luyện nói (${mentor.accentLabel})',
                                     style: TextStyle(
                                       fontSize: 12.5,
-                                      fontWeight: FontWeight.bold,
+                                      fontWeight: FontWeight.w700,
                                       color: mentor.accentColor,
                                     ),
                                   ),
-                                  const Text(
-                                    'Câu hỏi hôm nay (Part 1):',
+                                  Text(
+                                    'Câu hỏi hôm nay (Part 1)',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: AppColors.textSecondary,
+                                      color: c.textMuted,
                                     ),
                                   ),
                                 ],
@@ -452,20 +515,20 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                         );
                       },
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
                     Text(
                       _prompt.questionPrompt,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 18,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
                         height: 1.4,
-                        color: AppColors.textPrimary,
+                        color: c.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Text(
+                    Text(
                       'Từ khóa gợi ý Band 7.0+:',
-                      style: TextStyle(fontSize: 12, color: AppColors.gold, fontWeight: FontWeight.w600),
+                      style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 6),
                     Wrap(
@@ -475,13 +538,13 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                         return Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: AppColors.gold.withOpacity(0.12),
+                            color: c.goldSoft,
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: AppColors.gold.withOpacity(0.3)),
+                            border: Border.all(color: c.gold.withOpacity(0.35)),
                           ),
                           child: Text(
                             kw,
-                            style: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary),
                           ),
                         );
                       }).toList(),
@@ -489,106 +552,21 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              // Speech content input / editor
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: TextField(
-                  controller: _speechController,
-                  maxLines: 2,
-                  style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
-                  decoration: const InputDecoration(
-                    border: InputBorder.none,
-                    hintText: 'Nội dung bài nói (nói qua micro hoặc nhập để chấm điểm)',
-                    hintStyle: TextStyle(fontSize: 12.5, color: AppColors.textTertiary),
-                    icon: Icon(Icons.record_voice_over_rounded, color: AppColors.primary, size: 20),
-                  ),
+              const SizedBox(height: 14),
+
+              // Secondary / Accessibility Transcript Input
+              TextField(
+                controller: _speechController,
+                maxLines: 2,
+                style: TextStyle(fontSize: 13, color: c.textPrimary),
+                decoration: InputDecoration(
+                  hintText: 'Hoặc nhập nhanh nội dung câu trả lời (nếu không bật mic)...',
+                  hintStyle: TextStyle(fontSize: 12.5, color: c.textSoft),
+                  prefixIcon: Icon(Icons.edit_note_rounded, color: c.accentStrong, size: 22),
+                  filled: true,
+                  fillColor: c.surface,
                 ),
               ),
-              const SizedBox(height: 24),
-              // Waveform Display
-              Center(
-                child: RepaintBoundary(
-                  child: ValueListenableBuilder<double>(
-                    valueListenable: _amplitudeNotifier,
-                    builder: (_, amp, __) => LiveWaveformWidget(
-                      isRecording: _isRecording,
-                      amplitudeLevel: amp,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              // Timer & Status Text
-              Center(
-                child: Column(
-                  children: [
-                    Text(
-                      _isEvaluating
-                          ? 'Đang phân tích phát âm & độ trôi chảy...'
-                          : _isRecording
-                              ? '00:${_secondsRecorded.toString().padLeft(2, '0')} / 00:${_prompt.targetTimeSeconds}'
-                              : 'Chạm micro để bắt đầu nói (${_prompt.targetTimeSeconds}s)',
-                      style: TextStyle(
-                        fontSize: _isRecording ? 20 : 14,
-                        fontWeight: _isRecording ? FontWeight.bold : FontWeight.w500,
-                        color: _isRecording ? AppColors.primaryLight : AppColors.textSecondary,
-                      ),
-                    ),
-                    if (_isRecording)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 4.0),
-                        child: Text(
-                          'Chạm lại để hoàn tất và nhận nhận xét',
-                          style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 28),
-              // Mic Button
-              Center(
-                child: _isEvaluating
-                    ? const SizedBox(
-                        width: 72,
-                        height: 72,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 3,
-                          valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
-                        ),
-                      )
-                    : GestureDetector(
-                        onTap: _toggleRecording,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          width: 80,
-                          height: 80,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _isRecording ? AppColors.primaryDark : AppColors.primary,
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.primary.withOpacity(_isRecording ? 0.6 : 0.3),
-                                blurRadius: _isRecording ? 24 : 12,
-                                spreadRadius: _isRecording ? 6 : 2,
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            _isRecording ? Icons.stop_rounded : Icons.mic_rounded,
-                            color: Colors.white,
-                            size: 40,
-                          ),
-                        ),
-                      ),
-              ),
-              const SizedBox(height: 24),
             ],
           ),
         ),

@@ -14,8 +14,9 @@ class MaintenanceScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 32.0),
@@ -26,12 +27,12 @@ class MaintenanceScreen extends StatelessWidget {
                 width: 88,
                 height: 88,
                 decoration: BoxDecoration(
-                  color: AppColors.warning.withOpacity(0.15),
+                  color: c.warning.withValues(alpha: 0.15),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.build_circle_outlined,
-                  color: AppColors.warning,
+                  color: c.warning,
                   size: 48,
                 ),
               ),
@@ -39,20 +40,20 @@ class MaintenanceScreen extends StatelessWidget {
               Text(
                 versionInfo.maintenanceTitle,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  color: c.textPrimary,
                 ),
               ),
               const SizedBox(height: 12),
               Text(
                 versionInfo.maintenanceMessage,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   height: 1.5,
-                  color: AppColors.textSecondary,
+                  color: c.textMuted,
                 ),
               ),
               const SizedBox(height: 36),

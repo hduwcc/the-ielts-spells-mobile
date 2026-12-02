@@ -89,6 +89,8 @@ class _SpellieMascotWidgetState extends State<SpellieMascotWidget>
             key: ValueKey<String>(assetPath),
             width: widget.size,
             height: widget.size,
+            cacheWidth: (widget.size * 2).round().clamp(48, 512),
+            cacheHeight: (widget.size * 2).round().clamp(48, 512),
             fit: BoxFit.contain,
             errorBuilder: (_, __, ___) => SizedBox(
               width: widget.size,
