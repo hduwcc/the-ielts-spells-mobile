@@ -12,6 +12,7 @@ import '../data/mini_games_dataset.dart';
 import '../data/pvp_questions_dataset.dart';
 import '../models/game_models.dart';
 import '../services/pvp_rank_service.dart';
+import '../services/pvp_realtime_coordinator.dart';
 import 'widgets/rank_avatar_frame.dart';
 
 enum PvpState { matching, versus, playing, finished }
@@ -43,6 +44,10 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   Timer? _matchmakingTimer;
   RealtimeChannel? _supabaseChannel;
   bool _isRealOpponent = false;
+  String _myRealtimeId = '';
+  String? _opponentId;
+  String? _syncedSetId;
+  bool _opponentSurrendered = false;
   late AnimationController _radarController;
 
   // Rank & Surrender State
@@ -131,6 +136,9 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     _isCurrentAnswerCorrect = null;
     _isOptionLocked = false;
     _isSurrendered = false;
+    _opponentSurrendered = false;
+    _syncedSetId = null;
+    _opponentId = null;
     _rankResult = null;
     _searchElapsedSeconds = 0;
   }
@@ -186,6 +194,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     try {
       final user = AuthService.currentUser;
       final myId = user?.id ?? 'guest_${Random().nextInt(99999)}';
+      _myRealtimeId = myId;
       final myName = user?.fullName ?? 'Học viên';
       final myBand = widget.difficulty == GameDifficulty.easy
           ? '5.5'
@@ -204,11 +213,12 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
             callback: (payload) {
               if (!mounted || _state != PvpState.matching) return;
               final targetId = payload['targetId'];
-              final fromId = payload['fromId'];
-              if (targetId == myId || (targetId == 'all' && fromId != myId)) {
+              final fromId = payload['fromId']?.toString();
+              if (targetId == myId || (targetId == 'all' && fromId != null && fromId != myId)) {
                 // Real player matched!
                 _matchmakingTimer?.cancel();
                 _isRealOpponent = true;
+                _opponentId = fromId;
                 _opponent = {
                   'name': payload['fromName'] ?? 'Học viên online',
                   'avatarChar': (payload['fromName'] as String?)?.isNotEmpty == true
@@ -217,7 +227,57 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                   'band': payload['fromBand'] ?? myBand,
                   'isBot': false,
                 };
+                _supabaseChannel?.sendBroadcastMessage(
+                  event: 'pvp_match_broadcast',
+                  payload: {
+                    'targetId': fromId,
+                    'fromId': myId,
+                    'fromName': myName,
+                    'fromBand': myBand,
+                  },
+                );
                 _startVersus();
+              }
+            },
+          )
+          .onBroadcast(
+            event: 'pvp_match_start',
+            callback: (payload) {
+              if (!mounted || payload['fromId']?.toString() == _myRealtimeId) return;
+              final incomingSetId = payload['setId']?.toString();
+              if (incomingSetId != null && incomingSetId.isNotEmpty) {
+                _syncedSetId = incomingSetId;
+                _currentSet = PvpRealtimeCoordinator.resolveQuestionSet(
+                  widget.difficulty,
+                  setId: incomingSetId,
+                );
+                _questions = List.from(_currentSet!.questions);
+                if (_state == PvpState.playing) {
+                  _questionIndex = 0;
+                  _loadCurrentQuestion();
+                }
+              }
+            },
+          )
+          .onBroadcast(
+            event: 'pvp_score_update',
+            callback: (payload) {
+              if (!mounted || !_isRealOpponent) return;
+              final update = PvpRealtimeCoordinator.parseScoreUpdate(payload, _myRealtimeId);
+              if (update == null) return;
+              setState(() {
+                _opponentScore = update.score;
+                _opponentCombo = update.combo;
+              });
+            },
+          )
+          .onBroadcast(
+            event: 'pvp_surrender',
+            callback: (payload) {
+              if (!mounted || !_isRealOpponent || _state != PvpState.playing) return;
+              if (PvpRealtimeCoordinator.isOpponentSurrender(payload, _myRealtimeId)) {
+                _opponentSurrendered = true;
+                _endMatch(isSurrender: false);
               }
             },
           )
@@ -327,11 +387,27 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   // =========================================================================
 
   void _startVersus() {
-    _leaveSupabaseLobby();
-
-    // Pick 1 of 20 randomized sets for this difficulty!
-    _currentSet = PvpQuestionsDataset.getRandomSet(widget.difficulty);
-    _questions = List.from(_currentSet!.questions)..shuffle(Random());
+    if (!_isRealOpponent) {
+      _leaveSupabaseLobby();
+      _currentSet = PvpQuestionsDataset.getRandomSet(widget.difficulty);
+      _questions = List.from(_currentSet!.questions)..shuffle(Random());
+    } else {
+      // Keep Supabase Realtime channel alive for live score/surrender sync.
+      _currentSet = PvpRealtimeCoordinator.resolveQuestionSet(
+        widget.difficulty,
+        setId: _syncedSetId,
+      );
+      _questions = List.from(_currentSet!.questions);
+      if (_syncedSetId == null &&
+          _supabaseChannel != null &&
+          PvpRealtimeCoordinator.isMatchHost(_myRealtimeId, _opponentId ?? '')) {
+        _syncedSetId = _currentSet!.setId;
+        unawaited(_supabaseChannel!.sendBroadcastMessage(
+          event: 'pvp_match_start',
+          payload: {'fromId': _myRealtimeId, 'setId': _syncedSetId},
+        ));
+      }
+    }
 
     HapticService.heavy();
     AudioService.playLevelUp();
@@ -389,8 +465,10 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
       }
     });
 
-    // Start smart opponent simulation
-    _scheduleNextOpponentAnswer();
+    // Only simulate bot opponent when not matched against a real player
+    if (!_isRealOpponent) {
+      _scheduleNextOpponentAnswer();
+    }
   }
 
   void _loadCurrentQuestion() {
@@ -447,6 +525,17 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
       });
     }
 
+    if (_isRealOpponent && _supabaseChannel != null) {
+      unawaited(_supabaseChannel!.sendBroadcastMessage(
+        event: 'pvp_score_update',
+        payload: {
+          'fromId': _myRealtimeId,
+          'score': _myScore,
+          'combo': _myCombo,
+        },
+      ));
+    }
+
     // Short 280ms pause to show emerald/ruby feedback before next card
     Timer(const Duration(milliseconds: 280), () {
       if (!mounted || _state != PvpState.playing) return;
@@ -486,9 +575,18 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   Future<void> _endMatch({bool isSurrender = false}) async {
     _gameTimer?.cancel();
     _opponentTimer?.cancel();
+    if (isSurrender && _isRealOpponent && _supabaseChannel != null) {
+      try {
+        await _supabaseChannel!.sendBroadcastMessage(
+          event: 'pvp_surrender',
+          payload: {'fromId': _myRealtimeId},
+        );
+      } catch (_) {}
+    }
+    await _leaveSupabaseLobby();
     HapticService.heavy();
 
-    final isVictory = !isSurrender && (_myScore > _opponentScore);
+    final isVictory = !isSurrender && (_opponentSurrendered || _myScore > _opponentScore);
     if (isVictory) {
       AudioService.playLevelUp();
     } else {
@@ -510,6 +608,9 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     await EconomyService.instance.recordPvpOutcome(
       isVictory: isVictory,
       isRankedMatch: !isFriendly,
+      isSurrender: isSurrender,
+      roomCode: widget.customRoomCode,
+      myScore: _myScore,
     );
 
     if (mounted) {
@@ -568,7 +669,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                         widget.isPracticeBot
                             ? 'Chế độ giao hữu: Không cộng hay trừ Điểm Xếp Hạng.'
                             : (_isRealOpponent
-                                ? 'Phạt: Trừ 15 Điểm Xếp Hạng (Rank Points)!'
+                                ? 'Phạt: Trừ 10 Điểm Xếp Hạng (Rank Points)!'
                                 : 'Đấu giao hữu với máy: Thoát sớm sẽ kết thúc ván đấu.'),
                         style: const TextStyle(
                           color: Color(0xFFFDA4AF),

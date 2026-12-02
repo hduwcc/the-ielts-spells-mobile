@@ -26,6 +26,17 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>The IELTS Spells cần quyền truy cập microphone để luyện thi Speaking 45s cùng AI.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>io.supabase.theieltsspells</string>
+			</array>
+		</dict>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

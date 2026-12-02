@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/session_scope.dart';
 import '../../gamification/services/quest_service.dart';
 import '../../profile/services/user_profile_service.dart';
 
@@ -56,12 +57,19 @@ class PvpRankResult {
 }
 
 class PvpRankService {
-  static const String _keyRankPoints = 'pvp_rank_points';
+  static String get _keyRankPoints => SessionScope.scopedKey('pvp_rank_points');
   static const int _initialPoints = 120; // Default: Bronze
 
   static Future<int> getRankPoints() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_keyRankPoints) ?? _initialPoints;
+    return prefs.getInt(_keyRankPoints) ?? prefs.getInt('pvp_rank_points') ?? _initialPoints;
+  }
+
+  /// Resets local rank cache on sign-out so another user does not inherit points.
+  static Future<void> clearLocalRank() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyRankPoints);
+    await prefs.remove('pvp_rank_points');
   }
 
   static double getTierProgress(int points) {
@@ -82,7 +90,7 @@ class PvpRankService {
     required int maxCombo,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    final oldPoints = prefs.getInt(_keyRankPoints) ?? _initialPoints;
+    final oldPoints = prefs.getInt(_keyRankPoints) ?? prefs.getInt('pvp_rank_points') ?? _initialPoints;
     final oldTier = PvpRankTier.fromPoints(oldPoints);
 
     int deltaPoints = 0;
@@ -102,17 +110,17 @@ class PvpRankService {
       // Public Ranked 1v1 match with real online opponent
       isRankEligible = true;
       if (isSurrender) {
-        deltaPoints = -15;
+        deltaPoints = -10;
         xpEarned = 0;
-        note = 'Đã rời trận Xếp hạng (-15 Điểm Rank).';
+        note = 'Đã rời trận Xếp hạng (-10 Điểm Rank).';
       } else if (isVictory) {
         deltaPoints = 25;
         xpEarned = 15;
         note = 'Chiến thắng trận Xếp hạng (+25 Điểm Rank)!';
       } else {
-        deltaPoints = -15;
+        deltaPoints = -10;
         xpEarned = 5;
-        note = 'Thua trận Xếp hạng (-15 Điểm Rank).';
+        note = 'Thua trận Xếp hạng (-10 Điểm Rank).';
       }
     }
 

@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../gamification/presentation/daily_quests_widget.dart';
 import '../../mini_games/services/pvp_rank_service.dart';
+import '../../personalization/models/personalization_models.dart';
+import '../../personalization/services/daily_routine_service.dart';
+import '../../personalization/services/learner_profile_service.dart';
+import '../../personalization/services/learning_memory_service.dart';
 
 class AchievementsScreen extends StatefulWidget {
   const AchievementsScreen({super.key});
@@ -14,7 +19,10 @@ class AchievementsScreen extends StatefulWidget {
 class _AchievementsScreenState extends State<AchievementsScreen> {
   int _streakDays = 0;
   int _totalXp = 0;
+  int _todayXp = 0;
   int _rankPoints = 120;
+  SkillStats _skillStats = const SkillStats();
+  bool _speakCompletedToday = false;
   PvpRankTier _rankTier = PvpRankTier.bronze;
 
   @override
@@ -23,14 +31,28 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     final user = AuthService.currentUser;
     _streakDays = user?.streakDays ?? 0;
     _totalXp = user?.totalXp ?? 0;
-    _loadRank();
+    _loadMetrics();
   }
 
-  Future<void> _loadRank() async {
+  Future<void> _loadMetrics() async {
+    final prefs = await SharedPreferences.getInstance();
+    final todayStr = DateTime.now().toIso8601String().split('T')[0];
+    final savedTodayDate = prefs.getString('activity_today_date') ?? '';
+    final activityTodayXp = (savedTodayDate == todayStr) ? (prefs.getInt('activity_today_xp') ?? 0) : 0;
+    final legacyTodayXp = prefs.getInt('today_xp') ?? 0;
+
     final points = await PvpRankService.getRankPoints();
+    final stats = await LearningMemoryService.instance.getSkillStats();
+    final routineSteps = await DailyRoutineService.instance.getTodayRoutine(
+      LearnerProfileService.instance.current,
+    );
+    final speakDone = routineSteps.any((s) => s.stepKey == 'SPEAK' && s.completed);
     if (mounted) {
       setState(() {
+        _todayXp = activityTodayXp > legacyTodayXp ? activityTodayXp : legacyTodayXp;
         _rankPoints = points;
+        _skillStats = stats;
+        _speakCompletedToday = speakDone;
         _rankTier = PvpRankTier.fromPoints(points);
       });
     }
@@ -46,12 +68,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Real achievement conditions
+    // Domain-driven achievement conditions
     final bool streakUnlocked = _streakDays >= 7;
-    final bool vocabUnlocked = _totalXp >= 250;
-    final bool gameUnlocked = _totalXp >= 100;
-    final bool speakingUnlocked = _totalXp >= 300;
-    final bool rankUnlocked = _totalXp >= 500;
+    final bool vocabUnlocked = _skillStats.vocabCorrect >= 20;
+    final bool gameUnlocked = (_skillStats.vocabCorrect + _skillStats.collocationCorrect + _skillStats.grammarCorrect) >= 10;
+    final bool speakingUnlocked = _speakCompletedToday;
+    final bool rankUnlocked = _rankPoints >= 300; // Silver tier or above
 
     int unlockedCount = 0;
     if (streakUnlocked) unlockedCount++;
@@ -148,8 +170,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
               onTap: () {
                 DailyQuestsWidget.showModal(
                   context,
-                  todayXp: _totalXp,
-                  onQuestsUpdated: () => setState(() {}),
+                  todayXp: _todayXp,
+                  onQuestsUpdated: () => _loadMetrics(),
                 );
               },
               child: Container(

@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/app_navigation.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -14,12 +15,18 @@ import '../../personalization/services/learner_profile_service.dart';
 import '../../personalization/services/learning_memory_service.dart';
 import '../data/bilingual_story_repository.dart';
 import '../models/bilingual_story_models.dart';
+import 'story_library_screen.dart';
 import 'widgets/story_theme_helper.dart';
 
 class StoryReaderScreen extends StatefulWidget {
   final BilingualStory story;
+  final bool openedFromLibrary;
 
-  const StoryReaderScreen({super.key, required this.story});
+  const StoryReaderScreen({
+    super.key,
+    required this.story,
+    this.openedFromLibrary = false,
+  });
 
   @override
   State<StoryReaderScreen> createState() => _StoryReaderScreenState();
@@ -27,9 +34,11 @@ class StoryReaderScreen extends StatefulWidget {
 
 class _StoryReaderScreenState extends State<StoryReaderScreen> {
   final BilingualStoryRepository _repo = BilingualStoryRepository.instance;
+  final ScrollController _scrollController = ScrollController();
   final List<TapGestureRecognizer> _tapRecognizers = [];
   final ValueNotifier<int?> _playingIndexNotifier = ValueNotifier<int?>(null);
   final ValueNotifier<bool> _isPlayingAllNotifier = ValueNotifier<bool>(false);
+  late final List<GlobalKey> _sentenceKeys;
 
   bool _showVietnamese = true;
   bool _highlightVocab = true;
@@ -48,6 +57,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
   void initState() {
     super.initState();
     _openedAt = DateTime.now();
+    _sentenceKeys = List.generate(widget.story.sentences.length, (_) => GlobalKey());
     _highlightWordSet = widget.story.highlights
         .map((h) => h.word.toLowerCase().trim())
         .where((w) => w.isNotEmpty)
@@ -60,6 +70,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
   void dispose() {
     _playbackSessionId++;
     AudioService.stopSpeaking();
+    _scrollController.dispose();
     _playingIndexNotifier.dispose();
     _isPlayingAllNotifier.dispose();
     _disposeTapRecognizers();
@@ -102,10 +113,26 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
     );
   }
 
+  void _scrollToSentence(int index) {
+    if (!mounted || index < 0 || index >= _sentenceKeys.length) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _sentenceKeys[index].currentContext;
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeInOutCubic,
+        alignment: 0.28,
+      );
+    });
+  }
+
   Future<void> _speakSentence(int index) async {
     final sessionId = ++_playbackSessionId;
     _isPlayingAllNotifier.value = false;
     _playingIndexNotifier.value = index;
+    _scrollToSentence(index);
     await AudioService.speakAndWait(
       widget.story.sentences[index].en,
       interrupt: true,
@@ -130,6 +157,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
     for (int i = 0; i < widget.story.sentences.length; i++) {
       if (!mounted || sessionId != _playbackSessionId) return;
       _playingIndexNotifier.value = i;
+      _scrollToSentence(i);
       await AudioService.speakAndWait(
         widget.story.sentences[i].en,
         interrupt: i == 0,
@@ -143,6 +171,25 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
     if (!mounted || sessionId != _playbackSessionId) return;
     _isPlayingAllNotifier.value = false;
     _playingIndexNotifier.value = null;
+  }
+
+  void _goToStoryLibrary() {
+    HapticService.selection();
+    if (!mounted) return;
+    if (widget.openedFromLibrary) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const StoryLibraryScreen()),
+    );
+  }
+
+  void _goToHome() {
+    HapticService.selection();
+    if (!mounted) return;
+    AppNavigation.switchHomeTab(0);
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   Future<void> _completeReading() async {
@@ -161,15 +208,117 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
     }
     if (!mounted) return;
     setState(() => _isCompleted = true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          isFirst
-              ? '🎉 Hoàn thành bài đọc! Đã ghi nhận tiến độ đọc truyện hôm nay.'
-              : '✓ Bạn đã đánh dấu hoàn thành truyện này.',
-        ),
-        backgroundColor: AppColors.success,
+    _showCompletionSheet(isFirst: isFirst);
+  }
+
+  void _showCompletionSheet({required bool isFirst}) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 14, 22, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 44,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: AppColors.borderLight,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withOpacity(0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.task_alt_rounded,
+                    color: AppColors.success,
+                    size: 36,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  isFirst ? 'Hoàn thành bài đọc!' : 'Đã hoàn thành truyện này!',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  isFirst
+                      ? 'Đã ghi nhận tiến độ đọc truyện hôm nay cho "${widget.story.titleEn}".'
+                      : 'Bạn muốn tiếp tục chọn truyện mới hay quay về trang chủ?',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: AppColors.textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: () {
+                      Navigator.of(sheetCtx).pop();
+                      _goToStoryLibrary();
+                    },
+                    icon: const Icon(Icons.menu_book_rounded),
+                    label: const Text(
+                      'Chọn truyện khác để đọc',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primaryDark,
+                      side: const BorderSide(color: AppColors.border),
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: () {
+                      Navigator.of(sheetCtx).pop();
+                      _goToHome();
+                    },
+                    icon: const Icon(Icons.home_rounded),
+                    label: const Text(
+                      'Về trang chủ',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: () => Navigator.of(sheetCtx).pop(),
+                  child: const Text('Ở lại trang đọc truyện'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -353,6 +502,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
+          controller: _scrollController,
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
           child: Center(
             child: ConstrainedBox(
@@ -591,13 +741,17 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                           child: richTextWidget,
                           builder: (_, playingIdx, cachedRichText) {
                             final isPlaying = playingIdx == idx;
-                            return Container(
+                            return AnimatedContainer(
+                              key: _sentenceKeys[idx],
+                              duration: const Duration(milliseconds: 220),
                               margin: EdgeInsets.only(bottom: idx == story.sentences.length - 1 ? 0 : 16),
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
                                 color: isPlaying ? AppColors.primarySubtle : Colors.transparent,
                                 borderRadius: BorderRadius.circular(12),
-                                border: isPlaying ? Border.all(color: AppColors.primary.withOpacity(0.35)) : null,
+                                border: isPlaying
+                                    ? Border.all(color: AppColors.primary.withOpacity(0.55), width: 1.5)
+                                    : null,
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -613,7 +767,7 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                                         child: Padding(
                                           padding: const EdgeInsets.all(4),
                                           child: Icon(
-                                            Icons.volume_up_rounded,
+                                            isPlaying ? Icons.graphic_eq_rounded : Icons.volume_up_rounded,
                                             size: 19,
                                             color: isPlaying ? AppColors.primary : AppColors.textTertiary,
                                           ),
@@ -867,6 +1021,46 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                       ),
                     ),
                   ),
+                  if (_isCompleted) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.primaryDark,
+                              side: const BorderSide(color: AppColors.primary),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: _goToStoryLibrary,
+                            icon: const Icon(Icons.menu_book_rounded, size: 18),
+                            label: const Text(
+                              'Chọn truyện khác',
+                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.textPrimary,
+                              side: const BorderSide(color: AppColors.border),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: _goToHome,
+                            icon: const Icon(Icons.home_rounded, size: 18),
+                            label: const Text(
+                              'Về trang chủ',
+                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -340,7 +340,12 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
         HapticService.selection();
         Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => StoryReaderScreen(story: story)),
+          MaterialPageRoute(
+            builder: (_) => StoryReaderScreen(
+              story: story,
+              openedFromLibrary: true,
+            ),
+          ),
         ).then((_) => _refreshStatus());
       },
       child: Container(

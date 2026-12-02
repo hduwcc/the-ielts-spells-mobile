@@ -1,12 +1,13 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/services/session_scope.dart';
 import '../../mini_games/services/pvp_rank_service.dart';
 
 class UserProfileService {
-  static const String _keyAvatar = 'user_avatar_id';
-  static const String _keyBio = 'user_bio';
-  static const String _keyHighestRank = 'pvp_highest_rank_index';
-  static const String _keyWins = 'pvp_match_wins';
-  static const String _keyLosses = 'pvp_match_losses';
+  static String get _keyAvatar => SessionScope.scopedKey('user_avatar_id');
+  static String get _keyBio => SessionScope.scopedKey('user_bio');
+  static String get _keyHighestRank => SessionScope.scopedKey('pvp_highest_rank_index');
+  static String get _keyWins => SessionScope.scopedKey('pvp_match_wins');
+  static String get _keyLosses => SessionScope.scopedKey('pvp_match_losses');
 
   static const String defaultBio = 'Quyết tâm bứt phá điểm số IELTS cùng The IELTS Spells! 🎯';
 
@@ -75,5 +76,15 @@ class UserProfileService {
       'total': total,
       'winRate': winRate,
     };
+  }
+
+  /// Clears locally stored profile avatar, bio, and PvP counters on sign-out.
+  static Future<void> clearAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keyAvatar);
+    await prefs.remove(_keyBio);
+    await prefs.remove(_keyHighestRank);
+    await prefs.remove(_keyWins);
+    await prefs.remove(_keyLosses);
   }
 }

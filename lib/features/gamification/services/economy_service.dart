@@ -383,22 +383,37 @@ class EconomyService {
     }
   }
 
-  Future<void> recordPvpOutcome({required bool isVictory, required bool isRankedMatch}) async {
+  Future<void> recordPvpOutcome({
+    required bool isVictory,
+    required bool isRankedMatch,
+    bool isSurrender = false,
+    String? roomCode,
+    int? myScore,
+  }) async {
     if (AuthService.isAuthenticated) {
-      final remote = await ApiClient.recordPvpResult(isVictory: isVictory, isRankedMatch: isRankedMatch);
+      final remote = await ApiClient.recordPvpResult(
+        isVictory: isVictory,
+        isRankedMatch: isRankedMatch,
+        isSurrender: isSurrender,
+        roomCode: roomCode,
+        myScore: myScore,
+      );
       if (remote != null) {
         await _saveLocal(EconomyWallet.fromJson(remote));
         return;
       }
     }
-    final deltaRp = isRankedMatch ? (isVictory ? 25 : -10) : 0;
-    final bonus = (isRankedMatch ? (isVictory ? 15 : 5) : (isVictory ? 5 : 2)) *
-        (current.doubleGemActive ? 2 : 1);
+    final effectiveVictory = !isSurrender && isVictory;
+    final deltaRp = isRankedMatch ? (effectiveVictory ? 25 : -10) : 0;
+    final bonus = isSurrender
+        ? 0
+        : (isRankedMatch ? (effectiveVictory ? 15 : 5) : (effectiveVictory ? 5 : 2)) *
+            (current.doubleGemActive ? 2 : 1);
     await _saveLocal(current.copyWith(
       gems: current.gems + bonus,
       pvpRankPoints: (current.pvpRankPoints + deltaRp).clamp(0, 999999),
-      pvpWins: current.pvpWins + ((isRankedMatch && isVictory) ? 1 : 0),
-      pvpLosses: current.pvpLosses + ((isRankedMatch && !isVictory) ? 1 : 0),
+      pvpWins: current.pvpWins + ((isRankedMatch && effectiveVictory) ? 1 : 0),
+      pvpLosses: current.pvpLosses + ((isRankedMatch && !effectiveVictory) ? 1 : 0),
     ));
   }
 

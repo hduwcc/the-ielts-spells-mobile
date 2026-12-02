@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/app_version_info.dart';
 
@@ -94,14 +95,24 @@ class ForceUpdateDialog extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: () {
-                    // In real device: launchUrl(Uri.parse(versionInfo.storeUrl))
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Đang mở ${versionInfo.storeUrl}...'),
-                        backgroundColor: AppColors.primary,
-                      ),
-                    );
+                  onPressed: () async {
+                    final uri = Uri.tryParse(versionInfo.storeUrl);
+                    bool launched = false;
+                    if (uri != null && (uri.isScheme('http') || uri.isScheme('https'))) {
+                      try {
+                        launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      } catch (_) {
+                        launched = false;
+                      }
+                    }
+                    if (!launched && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Không thể mở liên kết cập nhật: ${versionInfo.storeUrl}'),
+                          backgroundColor: AppColors.error,
+                        ),
+                      );
+                    }
                   },
                   child: const Text('Cập nhật ngay'),
                 ),

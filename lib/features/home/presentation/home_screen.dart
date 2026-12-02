@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/services/app_navigation.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -52,7 +54,27 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    AppNavigation.homeTabRequest.addListener(_handleTabRequest);
     _initAppAndLoadData();
+  }
+
+  @override
+  void dispose() {
+    AppNavigation.homeTabRequest.removeListener(_handleTabRequest);
+    super.dispose();
+  }
+
+  void _handleTabRequest() {
+    final requested = AppNavigation.homeTabRequest.value;
+    if (requested == null || !mounted) return;
+    AppNavigation.homeTabRequest.value = null;
+    setState(() {
+      _visitedTabs.add(requested);
+      _currentTabIndex = requested;
+    });
+    if (requested == 0) {
+      unawaited(_loadDashboardData());
+    }
   }
 
   Future<void> _initAppAndLoadData() async {

@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:record/record.dart';
 import '../../../core/services/audio_service.dart';
+import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/network/api_client.dart';
@@ -11,6 +14,7 @@ import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
 import '../../personalization/services/daily_routine_service.dart';
 import '../../personalization/services/learner_profile_service.dart';
 import '../models/speaking_models.dart';
+import '../services/quick_speaking_audio_helper.dart';
 import 'ai_feedback_sheet.dart';
 import 'live_waveform_painter.dart';
 
@@ -55,9 +59,14 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
   ];
 
   int _promptIndex = 0;
-  SpeakingPrompt get _prompt => _promptBank[_promptIndex];
+  SpeakingPrompt? _remotePrompt;
+  SpeakingPrompt get _prompt => _remotePrompt ?? _promptBank[_promptIndex];
 
   final TextEditingController _speechController = TextEditingController();
+  final AudioRecorder _recorder = AudioRecorder();
+  final ValueNotifier<double> _amplitudeNotifier = ValueNotifier<double>(0.0);
+  StreamSubscription<Amplitude>? _ampSub;
+  String? _lastRecordingPath;
   bool _isRecording = false;
   bool _isEvaluating = false;
   int _secondsRecorded = 0;
@@ -83,12 +92,32 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
         _promptIndex = 4;
         break;
     }
+    unawaited(_loadRemotePrompt());
+  }
+
+  Future<void> _loadRemotePrompt({String? excludeId}) async {
+    if (AuthService.isTestEnvironment || !AuthService.isAuthenticated) return;
+    final cefrCode = LearnerProfileService.instance.current.cefrLevel.name.toUpperCase();
+    final data = await ApiClient.getQuickSpeakingPrompt(
+      cefrLevel: cefrCode,
+      excludeId: excludeId,
+    );
+    if (data != null && mounted) {
+      setState(() {
+        _remotePrompt = SpeakingPrompt.fromJson(data);
+      });
+    }
   }
 
   @override
   void dispose() {
     _recordTimer?.cancel();
+    _ampSub?.cancel();
+    _amplitudeNotifier.dispose();
     _speechController.dispose();
+    if (!AuthService.isTestEnvironment) {
+      unawaited(_recorder.dispose());
+    }
     super.dispose();
   }
 
@@ -100,15 +129,80 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
     }
   }
 
-  void _startRecording() {
+  void _showMicError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.error,
+      ),
+    );
+  }
+
+  Future<AudioEncoder> _resolveRecorderEncoder() async {
+    if (!kIsWeb) {
+      return AudioEncoder.aacLc;
+    }
+    // Prefer native browser MediaRecorder codecs (O(1) Blob chunks) to avoid
+    // record_web WavEncoder's O(N^2) per-chunk array copying on long recordings.
+    if (await _recorder.isEncoderSupported(AudioEncoder.opus)) {
+      return AudioEncoder.opus;
+    }
+    if (await _recorder.isEncoderSupported(AudioEncoder.aacLc)) {
+      return AudioEncoder.aacLc;
+    }
+    return AudioEncoder.wav;
+  }
+
+  Future<void> _startRecording() async {
+    _lastRecordingPath = null;
+    if (!AuthService.isTestEnvironment) {
+      try {
+        final hasPermission = await _recorder.hasPermission();
+        if (!hasPermission) {
+          _showMicError('Vui lòng cấp quyền Micro để thu âm bài nói thực tế.');
+          return;
+        }
+        final outPath = await buildQuickSpeakingRecordingPath();
+        final encoder = await _resolveRecorderEncoder();
+        await _recorder.start(
+          RecordConfig(
+            encoder: encoder,
+            bitRate: 48000,
+            sampleRate: 16000,
+            numChannels: 1,
+            autoGain: true,
+            echoCancel: true,
+            noiseSuppress: true,
+          ),
+          path: outPath,
+        );
+        _lastRecordingPath = outPath;
+        await _ampSub?.cancel();
+        _ampSub = _recorder
+            .onAmplitudeChanged(const Duration(milliseconds: 120))
+            .listen((amp) {
+          if (!mounted || !_isRecording) return;
+          final normalized = ((amp.current + 60.0) / 60.0).clamp(0.0, 1.0);
+          _amplitudeNotifier.value = normalized;
+        });
+      } catch (e) {
+        _showMicError('Không thể khởi động Micro ($e). Vui lòng kiểm tra thiết bị thu âm.');
+        return;
+      }
+    }
+
     HapticService.heavy();
     AudioService.playComboHit(1);
 
+    if (!mounted) return;
+    _amplitudeNotifier.value = 0.0;
     setState(() {
       _isRecording = true;
       _secondsRecorded = 0;
     });
 
+    _recordTimer?.cancel();
     _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
       if (_secondsRecorded < _prompt.targetTimeSeconds) {
@@ -123,33 +217,58 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
 
   Future<void> _stopRecordingAndEvaluate() async {
     _recordTimer?.cancel();
+    await _ampSub?.cancel();
+    _ampSub = null;
     HapticService.medium();
 
+    String? recordedPath = _lastRecordingPath;
+    if (!AuthService.isTestEnvironment) {
+      try {
+        recordedPath = await _recorder.stop() ?? _lastRecordingPath;
+      } catch (e) {
+        _amplitudeNotifier.value = 0.0;
+        if (mounted) {
+          setState(() {
+            _isRecording = false;
+          });
+        }
+        _showMicError('Lỗi khi dừng ghi âm: $e');
+        return;
+      }
+    }
+
     final customSpeech = _speechController.text.trim();
-    if (_secondsRecorded < 3 && customSpeech.isEmpty) {
+    if (_secondsRecorded < 2 && customSpeech.isEmpty) {
+      _amplitudeNotifier.value = 0.0;
       setState(() {
         _isRecording = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Bài nói quá ngắn! Vui lòng nói tối thiểu 3 giây hoặc nhập nội dung bài nói.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      _showMicError('Bài nói quá ngắn! Vui lòng nói tối thiểu 2 giây hoặc nhập nội dung bài nói.');
       return;
     }
 
+    _amplitudeNotifier.value = 0.0;
     setState(() {
       _isRecording = false;
       _isEvaluating = true;
     });
 
     try {
+      final audioPayload = await readQuickSpeakingAudioPayload(recordedPath);
+      final hasRealAudio = audioPayload.base64Data != null && audioPayload.base64Data!.isNotEmpty;
+      if (!AuthService.isTestEnvironment && !hasRealAudio && customSpeech.isEmpty) {
+        setState(() => _isEvaluating = false);
+        _showMicError('Không thu được dữ liệu âm thanh thực tế từ Micro. Vui lòng nói rõ hơn và thử lại.');
+        return;
+      }
+
       final response = await ApiClient.evaluateQuickSpeaking(
         questionPrompt: _prompt.questionPrompt,
-        audioPath: 'user_recording.m4a',
+        audioPath: recordedPath ?? '',
         durationSeconds: _secondsRecorded > 0 ? _secondsRecorded : 30,
         speechText: customSpeech.isNotEmpty ? customSpeech : null,
+        audioBase64: audioPayload.base64Data,
+        audioMimeType: audioPayload.mimeType,
       );
 
       final feedback = SpeakingAiFeedback.fromJson(response);
@@ -169,23 +288,20 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
         backgroundColor: Colors.transparent,
         builder: (_) => AiFeedbackSheet(
           feedback: feedback,
+          recordedAudioUrl: recordedPath,
           onClose: () {
             Navigator.pop(context); // close sheet
             Navigator.pop(context); // close speaking screen back to home
           },
         ),
       );
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           _isEvaluating = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Không thể kết nối dịch vụ Gemini AI. Vui lòng thử lại!'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        final msg = e.toString().replaceFirst('Exception: ', '').trim();
+        _showMicError(msg.isNotEmpty ? msg : 'Không thể chấm điểm bài nói từ AI. Vui lòng thử lại!');
       }
     }
   }
@@ -200,10 +316,13 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
           TextButton.icon(
             onPressed: () {
               HapticService.selection();
+              final currentId = _prompt.id;
               setState(() {
+                _remotePrompt = null;
                 _promptIndex = (_promptIndex + 1) % _promptBank.length;
                 _speechController.clear();
               });
+              unawaited(_loadRemotePrompt(excludeId: currentId));
             },
             icon: const Icon(Icons.shuffle_rounded, size: 18),
             label: const Text('Đổi đề'),
@@ -211,7 +330,7 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
         ],
       ),
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(20.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -361,10 +480,18 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                   ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(height: 24),
               // Waveform Display
               Center(
-                child: LiveWaveformWidget(isRecording: _isRecording),
+                child: RepaintBoundary(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _amplitudeNotifier,
+                    builder: (_, amp, __) => LiveWaveformWidget(
+                      isRecording: _isRecording,
+                      amplitudeLevel: amp,
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(height: 16),
               // Timer & Status Text

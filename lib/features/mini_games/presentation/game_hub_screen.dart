@@ -41,11 +41,16 @@ class _GameHubScreenState extends State<GameHubScreen> {
 
   Future<void> _loadXp() async {
     final prefs = await SharedPreferences.getInstance();
+    final todayStr = DateTime.now().toIso8601String().split('T')[0];
+    final savedTodayDate = prefs.getString('activity_today_date') ?? '';
+    final activityTodayXp = (savedTodayDate == todayStr) ? (prefs.getInt('activity_today_xp') ?? 0) : 0;
+    final legacyTodayXp = prefs.getInt('today_xp') ?? 0;
+
     final points = await PvpRankService.getRankPoints();
     final weakWords = await LearningMemoryService.instance.getActiveWeakWords(limit: 50);
     if (mounted) {
       setState(() {
-        _todayXp = prefs.getInt('today_xp') ?? 0;
+        _todayXp = activityTodayXp > legacyTodayXp ? activityTodayXp : legacyTodayXp;
         _rankPoints = points;
         _weakWordsCount = weakWords.length;
         _rankTier = PvpRankTier.fromPoints(points);

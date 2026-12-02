@@ -11,6 +11,68 @@ import '../../personalization/services/learning_memory_service.dart';
 class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({super.key});
 
+  /// Parses SRS counts from Backend `VocabularyNotebookResponse` (`summary`) with flat-key fallback.
+  static ({int mastered, int reviewing, int learning, int newWords}) parseNotebookSrsCounts(
+      Map<String, dynamic> notebook) {
+    final rawSummary = notebook['summary'];
+    if (rawSummary is Map) {
+      final summary = Map<String, dynamic>.from(rawSummary);
+      final mastered = (summary['mastered'] as num?)?.toInt() ?? 0;
+      final familiar = (summary['familiar'] as num?)?.toInt() ?? 0;
+      final notLearned = (summary['notLearned'] as num?)?.toInt() ?? 0;
+      final total = (summary['total'] as num?)?.toInt() ?? (mastered + familiar + notLearned);
+      final remaining = (total - mastered - familiar - notLearned).clamp(0, 99999);
+      return (
+        mastered: mastered,
+        reviewing: familiar,
+        learning: notLearned,
+        newWords: remaining,
+      );
+    }
+
+    final mastered = (notebook['masteredCount'] as num?)?.toInt() ?? 0;
+    final reviewing = (notebook['reviewingCount'] as num?)?.toInt() ?? 0;
+    final learning = (notebook['learningCount'] as num?)?.toInt() ?? 0;
+    final total = (notebook['totalCards'] as num?)?.toInt();
+    final newWords = total != null ? (total - mastered - reviewing - learning).clamp(0, 99999) : 0;
+    return (mastered: mastered, reviewing: reviewing, learning: learning, newWords: newWords);
+  }
+
+  /// Aggregates weekly study minutes by Vietnamese weekday label (`T2`..`CN`) from `activityCalendar`.
+  static Map<String, int> buildDailyMinutesMap(List<dynamic> activityCalendar) {
+    const weekdayLabels = <int, String>{
+      DateTime.monday: 'T2',
+      DateTime.tuesday: 'T3',
+      DateTime.wednesday: 'T4',
+      DateTime.thursday: 'T5',
+      DateTime.friday: 'T6',
+      DateTime.saturday: 'T7',
+      DateTime.sunday: 'CN',
+    };
+    final daily = <String, int>{
+      'T2': 0,
+      'T3': 0,
+      'T4': 0,
+      'T5': 0,
+      'T6': 0,
+      'T7': 0,
+      'CN': 0,
+    };
+    for (final act in activityCalendar) {
+      if (act is! Map) continue;
+      final seconds = (act['durationSeconds'] as num?)?.toInt() ?? 0;
+      final dateStr = (act['activityDate'] ?? act['date'] ?? '').toString();
+      final parsed = DateTime.tryParse(dateStr);
+      if (parsed != null) {
+        final key = weekdayLabels[parsed.weekday];
+        if (key != null) {
+          daily[key] = (daily[key] ?? 0) + (seconds / 60).round();
+        }
+      }
+    }
+    return daily;
+  }
+
   @override
   State<AnalyticsScreen> createState() => _AnalyticsScreenState();
 }
@@ -65,10 +127,15 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         // Calculate real daily minutes from activityCalendar
         int totalSeconds = 0;
         for (final act in activityCalendar) {
-          final seconds = (act['durationSeconds'] as num?)?.toInt() ?? 0;
-          totalSeconds += seconds;
+          if (act is Map) {
+            final seconds = (act['durationSeconds'] as num?)?.toInt() ?? 0;
+            totalSeconds += seconds;
+          }
         }
         _weeklyMinutes = (totalSeconds / 60).round();
+        _dailyMinutes
+          ..clear()
+          ..addAll(AnalyticsScreen.buildDailyMinutesMap(activityCalendar));
       } else {
         _streakDays = AuthService.currentUser?.streakDays ?? 0;
         _targetBand = AuthService.currentUser?.targetBand ?? 7.0;
@@ -76,13 +143,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         _weeklyMinutes = 0;
       }
 
-      // Read real words count
-      _masteredWords = notebook['masteredCount'] ?? 0;
-      _reviewingWords = notebook['reviewingCount'] ?? 0;
-      _learningWords = notebook['learningCount'] ?? 0;
-      _newWords = notebook['totalCards'] != null
-          ? ((notebook['totalCards'] as int) - _masteredWords - _reviewingWords - _learningWords).clamp(0, 999)
-          : 0;
+      // Read real words count from VocabularyNotebookResponse (`summary`) or fallback
+      final srsCounts = AnalyticsScreen.parseNotebookSrsCounts(notebook);
+      _masteredWords = srsCounts.mastered;
+      _reviewingWords = srsCounts.reviewing;
+      _learningWords = srsCounts.learning;
+      _newWords = srsCounts.newWords;
 
       // Personalization & 4-pillar memory stats
       _skillStats = await LearningMemoryService.instance.getSkillStats();

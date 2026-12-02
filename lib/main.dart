@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/config/app_config.dart';
-import 'core/network/api_client.dart';
 import 'core/services/audio_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/app_version/presentation/splash_screen.dart';
@@ -23,9 +22,6 @@ void main() async {
 
   // Initialize Audio & Sound effects
   await AudioService.init();
-
-  // Sync any offline cached progress
-  ApiClient.syncPendingOfflineProgress();
 
   // Initialize Supabase Auth for Google OAuth and session management
   try {

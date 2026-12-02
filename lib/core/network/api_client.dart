@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
@@ -8,15 +7,52 @@ import 'mock_data.dart';
 import 'offline_cache_manager.dart';
 
 class ApiClient {
-  static final Dio _dio = Dio(BaseOptions(
-    baseUrl: AppConfig.apiBaseUrl,
-    connectTimeout: const Duration(seconds: 8),
-    receiveTimeout: const Duration(seconds: 10),
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-    },
-  ));
+  /// Callback invoked when an authenticated request receives HTTP 401 Unauthorized.
+  static void Function()? onUnauthorized;
+
+  /// Callback invoked once on 401 to refresh the active JWT before signing out.
+  static Future<String?> Function()? onRefreshToken;
+
+  static final Dio _dio = _createDio();
+
+  static Dio _createDio() {
+    final dio = Dio(BaseOptions(
+      baseUrl: AppConfig.apiBaseUrl,
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 10),
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+    ));
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onError: (DioException error, ErrorInterceptorHandler handler) async {
+          final status = error.response?.statusCode;
+          final hadAuth = error.requestOptions.headers.containsKey('Authorization');
+          final alreadyRetried = error.requestOptions.extra['retriedAuth'] == true;
+          if (status == 401 && hadAuth) {
+            if (!alreadyRetried && onRefreshToken != null) {
+              try {
+                final freshToken = await onRefreshToken!();
+                if (freshToken != null && freshToken.isNotEmpty) {
+                  final opts = error.requestOptions;
+                  opts.headers['Authorization'] = 'Bearer $freshToken';
+                  opts.extra['retriedAuth'] = true;
+                  final retryResp = await dio.fetch(opts);
+                  handler.resolve(retryResp);
+                  return;
+                }
+              } catch (_) {}
+            }
+            onUnauthorized?.call();
+          }
+          handler.next(error);
+        },
+      ),
+    );
+    return dio;
+  }
 
   static void setAuthToken(String token) {
     if (token.isNotEmpty) {
@@ -257,18 +293,30 @@ class ApiClient {
 
   // 6b. Sync Pending Offline Progress Updates
   static Future<void> syncPendingOfflineProgress() async {
+    final authHeader = _dio.options.headers['Authorization'];
+    if (authHeader is! String || authHeader.trim().isEmpty) {
+      return;
+    }
+
     final queue = await OfflineCacheManager.getPendingQueue();
     if (queue.isEmpty) return;
 
+    final remaining = <Map<String, dynamic>>[];
     for (final item in queue) {
       try {
-        await _dio.patch(
+        final response = await _dio.patch(
           '/student/curated-vocabulary/decks/${item['deckId']}/items/${item['itemId']}/progress',
           data: {'masteryStatus': item['masteryStatus']},
         );
-      } catch (_) {}
+        final code = response.statusCode ?? 0;
+        if (code < 200 || code >= 300) {
+          remaining.add(item);
+        }
+      } catch (_) {
+        remaining.add(item);
+      }
     }
-    await OfflineCacheManager.clearPendingQueue();
+    await OfflineCacheManager.replacePendingQueue(remaining);
   }
 
   // 7. Personal Vocabulary Notebook (With Offline Cache)
@@ -286,10 +334,13 @@ class ApiClient {
       return cached;
     }
     return {
-      'totalCards': 0,
-      'masteredCount': 0,
-      'reviewingCount': 0,
-      'learningCount': 0,
+      'summary': {
+        'total': 0,
+        'notLearned': 0,
+        'familiar': 0,
+        'mastered': 0,
+      },
+      'topics': <Map<String, dynamic>>[],
       'cards': <Map<String, dynamic>>[],
     };
   }
@@ -325,6 +376,7 @@ class ApiClient {
         'score': score,
         'maxCombo': maxCombo,
         'timeSpentSeconds': timeSpentSeconds,
+        'xpEarned': xpEarned,
         'mistakeWordIds': mistakeWordIds ?? [],
       });
     } catch (_) {}
@@ -339,103 +391,113 @@ class ApiClient {
     };
   }
 
-  // 9. Quick Speaking Evaluation (Real Gemini AI)
+  // 9. Quick Speaking Prompt & Backend-Proxied Evaluation
+  static Future<Map<String, dynamic>?> getQuickSpeakingPrompt({
+    String cefrLevel = 'B1',
+    String? excludeId,
+  }) async {
+    try {
+      final response = await _dio.get(
+        '/student/quick-speaking/prompt',
+        queryParameters: {
+          'cefrLevel': cefrLevel,
+          if (excludeId != null && excludeId.isNotEmpty) 'excludeId': excludeId,
+        },
+      );
+      if (response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static Future<Map<String, dynamic>> evaluateQuickSpeaking({
     required String questionPrompt,
     required String audioPath,
     required int durationSeconds,
     String? speechText,
+    String? audioBase64,
+    String? audioMimeType,
   }) async {
-    final candidateSpeech = (speechText != null && speechText.trim().isNotEmpty)
-        ? speechText.trim()
-        : 'In my perspective, I prefer dedicating quality time to recharge my energy, reflecting on my daily personal milestones and pursuing creative interests.';
+    final trimmedSpeech = speechText?.trim() ?? '';
+    final hasAudio = audioBase64 != null && audioBase64.isNotEmpty;
+    if (!hasAudio && trimmedSpeech.isEmpty) {
+      throw Exception('Chưa thu được âm thanh từ micro. Vui lòng nói vào micro hoặc nhập nội dung bài nói.');
+    }
 
-    // Try Real Gemini AI Evaluation
     try {
-      final dioGemini = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 25),
-      ));
+      final response = await _dio.post(
+        '/student/quick-speaking/evaluate',
+        data: {
+          'questionPrompt': questionPrompt,
+          'speechText': trimmedSpeech,
+          'durationSeconds': durationSeconds,
+          if (hasAudio) 'audioBase64': audioBase64,
+          if (hasAudio && audioMimeType != null && audioMimeType.isNotEmpty) 'audioMimeType': audioMimeType,
+        },
+        options: Options(
+          sendTimeout: const Duration(seconds: 30),
+          receiveTimeout: const Duration(seconds: 120),
+        ),
+      );
+      if (response.data is Map) {
+        final parsed = Map<String, dynamic>.from(response.data as Map);
+        final transcript = parsed['transcript']?.toString().trim() ?? '';
+        if (transcript.isEmpty) {
+          throw Exception('Máy chủ AI không nhận diện được giọng nói trong bản ghi âm.');
+        }
+        await AuthService.addEarnedXpAndRecordStreak(AppConfig.xpPerSpeakingAttempt);
+        try {
+          await _dio.post('/student/portal/activity', data: {
+            'gameType': 'QUICK_SPEAKING',
+            'score': (((parsed['overallScore'] as num?)?.toDouble() ?? 0.0) * 10).round(),
+            'maxCombo': 0,
+            'timeSpentSeconds': durationSeconds,
+            'xpEarned': AppConfig.xpPerSpeakingAttempt,
+          });
+        } catch (_) {}
+        return parsed;
+      }
+      throw Exception('Phản hồi từ máy chủ chấm điểm không hợp lệ.');
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      final data = e.response?.data;
+      String? serverMsg;
+      if (data is Map && data['message'] != null) {
+        serverMsg = data['message'].toString().trim();
+      }
+      if (status == 401) {
+        throw Exception('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để chấm điểm Speaking.');
+      }
+      if (e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout ||
+          e.type == DioExceptionType.connectionTimeout) {
+        throw Exception('Máy chủ AI xử lý quá lâu (hết thời gian chờ). Vui lòng thử lại.');
+      }
+      throw Exception(
+        (serverMsg != null && serverMsg.isNotEmpty)
+            ? serverMsg
+            : 'Không thể kết nối máy chủ chấm điểm AI Speaking (${status ?? 'network error'}).',
+      );
+    }
+  }
 
-      final promptText = '''
-You are a certified IELTS Speaking examiner.
-Evaluate the student's response to this IELTS Part 1 question:
-Question: "$questionPrompt"
-Duration: $durationSeconds seconds.
-Spoken content: "$candidateSpeech"
-
-Evaluate based on official IELTS Speaking criteria: Fluency & Coherence, Lexical Resource, Grammatical Range & Accuracy, Pronunciation.
-Return STRICTLY RAW JSON (no markdown formatting, no code fences, no ```json):
-{
-  "pronunciationScore": 6.5,
-  "fluencyScore": 7.0,
-  "overallScore": 6.5,
-  "transcript": "$candidateSpeech",
-  "mispronouncedWords": [
-    {"word": "perspective", "ipa": "/pəˈspek.tɪv/", "tip": "Nhấn rõ trọng âm âm tiết 2"},
-    {"word": "milestones", "ipa": "/ˈmaɪl.stəʊnz/", "tip": "Bật âm s nhẹ và nối âm đuôi /z/"}
-  ],
-  "fillerWordsCount": 1,
-  "shortFeedbackVi": "Độ trôi chảy tốt, từ vựng học thuật tự nhiên. Cần chú ý nhấn trọng âm chính xác ở các từ đa âm tiết để nâng Pronunciation lên Band 7.5.",
-  "upgradedSampleBand75": "Without a shadow of a doubt, I gravitate toward spending solitary time to decompress and rejuvenate. Engaging in introspective hobbies provides the mental clarity required to excel in demanding academic tasks."
-}
-''';
-
-      const apiKey = String.fromEnvironment('GEMINI_API_KEY');
-      if (apiKey.isNotEmpty) {
-        final response = await dioGemini.post(
-          'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey',
-          data: {
-            'contents': [
-              {
-                'parts': [
-                  {'text': promptText}
-                ]
-              }
-            ]
-          },
-        );
-
-        if (response.statusCode == 200 && response.data != null) {
-          final candidates = response.data['candidates'] as List?;
-          if (candidates != null && candidates.isNotEmpty) {
-            final text = candidates[0]['content']['parts'][0]['text'] as String;
-            final cleanJson = text
-                .replaceAll(RegExp(r'^```(json)?\s*', multiLine: true), '')
-                .replaceAll(RegExp(r'```\s*$', multiLine: true), '')
-                .trim();
-            final parsed = jsonDecode(cleanJson) as Map<String, dynamic>;
-
-            // Award real XP + streak upon completion
-            await AuthService.addEarnedXpAndRecordStreak(30);
-
-            return parsed;
-          }
+  // 10. Leaderboard (Multi-student Real Backend Query with Offline Fallback)
+  static Future<Map<String, dynamic>> getLeaderboard({required String scope, String? courseId}) async {
+    try {
+      final response = await _dio.get(
+        '/student/friends/xp-leaderboard',
+        queryParameters: {'scope': scope},
+      );
+      if (response.data is Map) {
+        final data = Map<String, dynamic>.from(response.data as Map);
+        final list = data['leaderboard'];
+        if (list is List && list.isNotEmpty) {
+          return data;
         }
       }
     } catch (_) {}
 
-    // Fallback: Real XP award & realistic dynamic evaluation
-    await AuthService.addEarnedXpAndRecordStreak(30);
-    return {
-      'pronunciationScore': 6.5,
-      'fluencyScore': 7.0,
-      'overallScore': 6.5,
-      'transcript': candidateSpeech,
-      'mispronouncedWords': [
-        {'word': 'recharge', 'ipa': '/riːˈtʃɑːdʒ/', 'tip': 'Nhấn trọng âm vào âm tiết 2'},
-        {'word': 'milestones', 'ipa': '/ˈmaɪl.stəʊnz/', 'tip': 'Bật âm /z/ ở cuối từ'}
-      ],
-      'fillerWordsCount': 1,
-      'shortFeedbackVi':
-          'Ý tứ rõ ràng, cấu trúc câu mạch lạc. Hãy mở rộng thêm các ví dụ thực tế và luyện nối âm mượt mà hơn để đạt Band 7.0+.',
-      'upgradedSampleBand75':
-          'Frankly speaking, I definitely gravitate toward solitude whenever I feel the urge to decompress. Engaging in solitary pastimes allows me to regain mental clarity after an overwhelming week.',
-    };
-  }
-
-  // 10. Leaderboard (100% Real Data - No Fake Students)
-  static Future<Map<String, dynamic>> getLeaderboard({required String scope, String? courseId}) async {
     String? courseName;
     String? courseCode;
 
@@ -644,7 +706,7 @@ Return STRICTLY RAW JSON (no markdown formatting, no code fences, no ```json):
           if (storySummary != null) 'storySummary': storySummary,
           'history': history,
         },
-        options: Options(receiveTimeout: const Duration(seconds: 22)),
+        options: Options(receiveTimeout: const Duration(seconds: 35)),
       );
       if (response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
@@ -713,11 +775,17 @@ Return STRICTLY RAW JSON (no markdown formatting, no code fences, no ```json):
   static Future<Map<String, dynamic>?> recordPvpResult({
     required bool isVictory,
     required bool isRankedMatch,
+    bool isSurrender = false,
+    String? roomCode,
+    int? myScore,
   }) async {
     try {
       final response = await _dio.post('/student/economy/pvp-result', data: {
         'isVictory': isVictory,
         'isRankedMatch': isRankedMatch,
+        'isSurrender': isSurrender,
+        if (roomCode != null && roomCode.isNotEmpty) 'roomCode': roomCode,
+        if (myScore != null) 'myScore': myScore,
       });
       if (response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
