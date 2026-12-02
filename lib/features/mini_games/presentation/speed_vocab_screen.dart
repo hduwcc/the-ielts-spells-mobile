@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/mode_help_sheet.dart';
+import '../../gamification/services/economy_service.dart';
 import '../../gamification/services/quest_service.dart';
 import '../../personalization/services/learning_memory_service.dart';
 import '../data/mini_games_dataset.dart';
@@ -44,6 +47,8 @@ class _SpeedVocabScreenState extends State<SpeedVocabScreen> {
   int _questionGeneration = 0;
 
   String? _selectedOption;
+  final Set<String> _eliminatedOptions = <String>{};
+  bool _isUsingHint = false;
   bool _isAnswered = false;
   bool _isTimedOut = false;
 
@@ -112,6 +117,7 @@ class _SpeedVocabScreenState extends State<SpeedVocabScreen> {
       _isAnswered = false;
       _isTimedOut = false;
       _selectedOption = null;
+      _eliminatedOptions.clear();
       _remainingMs = _totalQuestionMs;
     });
     _questionStartTime = DateTime.now();
@@ -238,6 +244,54 @@ class _SpeedVocabScreenState extends State<SpeedVocabScreen> {
     }
   }
 
+  Future<void> _useHint() async {
+    if (!_isReady || _isAnswered || _isUsingHint || _eliminatedOptions.isNotEmpty || _items.isEmpty) {
+      return;
+    }
+    setState(() => _isUsingHint = true);
+    final err = await EconomyService.instance.useArenaHint();
+    if (!mounted) return;
+    setState(() => _isUsingHint = false);
+    if (err != null) {
+      AudioService.playError();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: AppColors.error),
+      );
+      return;
+    }
+    final current = _items[_currentIndex];
+    final wrongOpts = current.options.where((o) => o != current.correctMeaning).toList()..shuffle(Random());
+    HapticService.medium();
+    AudioService.playCardFlip();
+    setState(() => _eliminatedOptions.addAll(wrongOpts.take(2)));
+  }
+
+  void _showHelpSheet() {
+    ModeHelpSheet.show(
+      context,
+      title: 'Hướng dẫn Speed Vocab',
+      subtitle: 'Phản xạ từ vựng theo cấp độ ${_activeCefr.code}',
+      sections: const [
+        ModeHelpSection(
+          emoji: '⏱️',
+          title: 'Luật chơi 15 giây / từ',
+          body: 'Mỗi bộ gồm 10 từ. Bạn có 15 giây để chọn đúng nghĩa tiếng Việt của từ tiếng Anh hiển thị.',
+        ),
+        ModeHelpSection(
+          emoji: '⚡',
+          title: 'Cách tính điểm & Thưởng tốc độ',
+          body:
+              'Trả lời đúng nhận +10 điểm gốc, cộng thêm thưởng Combo (tối đa +20) và +5 điểm Tốc độ nếu chọn trong 4.5 giây đầu.',
+        ),
+        ModeHelpSection(
+          emoji: '🔍',
+          title: 'Gợi ý 50/50 từ Cửa hàng',
+          body: 'Chạm nút 🔍 50/50 ở góc trên để tiêu 1 Gợi ý và loại bỏ 2 đáp án sai cho câu hiện tại.',
+        ),
+      ],
+    );
+  }
+
   Future<void> _endGame() async {
     _questionTimer?.cancel();
     final elapsedSeconds = _gameStartTime != null
@@ -322,6 +376,11 @@ class _SpeedVocabScreenState extends State<SpeedVocabScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Hướng dẫn & Tính điểm',
+            icon: const Icon(Icons.help_outline_rounded),
+            onPressed: _showHelpSheet,
+          ),
           Container(
             margin: const EdgeInsets.only(right: 16),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -375,18 +434,55 @@ class _SpeedVocabScreenState extends State<SpeedVocabScreen> {
                               style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold),
                             ),
                           )
-                        else if (_combo > 1)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: AppColors.flameOrange.withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: AppColors.flameOrange),
-                            ),
-                            child: Text(
-                              '🔥 Combo x$_combo',
-                              style: const TextStyle(color: AppColors.flameOrange, fontWeight: FontWeight.bold),
-                            ),
+                        else
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ValueListenableBuilder<EconomyWallet>(
+                                valueListenable: EconomyService.instance.walletNotifier,
+                                builder: (context, wallet, _) {
+                                  final canUse = wallet.arenaHints > 0 &&
+                                      !_isAnswered &&
+                                      _eliminatedOptions.isEmpty &&
+                                      !_isUsingHint;
+                                  return GestureDetector(
+                                    onTap: _useHint,
+                                    child: Container(
+                                      margin: const EdgeInsets.only(right: 8),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: canUse ? const Color(0xFFE0F2FE) : Colors.grey.shade100,
+                                        borderRadius: BorderRadius.circular(18),
+                                        border: Border.all(
+                                          color: canUse ? const Color(0xFF0284C7) : Colors.grey.shade300,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '🔍 50/50 (${wallet.arenaHints})',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: canUse ? const Color(0xFF0369A1) : Colors.grey,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              if (_combo > 1)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.flameOrange.withOpacity(0.15),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(color: AppColors.flameOrange),
+                                  ),
+                                  child: Text(
+                                    '🔥 Combo x$_combo',
+                                    style: const TextStyle(color: AppColors.flameOrange, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                            ],
                           ),
                       ],
                     ),
@@ -474,11 +570,12 @@ class _SpeedVocabScreenState extends State<SpeedVocabScreen> {
                     ...currentItem.options.map((option) {
                       final isCorrectOption = option == currentItem.correctMeaning;
                       final isSelected = option == _selectedOption;
+                      final isEliminated = _eliminatedOptions.contains(option);
 
-                      Color btnBg = AppColors.surface;
-                      Color borderClr = AppColors.border;
+                      Color btnBg = isEliminated ? Colors.grey.shade100 : AppColors.surface;
+                      Color borderClr = isEliminated ? Colors.grey.shade300 : AppColors.border;
 
-                      if (_isAnswered) {
+                      if (_isAnswered && !isEliminated) {
                         if (isCorrectOption) {
                           btnBg = AppColors.success.withOpacity(0.2);
                           borderClr = AppColors.success;
@@ -494,7 +591,9 @@ class _SpeedVocabScreenState extends State<SpeedVocabScreen> {
                           color: btnBg,
                           borderRadius: BorderRadius.circular(16),
                           child: InkWell(
-                            onTap: (_isAnswered || !_isReady) ? null : () => _onOptionSelected(option),
+                            onTap: (_isAnswered || !_isReady || isEliminated)
+                                ? null
+                                : () => _onOptionSelected(option),
                             borderRadius: BorderRadius.circular(16),
                             child: Container(
                               width: double.infinity,
@@ -511,9 +610,14 @@ class _SpeedVocabScreenState extends State<SpeedVocabScreen> {
                                       style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w600,
-                                        color: (_isAnswered && isCorrectOption)
-                                            ? AppColors.success
-                                            : AppColors.textPrimary,
+                                        color: isEliminated
+                                            ? Colors.grey.shade400
+                                            : ((_isAnswered && isCorrectOption)
+                                                ? AppColors.success
+                                                : AppColors.textPrimary),
+                                        decoration: isEliminated
+                                            ? TextDecoration.lineThrough
+                                            : TextDecoration.none,
                                       ),
                                     ),
                                   ),

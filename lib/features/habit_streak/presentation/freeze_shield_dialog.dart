@@ -85,7 +85,7 @@ class _FreezeShieldDialogState extends State<FreezeShieldDialog> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Bảo vệ ngọn lửa Streak của bạn không bị tắt nếu bạn lỡ quên học trong một ngày.',
+                  'Khiên Đóng Băng sẽ TỰ ĐỘNG tiêu 1 khiên cho mỗi ngày bạn lỡ nghỉ học để giữ nguyên ngọn lửa Streak (tối đa 3 khiên). Nếu số ngày nghỉ vượt quá số khiên đang có, chuỗi ngày sẽ quay về 0.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,

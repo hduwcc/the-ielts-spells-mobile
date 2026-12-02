@@ -7,7 +7,9 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/mode_help_sheet.dart';
 import '../../../core/network/mock_data.dart';
+import '../../friends/services/challenge_invite_watcher.dart';
 import '../../mini_games/data/mini_games_dataset.dart';
 import '../../personalization/models/personalization_models.dart';
 import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
@@ -93,6 +95,10 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
         break;
     }
     unawaited(_loadRemotePrompt());
+    ChallengeInviteWatcher.instance.setActivityStatus(
+      'IN_PRACTICE',
+      autoDeclineReason: 'Mình đang bận luyện nói IELTS, hẹn bạn lúc khác nhé!',
+    );
   }
 
   Future<void> _loadRemotePrompt({String? excludeId}) async {
@@ -111,6 +117,7 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
 
   @override
   void dispose() {
+    ChallengeInviteWatcher.instance.setActivityStatus('ONLINE');
     _recordTimer?.cancel();
     _ampSub?.cancel();
     _amplitudeNotifier.dispose();
@@ -313,6 +320,29 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
       appBar: AppBar(
         title: const Text('Luyện Nói Phản Xạ'),
         actions: [
+          IconButton(
+            tooltip: 'Hướng dẫn chấm điểm AI',
+            icon: const Icon(Icons.help_outline_rounded),
+            onPressed: () => ModeHelpSheet.show(
+              context,
+              title: 'Hướng dẫn Luyện Nói Phản Xạ',
+              subtitle: 'Đánh giá Band IELTS qua giọng nói thật',
+              sections: const [
+                ModeHelpSection(
+                  emoji: '🎙️',
+                  title: 'Ghi âm & Chấm điểm thực',
+                  body:
+                      'Bấm Micro để trả lời trong ~45 giây (ưu tiên sử dụng ít nhất 2-3 từ khóa gợi ý). Hệ thống AI sẽ bóc băng thật để chấm Độ trôi chảy, Phát âm và Từ vựng.',
+                ),
+                ModeHelpSection(
+                  emoji: '💎',
+                  title: 'Lưu ý Micro trên Web',
+                  body:
+                      'Cấp quyền Micro cho trình duyệt và nói rõ câu trả lời hoàn chỉnh để AI nhận diện chính xác và đề xuất bản nâng cấp Band 7.5+.',
+                ),
+              ],
+            ),
+          ),
           TextButton.icon(
             onPressed: () {
               HapticService.selection();

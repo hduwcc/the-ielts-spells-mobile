@@ -10,6 +10,7 @@ import '../../analytics/presentation/analytics_screen.dart';
 import '../../bilingual_stories/presentation/story_library_screen.dart';
 import '../../dictionary/presentation/widgets/top_dictionary_search_bar.dart';
 import '../../friends/presentation/friends_screen.dart';
+import '../../friends/services/challenge_invite_watcher.dart';
 import '../../habit_streak/models/streak_model.dart';
 import '../../habit_streak/presentation/streak_calendar_modal.dart';
 import '../../leaderboard/presentation/leaderboard_screen.dart';
@@ -60,6 +61,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    ChallengeInviteWatcher.instance.stop();
     AppNavigation.homeTabRequest.removeListener(_handleTabRequest);
     super.dispose();
   }
@@ -80,18 +82,32 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _initAppAndLoadData() async {
     setState(() => _isLoading = true);
     await AuthService.init();
+    if (AuthService.isAuthenticated) {
+      ChallengeInviteWatcher.instance.start();
+    }
     await LearnerProfileService.instance.loadProfile();
     await EconomyService.instance.loadWallet();
     await _loadDashboardData();
   }
 
   Future<void> _loadDashboardData() async {
+    await EconomyService.instance.loadWallet();
+    final wallet = EconomyService.instance.current;
     final data = await ApiClient.getDashboard();
-    final streak = data['streak'] != null
+    final parsedStreak = data['streak'] != null
         ? StreakModel.fromJson(data['streak'] as Map<String, dynamic>)
         : null;
+    final streak = parsedStreak?.copyWith(
+      currentStreak: wallet.streakDays > parsedStreak.currentStreak
+          ? wallet.streakDays
+          : parsedStreak.currentStreak,
+      longestStreak: wallet.longestStreak > parsedStreak.longestStreak
+          ? wallet.longestStreak
+          : parsedStreak.longestStreak,
+      freezeShields: wallet.freezeShields,
+      maxFreezeShields: wallet.maxFreezeShields,
+    );
     final weakWords = await LearningMemoryService.instance.getActiveWeakWords(limit: 50);
-    await EconomyService.instance.loadWallet();
     final unreadCount = await NotificationCenterService.instance.refreshUnreadCount();
 
     if (mounted) {

@@ -15,6 +15,7 @@ class FriendModel {
   final int winCount;
   final int totalMatches;
   final bool isOnline;
+  final String activityStatus;
   final bool isAiCompanion;
   final bool isIncomingRequest;
   final String? friendshipId;
@@ -22,6 +23,10 @@ class FriendModel {
   FriendStatus status;
 
   double get winRate => totalMatches > 0 ? (winCount / totalMatches) * 100 : 0.0;
+  bool get isBusyInMatch => activityStatus == 'IN_MATCH';
+  bool get isBusyPracticing => activityStatus == 'IN_PRACTICE' || activityStatus == 'BUSY';
+  bool get isBusy => isBusyInMatch || isBusyPracticing;
+  bool get isPresenceOnline => activityStatus != 'OFFLINE';
 
   FriendModel({
     required this.id,
@@ -36,6 +41,7 @@ class FriendModel {
     required this.winCount,
     required this.totalMatches,
     this.isOnline = false,
+    this.activityStatus = 'ONLINE',
     this.isAiCompanion = false,
     this.isIncomingRequest = false,
     this.friendshipId,
@@ -56,6 +62,7 @@ class FriendModel {
         'winCount': winCount,
         'totalMatches': totalMatches,
         'isOnline': isOnline,
+        'activityStatus': activityStatus,
         'isAiCompanion': isAiCompanion,
         'isIncomingRequest': isIncomingRequest,
         'friendshipId': friendshipId,
@@ -68,6 +75,7 @@ class FriendModel {
     final tier = PvpRankTier.fromPoints(rp);
     final mascotType = (json['mascotType'] ?? 'OWL').toString().toUpperCase();
     final rel = (json['status'] ?? 'NONE').toString().toUpperCase();
+    final activity = (json['activityStatus'] ?? 'ONLINE').toString().toUpperCase();
     final mappedStatus = rel == 'ACCEPTED'
         ? FriendStatus.accepted
         : (rel == 'PENDING_IN' || rel == 'PENDING_OUT' ? FriendStatus.pending : FriendStatus.none);
@@ -84,7 +92,8 @@ class FriendModel {
       rankPoints: rp,
       winCount: (json['winCount'] as num?)?.toInt() ?? 0,
       totalMatches: (json['totalMatches'] as num?)?.toInt() ?? 0,
-      isOnline: true,
+      isOnline: activity != 'OFFLINE',
+      activityStatus: activity,
       isAiCompanion: false,
       isIncomingRequest: rel == 'PENDING_IN',
       friendshipId: json['friendshipId']?.toString(),

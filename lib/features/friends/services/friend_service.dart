@@ -6,6 +6,22 @@ import '../../personalization/services/learner_profile_service.dart';
 import '../models/friend_model.dart';
 
 class FriendService {
+  static const int challengeCooldownSeconds = 15;
+  static final Map<String, DateTime> _lastInviteSentByOpponent = <String, DateTime>{};
+
+  static int remainingChallengeCooldown(String opponentId, {DateTime? now}) {
+    final sentAt = _lastInviteSentByOpponent[opponentId];
+    if (sentAt == null) return 0;
+    final elapsed = (now ?? DateTime.now()).difference(sentAt).inSeconds;
+    if (elapsed < 0 || elapsed >= challengeCooldownSeconds) return 0;
+    return challengeCooldownSeconds - elapsed;
+  }
+
+  static void recordChallengeSent(String opponentId, {DateTime? now}) {
+    _lastInviteSentByOpponent[opponentId] = now ?? DateTime.now();
+  }
+
+  static void clearCooldowns() => _lastInviteSentByOpponent.clear();
   /// Default non-removable AI Companion friend paired to the learner's active mascot (Ignis / Spellie).
   static FriendModel buildPinnedCompanionFriend() {
     final profile = LearnerProfileService.instance.current;
@@ -93,22 +109,89 @@ class FriendService {
     required String difficulty,
     int wagerGems = 0,
   }) async {
-    if (!AuthService.isAuthenticated) return null;
-    final res = await ApiClient.createPvpChallenge(
+    final res = await sendChallengeDetailed(
       opponentId: opponentId,
       gameMode: gameMode,
       difficulty: difficulty,
       wagerGems: wagerGems,
     );
-    return res != null ? PvpChallengeInvite.fromJson(res) : null;
+    return res.invite;
+  }
+
+  static Future<({PvpChallengeInvite? invite, String? error})> sendChallengeDetailed({
+    required String opponentId,
+    required String gameMode,
+    required String difficulty,
+    int wagerGems = 0,
+  }) async {
+    if (!AuthService.isAuthenticated) {
+      return (invite: null, error: 'Vui lòng đăng nhập để gửi lời mời thách đấu.');
+    }
+    final remaining = remainingChallengeCooldown(opponentId);
+    if (remaining > 0) {
+      return (
+        invite: null,
+        error: 'Bạn vừa gửi lời mời cho người bạn này. Vui lòng đợi ${remaining}s nữa để gửi lại!',
+      );
+    }
+    final res = await ApiClient.createPvpChallengeDetailed(
+      opponentId: opponentId,
+      gameMode: gameMode,
+      difficulty: difficulty,
+      wagerGems: wagerGems,
+    );
+    if (res.data != null) {
+      recordChallengeSent(opponentId);
+      return (invite: PvpChallengeInvite.fromJson(res.data!), error: null);
+    }
+    return (invite: null, error: res.error ?? 'Không thể gửi lời mời thách đấu lúc này.');
   }
 
   static Future<PvpChallengeInvite?> respondChallenge({
     required String challengeId,
     required bool accept,
+    String? reason,
   }) async {
-    if (!AuthService.isAuthenticated) return null;
-    final res = await ApiClient.respondPvpChallenge(challengeId: challengeId, accept: accept);
-    return res != null ? PvpChallengeInvite.fromJson(res) : null;
+    final res = await respondChallengeDetailed(
+      challengeId: challengeId,
+      accept: accept,
+      reason: reason,
+    );
+    return res.invite;
+  }
+
+  static Future<({PvpChallengeInvite? invite, String? error})> respondChallengeDetailed({
+    required String challengeId,
+    required bool accept,
+    String? reason,
+  }) async {
+    if (!AuthService.isAuthenticated) {
+      return (invite: null, error: 'Vui lòng đăng nhập để phản hồi.');
+    }
+    final res = await ApiClient.respondPvpChallengeDetailed(
+      challengeId: challengeId,
+      accept: accept,
+      reason: reason,
+    );
+    if (res.data != null) {
+      return (invite: PvpChallengeInvite.fromJson(res.data!), error: null);
+    }
+    return (invite: null, error: res.error ?? 'Không thể phản hồi lời mời.');
+  }
+
+  static Future<PvpChallengeInvite?> getChallengeStatus(String challengeId) async {
+    if (!AuthService.isAuthenticated || challengeId.isEmpty) return null;
+    final raw = await ApiClient.getPvpChallengeStatus(challengeId);
+    return raw != null ? PvpChallengeInvite.fromJson(raw) : null;
+  }
+
+  static Future<void> cancelChallenge(String challengeId) async {
+    if (!AuthService.isAuthenticated || challengeId.isEmpty) return;
+    await ApiClient.cancelPvpChallenge(challengeId);
+  }
+
+  static Future<void> updatePresence(String activity) async {
+    if (!AuthService.isAuthenticated || AuthService.isTestEnvironment) return;
+    await ApiClient.updatePresence(activity);
   }
 }

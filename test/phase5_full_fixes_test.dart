@@ -1,13 +1,22 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:the_ielts_spells_mobile/core/network/api_client.dart';
 import 'package:the_ielts_spells_mobile/core/network/offline_cache_manager.dart';
+import 'package:the_ielts_spells_mobile/core/services/app_navigation.dart';
+import 'package:the_ielts_spells_mobile/core/services/auth_service.dart';
 import 'package:the_ielts_spells_mobile/core/services/session_scope.dart';
 import 'package:the_ielts_spells_mobile/features/bilingual_stories/data/bilingual_story_repository.dart';
 import 'package:the_ielts_spells_mobile/features/bilingual_stories/models/bilingual_story_models.dart';
 import 'package:the_ielts_spells_mobile/features/bilingual_stories/presentation/story_reader_screen.dart';
+import 'package:the_ielts_spells_mobile/features/friends/models/friend_model.dart';
+import 'package:the_ielts_spells_mobile/features/friends/services/challenge_invite_watcher.dart';
+import 'package:the_ielts_spells_mobile/features/friends/services/friend_service.dart';
+import 'package:the_ielts_spells_mobile/features/gamification/services/economy_service.dart';
 import 'package:the_ielts_spells_mobile/features/mini_games/data/mini_games_dataset.dart';
+import 'package:the_ielts_spells_mobile/features/mini_games/presentation/pvp_arena_screen.dart';
+import 'package:the_ielts_spells_mobile/features/mini_games/services/pvp_match_rules.dart';
 import 'package:the_ielts_spells_mobile/features/mini_games/services/pvp_rank_service.dart';
 import 'package:the_ielts_spells_mobile/features/mini_games/services/pvp_realtime_coordinator.dart';
 import 'package:the_ielts_spells_mobile/features/personalization/services/learning_memory_service.dart';
@@ -237,5 +246,388 @@ void main() {
     await tester.tap(find.text('Chọn truyện khác để đọc'));
     await tester.pumpAndSettle();
     expect(libraryPopped, isTrue);
+  });
+
+  test('AuthService parses OAuth user_banned URI errors and allows all valid roles into Mobile app', () async {
+    final bannedUri = Uri.parse(
+      'http://localhost:3002/?error=access_denied&error_code=user_banned&error_description=User+is+banned',
+    );
+    final parsedError = AuthService.parseOAuthErrorFromUri(bannedUri);
+    expect(parsedError, isNotNull);
+    expect(parsedError, contains('user_banned'));
+
+    final cleanUri = Uri.parse('http://localhost:3002/');
+    expect(AuthService.parseOAuthErrorFromUri(cleanUri), isNull);
+
+    String makeJwt(List<String> roles) {
+      final header = base64Url.encode(utf8.encode(jsonEncode({'alg': 'HS256', 'typ': 'JWT'}))).replaceAll('=', '');
+      final exp = (DateTime.now().millisecondsSinceEpoch ~/ 1000) + 3600;
+      final payload = base64Url
+          .encode(utf8.encode(jsonEncode({'sub': 'user-1', 'exp': exp, 'user_roles': roles})))
+          .replaceAll('=', '');
+      return '$header.$payload.sig';
+    }
+
+    final teacherJwt = makeJwt(['TEACHER']);
+    SharedPreferences.setMockInitialValues({'student_access_token': teacherJwt});
+    await AuthService.init();
+    expect(AuthService.isAuthenticated, isTrue);
+    await AuthService.handleUnauthorized();
+
+    final studentJwt = makeJwt(['STUDENT']);
+    SharedPreferences.setMockInitialValues({'student_access_token': studentJwt});
+    await AuthService.init();
+    expect(AuthService.isAuthenticated, isTrue);
+    await AuthService.handleUnauthorized();
+  });
+
+  test('PvpMatchRules penalizes wrong spam answers and rewards high accuracy', () {
+    final hit1 = PvpMatchRules.evaluateAnswer(
+      currentScore: 0,
+      currentCombo: 0,
+      currentWrongStreak: 0,
+      isCorrect: true,
+    );
+    expect(hit1.newScore, 18); // 15 + 1*3
+    expect(hit1.newCombo, 1);
+    expect(hit1.lockDurationMs, 280);
+
+    final wrong1 = PvpMatchRules.evaluateAnswer(
+      currentScore: hit1.newScore,
+      currentCombo: hit1.newCombo,
+      currentWrongStreak: 0,
+      isCorrect: false,
+    );
+    expect(wrong1.newScore, 8); // 18 - 10
+    expect(wrong1.deltaScore, -10);
+    expect(wrong1.newCombo, 0);
+    expect(wrong1.newWrongStreak, 1);
+    expect(wrong1.lockDurationMs, 1200);
+
+    final wrong2 = PvpMatchRules.evaluateAnswer(
+      currentScore: wrong1.newScore,
+      currentCombo: wrong1.newCombo,
+      currentWrongStreak: wrong1.newWrongStreak,
+      isCorrect: false,
+    );
+    expect(wrong2.newScore, 0); // Floor at 0
+    expect(wrong2.newWrongStreak, 2);
+    expect(wrong2.lockDurationMs, 1800);
+
+    expect(PvpMatchRules.computeAccuracyBonus(correctCount: 5, wrongCount: 1), 20);
+    expect(PvpMatchRules.computeAccuracyBonus(correctCount: 4, wrongCount: 4), 0);
+  });
+
+  testWidgets('Challenge cooldown enforces 15s and IncomingChallengeDialog auto-closes & declines politely',
+      (tester) async {
+    FriendService.clearCooldowns();
+    final t0 = DateTime(2026, 12, 2, 17, 0, 0);
+    FriendService.recordChallengeSent('opp_123', now: t0);
+    expect(
+      FriendService.remainingChallengeCooldown('opp_123', now: t0.add(const Duration(seconds: 4))),
+      11,
+    );
+    expect(
+      FriendService.remainingChallengeCooldown('opp_123', now: t0.add(const Duration(seconds: 15))),
+      0,
+    );
+
+    String? declinedReason;
+    const invite = PvpChallengeInvite(
+      id: 'ch_1',
+      challengerId: 'u_a',
+      challengerName: 'Minh Anh',
+      opponentId: 'u_b',
+      opponentName: 'Đức Võ',
+      gameMode: 'SPEED_VOCAB',
+      difficulty: 'HARD',
+      wagerGems: 0,
+      status: 'PENDING',
+      roomCode: 'duel_1234',
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: AppNavigation.navigatorKey,
+      home: const Scaffold(body: Center(child: Text('RootScreen'))),
+    ));
+
+    final nav = AppNavigation.navigatorKey.currentState!;
+    final dialogFuture = ChallengeInviteWatcher.instance.showIncomingDialog(
+      nav,
+      invite,
+      countdownSeconds: 3,
+      onAcceptOverride: () async {},
+      onDeclineOverride: (reason) async {
+        declinedReason = reason;
+        Navigator.of(AppNavigation.navigatorKey.currentState!.context).pop();
+      },
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('Lời mời thách đấu 1v1'), findsOneWidget);
+    expect(find.text('3s'), findsOneWidget);
+    expect(find.text('Chấp nhận đấu ngay ⚔️'), findsOneWidget);
+    expect(find.text('Xin lỗi tôi bận rồi, để lần sau nhé!'), findsNWidgets(2));
+
+    // Verify auto-dismiss timer closes the DialogRoute cleanly via navigatorKey
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Lời mời thách đấu 1v1'), findsNothing);
+    await dialogFuture;
+
+    // Also test polite decline path closes dialog and passes default message
+    final dialogFuture2 = ChallengeInviteWatcher.instance.showIncomingDialog(
+      nav,
+      invite,
+      countdownSeconds: 10,
+      onAcceptOverride: () async {},
+      onDeclineOverride: (reason) async {
+        declinedReason = reason;
+        if (nav.canPop()) nav.pop();
+      },
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.text('Xin lỗi tôi bận rồi, để lần sau nhé!').last);
+    await tester.pumpAndSettle();
+    expect(declinedReason, 'Xin lỗi tôi bận rồi, để lần sau nhé!');
+    await dialogFuture2;
+  });
+
+  testWidgets('Friendly 1v1 duel separates waiting room, surrender copy, and rematch from Ranked UI',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+
+    // 1. Friendly Waiting Room (matching state)
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PvpArenaScreen(
+          customRoomCode: 'duel_test1',
+          customOpponentId: 'u_friend',
+          customOpponentName: 'Đức Võ',
+          initialDebugState: PvpState.matching,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('PHÒNG CHỜ GIAO HỮU 1v1'), findsOneWidget);
+    expect(find.text('Đang chờ Đức Võ vào phòng duel_test1...'), findsOneWidget);
+    expect(find.text('Rời Phòng Chờ'), findsOneWidget);
+    expect(find.text('ĐANG TÌM ĐỐI THỦ...'), findsNothing);
+
+    // 2. Playing Header Badge & Surrender Dialog (clean copy without Rank clutter)
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PvpArenaScreen(
+          key: ValueKey('playing_friendly'),
+          customRoomCode: 'duel_test1',
+          customOpponentId: 'u_friend',
+          customOpponentName: 'Đức Võ',
+          initialDebugState: PvpState.playing,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('ĐẤU GIAO HỮU 1v1'), findsOneWidget);
+    expect(find.text('ĐẤU RANK 1v1'), findsNothing);
+
+    await tester.tap(find.text('Đầu hàng'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Đấu giao hữu: Thoát sớm sẽ kết thúc ván và xử thua trận này.'),
+      findsOneWidget,
+    );
+    expect(find.text('Phạt: Trừ 10 Điểm Xếp Hạng (Rank Points)!'), findsNothing);
+    await tester.tap(find.text('Tiếp tục đấu'));
+    await tester.pumpAndSettle();
+
+    // 3. Finished Screen: clean Friendly card, no Add-Friend CTA, offers Friend Rematch
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PvpArenaScreen(
+          key: ValueKey('finished_friendly'),
+          customRoomCode: 'duel_test1',
+          customOpponentId: 'u_friend',
+          customOpponentName: 'Đức Võ',
+          initialDebugState: PvpState.finished,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(PvpArenaScreen.isMatchActive, isFalse);
+    expect(find.text('TRẬN ĐẤU GIAO HỮU 1v1'), findsOneWidget);
+    expect(find.text('Xem Hồ Sơ & Kết Bạn Với Đức Võ 🤝'), findsNothing);
+    expect(find.text('Mời Đức Võ Tái Đấu ⚔️'), findsOneWidget);
+    expect(find.text('Tái Đấu Trận Mới ⚔️'), findsNothing);
+  });
+
+  testWidgets('Wager 1v1 match renders unmistakable Diamond Stake UI across popup, arena, and summary',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+
+    // 1. Incoming challenge popup highlights 20-gem stake
+    const wagerInvite = PvpChallengeInvite(
+      id: 'ch_wager',
+      challengerId: 'u_a',
+      challengerName: 'Minh Anh',
+      opponentId: 'u_b',
+      opponentName: 'Đức Võ',
+      gameMode: 'SPEED_VOCAB',
+      difficulty: 'HARD',
+      wagerGems: 20,
+      status: 'PENDING',
+      roomCode: 'duel_wager1',
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: AppNavigation.navigatorKey,
+      home: const Scaffold(body: Center(child: Text('RootScreen'))),
+    ));
+    final nav = AppNavigation.navigatorKey.currentState!;
+    final dlgFuture = ChallengeInviteWatcher.instance.showIncomingDialog(
+      nav,
+      wagerInvite,
+      countdownSeconds: 3,
+      onAcceptOverride: () async {},
+      onDeclineOverride: (_) async {
+        if (nav.canPop()) nav.pop();
+      },
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Thách đấu Cược 20 💎'), findsOneWidget);
+    expect(find.text('Chấp nhận Cược 20 💎 ⚔️'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await dlgFuture;
+
+    // 2. Arena Waiting Room + Playing + Surrender + Finished for Wager 20 gems
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PvpArenaScreen(
+          key: ValueKey('matching_wager'),
+          customRoomCode: 'duel_wager1',
+          customOpponentId: 'u_friend',
+          customOpponentName: 'Đức Võ',
+          wagerGems: 20,
+          initialDebugState: PvpState.matching,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('PHÒNG CHỜ ĐẤU CƯỢC 💎 20'), findsOneWidget);
+    expect(
+      find.text('💎 Mức cược: 20 Kim cương • Thắng +20 💎 / Thua -20 💎'),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PvpArenaScreen(
+          key: ValueKey('playing_wager'),
+          customRoomCode: 'duel_wager1',
+          customOpponentId: 'u_friend',
+          customOpponentName: 'Đức Võ',
+          wagerGems: 20,
+          initialDebugState: PvpState.playing,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('💎 ĐẤU CƯỢC: 20 KIM CƯƠNG'), findsOneWidget);
+
+    await tester.tap(find.text('Đầu hàng'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Cảnh báo Đấu Cược: Nếu thoát sớm, bạn sẽ bị xử thua và MẤT 20 💎 tiền cược!'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Tiếp tục đấu'));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PvpArenaScreen(
+          key: ValueKey('finished_wager'),
+          customRoomCode: 'duel_wager1',
+          customOpponentId: 'u_friend',
+          customOpponentName: 'Đức Võ',
+          wagerGems: 20,
+          initialDebugState: PvpState.finished,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('⚖️ HÒA TRẬN • BẢO TOÀN 20 💎 CƯỢC'), findsOneWidget);
+    expect(find.text('Mời Đức Võ Tái Đấu (20 💎) ⚔️'), findsOneWidget);
+  });
+
+  test('FriendModel parses live activityStatus and ChallengeInviteWatcher tracks busy state', () {
+    final inMatch = FriendModel.fromBackendJson({
+      'userId': 'u_1',
+      'fullName': 'Đức Võ',
+      'activityStatus': 'IN_MATCH',
+      'status': 'ACCEPTED',
+    });
+    expect(inMatch.isBusyInMatch, isTrue);
+    expect(inMatch.isBusy, isTrue);
+    expect(inMatch.isPresenceOnline, isTrue);
+
+    final offline = FriendModel.fromBackendJson({
+      'userId': 'u_2',
+      'fullName': 'Minh Anh',
+      'activityStatus': 'OFFLINE',
+      'status': 'ACCEPTED',
+    });
+    expect(offline.isBusy, isFalse);
+    expect(offline.isPresenceOnline, isFalse);
+
+    ChallengeInviteWatcher.instance.setActivityStatus(
+      'IN_PRACTICE',
+      autoDeclineReason: 'Đang luyện Speaking',
+    );
+    expect(ChallengeInviteWatcher.instance.isUserBusy, isTrue);
+    ChallengeInviteWatcher.instance.setActivityStatus('ONLINE');
+    expect(ChallengeInviteWatcher.instance.isUserBusy, isFalse);
+  });
+
+  testWidgets('EconomyService.useArenaHint consumes 50/50 hints and PvpArenaScreen exposes ? help & 50/50',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await EconomyService.instance.loadWallet();
+    final errBuy = await EconomyService.instance.buyItem(
+      const ShopItem(
+        id: 'ARENA_HINT_PACK',
+        name: 'Gói 3 Gợi Ý Đấu Trường',
+        description: 'Loại 2 đáp án sai',
+        category: 'UTILITY',
+        priceGems: 30,
+        consumable: true,
+        badgeEmoji: '🔍',
+      ),
+    );
+    expect(errBuy, isNull);
+    expect(EconomyService.instance.current.arenaHints, 3);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PvpArenaScreen(
+          initialDebugState: PvpState.playing,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('50/50 (3)'), findsOneWidget);
+    expect(find.byIcon(Icons.help_outline_rounded), findsOneWidget);
+
+    await tester.tap(find.text('50/50 (3)'));
+    await tester.pumpAndSettle();
+    expect(EconomyService.instance.current.arenaHints, 2);
+    expect(find.text('50/50 (2)'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.help_outline_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Thể lệ & Tính điểm Đấu Trường 1v1'), findsOneWidget);
   });
 }

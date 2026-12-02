@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/mode_help_sheet.dart';
 import '../../personalization/models/personalization_models.dart';
 import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
 import '../../personalization/services/learner_profile_service.dart';
@@ -82,6 +83,41 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
               appBar: AppBar(
                 title: const Text('Cửa Hàng Kim Cương'),
                 actions: [
+                  IconButton(
+                    tooltip: 'Hướng dẫn cách dùng vật phẩm',
+                    icon: const Icon(Icons.help_outline_rounded),
+                    onPressed: () => ModeHelpSheet.show(
+                      context,
+                      title: 'Hướng dẫn Vật phẩm Cửa Hàng',
+                      subtitle: 'Cách kích hoạt và sử dụng từng loại vật phẩm',
+                      sections: const [
+                        ModeHelpSection(
+                          emoji: '🛡️',
+                          title: 'Khiên Đóng Băng (50 💎)',
+                          body:
+                              'Tự động kích hoạt khi bạn mở app hoặc học lại sau ngày lỡ nghỉ: cứ 1 ngày nghỉ sẽ tự trừ 1 khiên để bảo toàn chuỗi Streak (dự trữ tối đa 3 khiên). Nếu nghỉ nhiều ngày hơn số khiên hiện có, chuỗi sẽ bị đứt về 0.',
+                        ),
+                        ModeHelpSection(
+                          emoji: '🔍',
+                          title: 'Gói 3 Gợi Ý 50/50 (30 💎)',
+                          body:
+                              'Bấm nút "🔍 50/50" ngay trong Đấu Trường PvP 1v1 (tối đa 2 lượt/trận để đảm bảo công bằng), Speed Vocab hoặc Grammar Detective để loại bỏ 2 đáp án sai trên câu hỏi hiện tại.',
+                        ),
+                        ModeHelpSection(
+                          emoji: '⚡',
+                          title: 'Tinh Thể x2 Kim Cương (40 💎)',
+                          body:
+                              'Hiệu lực ngay 15 phút (mua thêm sẽ cộng dồn thời gian): nhân đôi toàn bộ Kim cương nhận từ Lộ trình ngày, Rương và Đấu trường PvP.',
+                        ),
+                        ModeHelpSection(
+                          emoji: '🎓',
+                          title: 'Phụ kiện & Danh hiệu',
+                          body:
+                              'Mua 1 lần sở hữu vĩnh viễn. Chạm vào thẻ phụ kiện để xem thử trên linh vật, bấm Trang bị / Đang dùng để bật hoặc tháo bất kỳ lúc nào.',
+                        ),
+                      ],
+                    ),
+                  ),
                   Container(
                     margin: const EdgeInsets.only(right: 14, top: 10, bottom: 10),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -163,8 +199,9 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                                 runSpacing: 6,
                                 children: [
                                   _miniBadge('🛡️ Khiên: ${wallet.freezeShields}/${wallet.maxFreezeShields}'),
-                                  _miniBadge('🔍 Gợi ý PvP: ${wallet.arenaHints}'),
-                                  if (wallet.doubleGemActive) _miniBadge('⚡ x2 Kim cương đang bật'),
+                                  _miniBadge('🔍 Gợi ý 50/50: ${wallet.arenaHints}'),
+                                  if (wallet.doubleGemActive)
+                                    _miniBadge('⚡ x2 Kim cương (còn ~${wallet.doubleGemRemainingMinutes}p)'),
                                 ],
                               ),
                             ],

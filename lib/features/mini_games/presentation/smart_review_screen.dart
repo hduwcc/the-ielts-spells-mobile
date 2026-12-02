@@ -4,6 +4,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/mode_help_sheet.dart';
 import '../../personalization/models/personalization_models.dart';
 import '../../personalization/services/learner_profile_service.dart';
 import '../../personalization/services/learning_memory_service.dart';
@@ -175,6 +176,30 @@ class _SmartReviewScreenState extends State<SmartReviewScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('Phòng Ôn Từ Yếu (Smart Review)'),
+        actions: [
+          IconButton(
+            tooltip: 'Hướng dẫn ôn tập',
+            icon: const Icon(Icons.help_outline_rounded),
+            onPressed: () => ModeHelpSheet.show(
+              context,
+              title: 'Hướng dẫn Phòng Ôn Từ Yếu',
+              subtitle: 'Hệ thống lặp lại ngắt quãng (SRS) tự động',
+              sections: const [
+                ModeHelpSection(
+                  emoji: '🧠',
+                  title: 'Nguồn từ vựng',
+                  body: 'Tổng hợp các từ bạn đã chọn nhầm trong Mini-Game hoặc bấm lưu từ mới ở Truyện Song Ngữ.',
+                ),
+                ModeHelpSection(
+                  emoji: '🎓',
+                  title: 'Quy tắc Tốt nghiệp từ',
+                  body:
+                      'Trả lời đúng cùng 1 từ đủ 3 lần liên tiếp để đánh dấu "Đã thuộc vững" và đưa ra khỏi danh sách từ yếu.',
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: AppColors.primary))

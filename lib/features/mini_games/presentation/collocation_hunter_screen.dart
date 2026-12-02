@@ -4,6 +4,7 @@ import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/mode_help_sheet.dart';
 import '../../gamification/services/quest_service.dart';
 import '../../personalization/services/learning_memory_service.dart';
 import '../data/mini_games_dataset.dart';
@@ -284,6 +285,28 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Hướng dẫn & Tính điểm',
+            icon: const Icon(Icons.help_outline_rounded),
+            onPressed: () => ModeHelpSheet.show(
+              context,
+              title: 'Hướng dẫn Collocation Hunter',
+              subtitle: 'Ghép cụm từ cố định • Cấp độ ${_activeCefr.code}',
+              sections: const [
+                ModeHelpSection(
+                  emoji: '🧩',
+                  title: 'Luật chơi 30 giây',
+                  body: 'Chạm lần lượt 2 thẻ từ để ghép thành cụm từ IELTS tự nhiên (ví dụ: make + decision).',
+                ),
+                ModeHelpSection(
+                  emoji: '🔥',
+                  title: 'Tính điểm & Fever Mode',
+                  body:
+                      'Ghép đúng liên tiếp để tăng Combo và tích điểm nhanh. Đạt Combo ≥ 10 kích hoạt Fever Mode! Ghép sai sẽ ngắt Combo và lưu cụm vào Ôn Từ Yếu.',
+                ),
+              ],
+            ),
+          ),
           Container(
             margin: const EdgeInsets.only(right: 16),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),

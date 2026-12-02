@@ -94,10 +94,50 @@ class AuthService {
 
   static UserModel? _currentUser;
   static String? _accessToken;
+  static String? _lastAuthError;
 
   static UserModel? get currentUser => _currentUser;
   static String? get accessToken => _accessToken;
   static bool get isAuthenticated => _accessToken != null && _accessToken!.isNotEmpty;
+
+  static String? consumeLastAuthError() {
+    final msg = _lastAuthError;
+    _lastAuthError = null;
+    return msg;
+  }
+
+  /// Extracts a human-readable Vietnamese error from a Supabase OAuth redirect URI
+  /// (query parameters or hash fragment). Returns null if no error is present.
+  static String? parseOAuthErrorFromUri(Uri uri) {
+    final params = <String, String>{...uri.queryParameters};
+    if (uri.fragment.contains('=')) {
+      try {
+        params.addAll(Uri.splitQueryString(uri.fragment));
+      } catch (_) {}
+    }
+
+    final rawError = (params['error'] ?? '').trim();
+    final rawCode = (params['error_code'] ?? '').trim().toLowerCase();
+    final rawDesc = (params['error_description'] ?? params['msg'] ?? '').trim();
+    if (rawError.isEmpty && rawCode.isEmpty) {
+      return null;
+    }
+
+    final lowerDesc = rawDesc.toLowerCase();
+    if (rawCode == 'user_banned' || lowerDesc.contains('banned')) {
+      return 'Tài khoản Google này đang bị khóa trên hệ thống xác thực Supabase (user_banned). Vui lòng kiểm tra trạng thái tài khoản trên Supabase Dashboard hoặc liên hệ trung tâm.';
+    }
+    if (rawCode == 'signup_disabled' || lowerDesc.contains('signups not allowed')) {
+      return 'Hệ thống hiện không cho phép tự tạo tài khoản mới qua cổng này. Vui lòng liên hệ trung tâm.';
+    }
+    if (rawError.toLowerCase() == 'access_denied') {
+      final detail = rawDesc.isNotEmpty ? ' ($rawDesc)' : '';
+      return 'Đăng nhập qua tài khoản liên kết bị từ chối hoặc chưa hoàn tất$detail.';
+    }
+    return rawDesc.isNotEmpty
+        ? rawDesc
+        : 'Không thể hoàn tất đăng nhập liên kết ($rawError).';
+  }
 
   static bool get isTestEnvironment => _isTestEnvironment;
 
@@ -339,7 +379,12 @@ class AuthService {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
-        await ApiClient.completeStudentOnboarding(fullName: fullName);
+        final onboardingError = await ApiClient.completeStudentOnboardingWithError(fullName: fullName);
+        if (onboardingError != null) {
+          _lastAuthError = onboardingError;
+          await signOut();
+          return;
+        }
         await refreshAccessToken();
 
         await syncStudentProfileWithBackend();
@@ -373,7 +418,14 @@ class AuthService {
         }
       }
       SessionScope.setUser(_currentUser?.id);
-      await ApiClient.completeStudentOnboarding(fullName: _currentUser?.fullName);
+      final onboardingError = await ApiClient.completeStudentOnboardingWithError(
+        fullName: _currentUser?.fullName,
+      );
+      if (onboardingError != null) {
+        _lastAuthError = onboardingError;
+        await signOut();
+        return;
+      }
       unawaited(ApiClient.syncPendingOfflineProgress());
     } else {
       // Không có token -> Người dùng chưa đăng nhập (KHÔNG TẠO USER GIẢ)
@@ -451,8 +503,13 @@ class AuthService {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
-      // Tự động khởi tạo hồ sơ học viên trên Backend nếu chưa có & lấy thông tin thật
-      await ApiClient.completeStudentOnboarding(fullName: fullName);
+      // Tự động khởi tạo hồ sơ học viên trên Backend nếu chưa có & kiểm tra quyền hợp lệ
+      final onboardingError = await ApiClient.completeStudentOnboardingWithError(fullName: fullName);
+      if (onboardingError != null) {
+        _lastAuthError = onboardingError;
+        await signOut();
+        return onboardingError;
+      }
       await syncStudentProfileWithBackend();
       unawaited(ApiClient.syncPendingOfflineProgress());
 
@@ -683,6 +740,9 @@ class AuthService {
     }
 
     final lower = rawMsg.toLowerCase();
+    if (lower.contains('banned') || lower.contains('user_banned')) {
+      return 'Tài khoản này đang bị tạm khóa trên hệ thống xác thực. Vui lòng liên hệ trung tâm để được hỗ trợ.';
+    }
     if (lower.contains('invalid login credentials')) {
       return 'Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại.';
     }

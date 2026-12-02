@@ -4,6 +4,7 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../ai_mentor/presentation/ai_mentor_screen.dart';
+import '../../gamification/services/economy_service.dart';
 import '../../mini_games/data/mini_games_dataset.dart';
 import '../../mini_games/presentation/pvp_arena_screen.dart';
 import '../../mini_games/presentation/widgets/rank_avatar_frame.dart';
@@ -12,6 +13,7 @@ import '../../personalization/models/personalization_models.dart';
 import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
 import '../../personalization/services/learner_profile_service.dart';
 import '../models/friend_model.dart';
+import '../services/challenge_invite_watcher.dart';
 import '../services/friend_service.dart';
 
 class UserProfileModal extends StatefulWidget {
@@ -98,8 +100,25 @@ class _UserProfileModalState extends State<UserProfileModal> {
       return;
     }
 
+    if (!widget.friend.isAiCompanion) {
+      final rem = FriendService.remainingChallengeCooldown(widget.friend.id);
+      if (rem > 0) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Bạn vừa gửi lời mời cho ${widget.friend.fullName}. Vui lòng đợi ${rem}s để tránh spam!',
+            ),
+            backgroundColor: const Color(0xFFD97706),
+          ),
+        );
+        return;
+      }
+    }
+
     String difficulty = 'MEDIUM';
     int wager = 0;
+    final myGems = EconomyService.instance.current.gems;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -124,55 +143,125 @@ class _UserProfileModalState extends State<UserProfileModal> {
                 }).toList(),
               ),
               const SizedBox(height: 14),
-              const Text('Cược Kim cương giao hữu:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Chế độ & Cược Kim cương:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  Text(
+                    'Ví: 💎 $myGems',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF0284C7),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 children: [0, 10, 20].map((g) {
+                  final affordable = g == 0 || myGems >= g;
                   return ChoiceChip(
-                    label: Text(g == 0 ? 'Giao hữu' : '💎 $g'),
+                    label: Text(g == 0 ? 'Giao hữu' : '💎 Cược $g'),
                     selected: wager == g,
-                    onSelected: (_) => setDlgState(() => wager = g),
+                    selectedColor: g > 0 ? const Color(0xFFCFFAFE) : null,
+                    onSelected: affordable ? (_) => setDlgState(() => wager = g) : null,
                   );
                 }).toList(),
+              ),
+              if (wager > 0) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFEFF),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFF06B6D4)),
+                  ),
+                  child: Text(
+                    '💎 Trận Đấu Cược: Thắng nhận +$wager 💎 • Thua/Thoát sớm mất $wager 💎.',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0E7490),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              const Text(
+                'Sau khi gửi lời mời, bạn sẽ vào ngay phòng chờ; khi bạn bè đồng ý sẽ bắt đầu đấu ngay.',
+                style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
               ),
             ],
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
             ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: wager > 0 ? const Color(0xFF0284C7) : AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
               onPressed: () => Navigator.pop(ctx, true),
-              icon: const Icon(Icons.flash_on_rounded, size: 17),
-              label: const Text('Gửi lời mời'),
+              icon: Icon(wager > 0 ? Icons.diamond_rounded : Icons.flash_on_rounded, size: 17),
+              label: Text(wager > 0 ? 'Thách đấu Cược $wager 💎' : 'Gửi lời mời'),
             ),
           ],
         ),
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
+    final rootNav = Navigator.of(context, rootNavigator: true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() => _isProcessing = true);
-    final invite = await FriendService.sendChallenge(
+    PvpArenaScreen.isMatchActive = true;
+    final result = await FriendService.sendChallengeDetailed(
       opponentId: widget.friend.id,
       gameMode: 'SPEED_VOCAB',
       difficulty: difficulty,
       wagerGems: wager,
     );
-    if (!mounted) return;
+    if (!mounted) {
+      if (result.invite == null) PvpArenaScreen.isMatchActive = false;
+      return;
+    }
     setState(() => _isProcessing = false);
-    Navigator.pop(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          invite != null
-              ? 'Đã gửi lời mời thách đấu 1v1 tới ${widget.friend.fullName}! ⚔️'
-              : 'Không thể gửi lời mời lúc này.',
+    final invite = result.invite;
+    if (invite == null) {
+      PvpArenaScreen.isMatchActive = false;
+      Navigator.pop(context);
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(result.error ?? 'Không thể gửi lời mời lúc này.'),
+          backgroundColor: AppColors.error,
         ),
-        backgroundColor: invite != null ? const Color(0xFF059669) : AppColors.error,
-      ),
-    );
-    widget.onStatusChanged?.call();
+      );
+      return;
+    }
+
+    Navigator.pop(context);
+    final diffEnum = difficulty == 'HARD'
+        ? GameDifficulty.hard
+        : (difficulty == 'EASY' ? GameDifficulty.easy : GameDifficulty.medium);
+    rootNav
+        .push(
+          MaterialPageRoute(
+            builder: (_) => PvpArenaScreen(
+              difficulty: diffEnum,
+              customRoomCode: invite.roomCode,
+              customOpponentId: widget.friend.id,
+              customOpponentName: widget.friend.fullName,
+              challengeId: invite.id,
+              wagerGems: invite.wagerGems,
+            ),
+          ),
+        )
+        .then((_) {
+          ChallengeInviteWatcher.instance.refreshNow();
+          widget.onStatusChanged?.call();
+        });
   }
 
   Future<void> _handleFriendAction() async {
@@ -301,6 +390,27 @@ class _UserProfileModalState extends State<UserProfileModal> {
                 : '${f.studentCode ?? 'Học viên'} • ${f.rankPoints} điểm',
             style: const TextStyle(color: Colors.white60, fontSize: 12.5),
           ),
+          if (!f.isAiCompanion && f.isBusy) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withOpacity(0.16),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFF87171).withOpacity(0.5)),
+              ),
+              child: Text(
+                f.isBusyInMatch
+                    ? '⚔️ Đang bận trong một trận đấu khác'
+                    : '🎙️ Đang bận luyện tập',
+                style: const TextStyle(
+                  color: Color(0xFFFCA5A5),
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           Container(
             width: double.infinity,

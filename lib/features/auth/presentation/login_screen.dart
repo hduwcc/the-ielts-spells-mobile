@@ -27,13 +27,24 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _errorMessage = AuthService.consumeLastAuthError() ??
+        AuthService.parseOAuthErrorFromUri(Uri.base);
     if (AuthService.isSupabaseInitialized) {
       _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
         final session = data.session;
         if (session != null && mounted) {
           await AuthService.init();
-          if (mounted && AuthService.isAuthenticated) {
+          if (!mounted) return;
+          if (AuthService.isAuthenticated) {
             PostAuthRouter.navigateAfterAuth(context);
+          } else {
+            final authError = AuthService.consumeLastAuthError();
+            if (authError != null && authError.isNotEmpty) {
+              setState(() {
+                _isLoading = false;
+                _errorMessage = authError;
+              });
+            }
           }
         }
       });
@@ -49,8 +60,18 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
 
   Future<void> _checkSession() async {
     await AuthService.init();
-    if (AuthService.isAuthenticated && mounted) {
+    if (!mounted) return;
+    if (AuthService.isAuthenticated) {
       PostAuthRouter.navigateAfterAuth(context);
+      return;
+    }
+    final authError = AuthService.consumeLastAuthError() ??
+        AuthService.parseOAuthErrorFromUri(Uri.base);
+    if (authError != null && authError.isNotEmpty) {
+      setState(() {
+        _isLoading = false;
+        _errorMessage = authError;
+      });
     }
   }
 

@@ -78,14 +78,40 @@ class ApiClient {
 
   // 2. Student Onboarding & Portal Overview (Auto-provisions Google/Email users on Backend + Supabase)
   static Future<bool> completeStudentOnboarding({String? fullName}) async {
+    return (await completeStudentOnboardingWithError(fullName: fullName)) == null;
+  }
+
+  /// Calls `/auth/student/onboarding`; allows staff/teacher roles (409) to access
+  /// learning features on Mobile without mutating their staff role, and returns an
+  /// error message only when the account itself is disabled/forbidden (403).
+  static Future<String?> completeStudentOnboardingWithError({String? fullName}) async {
     try {
       final response = await _dio.post(
         '/auth/student/onboarding',
         data: {'fullName': fullName?.trim().isNotEmpty == true ? fullName!.trim() : null},
       );
-      return response.statusCode == 200 || response.statusCode == 201;
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return null;
+      }
+      return null;
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      final data = e.response?.data;
+      String? serverMsg;
+      if (data is Map && data['message'] != null) {
+        serverMsg = data['message'].toString().trim();
+      }
+      final lower = (serverMsg ?? '').toLowerCase();
+      if (status == 403 || lower.contains('vô hiệu hóa') || lower.contains('banned')) {
+        if (serverMsg != null && serverMsg.isNotEmpty) {
+          return serverMsg;
+        }
+        return 'Tài khoản này đang bị tạm khóa hoặc vô hiệu hóa.';
+      }
+      // 409 (existing staff/teacher role) or backend offline: allow user into Mobile learning app.
+      return null;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -772,10 +798,27 @@ class ApiClient {
     return null;
   }
 
+  static Future<Map<String, dynamic>> useArenaHint() async {
+    try {
+      final response = await _dio.post('/student/economy/use-hint');
+      if (response.data is Map) {
+        return {'wallet': Map<String, dynamic>.from(response.data as Map)};
+      }
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      if (data is Map && data['message'] != null) {
+        return {'error': data['message'].toString()};
+      }
+      return {'error': 'Không thể dùng Gợi ý lúc này.'};
+    } catch (_) {}
+    return {'error': 'Không thể kết nối máy chủ.'};
+  }
+
   static Future<Map<String, dynamic>?> recordPvpResult({
     required bool isVictory,
     required bool isRankedMatch,
     bool isSurrender = false,
+    bool isDraw = false,
     String? roomCode,
     int? myScore,
   }) async {
@@ -784,6 +827,7 @@ class ApiClient {
         'isVictory': isVictory,
         'isRankedMatch': isRankedMatch,
         'isSurrender': isSurrender,
+        'isDraw': isDraw,
         if (roomCode != null && roomCode.isNotEmpty) 'roomCode': roomCode,
         if (myScore != null) 'myScore': myScore,
       });
@@ -934,6 +978,21 @@ class ApiClient {
     required String difficulty,
     int wagerGems = 0,
   }) async {
+    final res = await createPvpChallengeDetailed(
+      opponentId: opponentId,
+      gameMode: gameMode,
+      difficulty: difficulty,
+      wagerGems: wagerGems,
+    );
+    return res.data;
+  }
+
+  static Future<({Map<String, dynamic>? data, String? error})> createPvpChallengeDetailed({
+    required String opponentId,
+    required String gameMode,
+    required String difficulty,
+    int wagerGems = 0,
+  }) async {
     try {
       final response = await _dio.post('/student/friends/challenges', data: {
         'opponentId': opponentId,
@@ -942,25 +1001,91 @@ class ApiClient {
         'wagerGems': wagerGems,
       });
       if (response.data is Map) {
+        return (data: Map<String, dynamic>.from(response.data as Map), error: null);
+      }
+      return (data: null, error: 'Phản hồi tạo lời mời không hợp lệ.');
+    } on DioException catch (e) {
+      final respData = e.response?.data;
+      final serverMsg = (respData is Map && respData['message'] != null)
+          ? respData['message'].toString().trim()
+          : null;
+      return (
+        data: null,
+        error: (serverMsg != null && serverMsg.isNotEmpty)
+            ? serverMsg
+            : 'Không thể gửi lời mời thách đấu lúc này.',
+      );
+    } catch (_) {
+      return (data: null, error: 'Không thể kết nối máy chủ để gửi lời mời.');
+    }
+  }
+
+  static Future<Map<String, dynamic>?> respondPvpChallenge({
+    required String challengeId,
+    required bool accept,
+    String? reason,
+  }) async {
+    final res = await respondPvpChallengeDetailed(
+      challengeId: challengeId,
+      accept: accept,
+      reason: reason,
+    );
+    return res.data;
+  }
+
+  static Future<({Map<String, dynamic>? data, String? error})>
+      respondPvpChallengeDetailed({
+    required String challengeId,
+    required bool accept,
+    String? reason,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/student/friends/challenges/$challengeId/respond',
+        data: {
+          'accept': accept,
+          if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+        },
+      );
+      if (response.data is Map) {
+        return (data: Map<String, dynamic>.from(response.data as Map), error: null);
+      }
+      return (data: null, error: 'Phản hồi lời mời không hợp lệ.');
+    } on DioException catch (e) {
+      final respData = e.response?.data;
+      final serverMsg = (respData is Map && respData['message'] != null)
+          ? respData['message'].toString().trim()
+          : null;
+      return (
+        data: null,
+        error: (serverMsg != null && serverMsg.isNotEmpty)
+            ? serverMsg
+            : 'Không thể xử lý lời mời thách đấu lúc này.',
+      );
+    } catch (_) {
+      return (data: null, error: 'Không thể kết nối máy chủ.');
+    }
+  }
+
+  static Future<Map<String, dynamic>?> getPvpChallengeStatus(String challengeId) async {
+    try {
+      final response = await _dio.get('/student/friends/challenges/$challengeId');
+      if (response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
       }
     } catch (_) {}
     return null;
   }
 
-  static Future<Map<String, dynamic>?> respondPvpChallenge({
-    required String challengeId,
-    required bool accept,
-  }) async {
+  static Future<void> cancelPvpChallenge(String challengeId) async {
     try {
-      final response = await _dio.post(
-        '/student/friends/challenges/$challengeId/respond',
-        data: {'accept': accept},
-      );
-      if (response.data is Map) {
-        return Map<String, dynamic>.from(response.data as Map);
-      }
+      await _dio.post('/student/friends/challenges/$challengeId/cancel');
     } catch (_) {}
-    return null;
+  }
+
+  static Future<void> updatePresence(String activity) async {
+    try {
+      await _dio.post('/student/friends/presence', data: {'activity': activity});
+    } catch (_) {}
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -11,6 +12,7 @@ import '../../personalization/models/personalization_models.dart';
 import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
 import '../../personalization/services/learner_profile_service.dart';
 import '../models/friend_model.dart';
+import '../services/challenge_invite_watcher.dart';
 import '../services/friend_service.dart';
 import 'user_profile_modal.dart';
 
@@ -29,24 +31,41 @@ class _FriendsScreenState extends State<FriendsScreen>
   List<FriendModel> _searchResults = [];
   List<PvpChallengeInvite> _challenges = [];
   final TextEditingController _searchController = TextEditingController();
+  Timer? _statusRefreshTimer;
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    ChallengeInviteWatcher.instance.challengesNotifier.addListener(_onWatcherChallengesUpdated);
+    ChallengeInviteWatcher.instance.start();
     _loadData();
+    _statusRefreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _loadData(silent: true);
+    });
   }
 
   @override
   void dispose() {
+    _statusRefreshTimer?.cancel();
+    ChallengeInviteWatcher.instance.challengesNotifier.removeListener(_onWatcherChallengesUpdated);
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadData() async {
-    setState(() => _isLoading = true);
+  void _onWatcherChallengesUpdated() {
+    if (!mounted) return;
+    setState(() {
+      _challenges = ChallengeInviteWatcher.instance.challengesNotifier.value;
+    });
+  }
+
+  Future<void> _loadData({bool silent = false}) async {
+    if (!silent) {
+      setState(() => _isLoading = true);
+    }
     final friends = await FriendService.getFriends();
     final requests = await FriendService.getFriendRequests();
     final search = await FriendService.searchUsers(_searchController.text);
@@ -93,7 +112,9 @@ class _FriendsScreenState extends State<FriendsScreen>
 
   void _enterChallengeRoom(PvpChallengeInvite c) {
     final meId = AuthService.currentUser?.id;
-    final opponentName = c.challengerId == meId ? c.opponentName : c.challengerName;
+    final isChallenger = c.challengerId == meId;
+    final opponentId = isChallenger ? c.opponentId : c.challengerId;
+    final opponentName = isChallenger ? c.opponentName : c.challengerName;
     final diff = c.difficulty == 'HARD'
         ? GameDifficulty.hard
         : (c.difficulty == 'EASY' ? GameDifficulty.easy : GameDifficulty.medium);
@@ -104,7 +125,10 @@ class _FriendsScreenState extends State<FriendsScreen>
         builder: (_) => PvpArenaScreen(
           difficulty: diff,
           customRoomCode: c.roomCode,
+          customOpponentId: opponentId,
           customOpponentName: opponentName,
+          challengeId: c.id,
+          wagerGems: c.wagerGems,
         ),
       ),
     ).then((_) => _loadData());
@@ -254,24 +278,72 @@ class _FriendsScreenState extends State<FriendsScreen>
     );
   }
 
+  Future<void> _declineWithReasonSheet(PvpChallengeInvite c) async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Từ chối lời mời của ${c.challengerName}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Chọn lời nhắn phản hồi lịch sự để gửi cho đối thủ:',
+                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              ...ChallengeInviteWatcher.politeDeclineReasons.map(
+                (reason) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.chat_bubble_outline_rounded, color: AppColors.primary),
+                  title: Text(reason, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  onTap: () => Navigator.pop(ctx, reason),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await FriendService.respondChallenge(challengeId: c.id, accept: false, reason: chosen);
+    _loadData();
+  }
+
   Widget _buildChallengeCard(PvpChallengeInvite c) {
     final meId = AuthService.currentUser?.id;
     final isIncoming = c.opponentId == meId && c.status == 'PENDING';
     final isAccepted = c.status == 'ACCEPTED';
+    final isWager = c.wagerGems > 0;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7ED),
+        color: isWager ? const Color(0xFFECFEFF) : const Color(0xFFFFF7ED),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFFDBA74)),
+        border: Border.all(
+          color: isWager ? const Color(0xFF06B6D4) : const Color(0xFFFDBA74),
+          width: isWager ? 1.4 : 1.0,
+        ),
       ),
       child: Row(
         children: [
-          const CircleAvatar(
-            backgroundColor: Color(0xFFEA580C),
-            child: Icon(Icons.flash_on_rounded, color: Colors.white),
+          CircleAvatar(
+            backgroundColor: isWager ? const Color(0xFF0284C7) : const Color(0xFFEA580C),
+            child: Icon(
+              isWager ? Icons.diamond_rounded : Icons.flash_on_rounded,
+              color: Colors.white,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -280,40 +352,68 @@ class _FriendsScreenState extends State<FriendsScreen>
               children: [
                 Text(
                   isIncoming
-                      ? '${c.challengerName} thách đấu bạn!'
-                      : (isAccepted ? 'Trận đấu ${c.roomCode} đã sẵn sàng' : 'Đang chờ ${c.opponentName} nhận lời'),
+                      ? '${c.challengerName} ${isWager ? "thách đấu Cược ${c.wagerGems} 💎" : "thách đấu bạn!"}'
+                      : (isAccepted
+                          ? 'Trận đấu ${c.roomCode} đã sẵn sàng'
+                          : 'Đang chờ ${c.opponentName} nhận lời'),
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${c.gameMode} • ${c.difficulty}${c.wagerGems > 0 ? " • Cược 💎 ${c.wagerGems}" : " • Giao hữu"}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  '${c.gameMode} • ${c.difficulty}${isWager ? " • 💎 CƯỢC ${c.wagerGems} KIM CƯƠNG" : " • Giao hữu"}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isWager ? FontWeight.w700 : FontWeight.normal,
+                    color: isWager ? const Color(0xFF0E7490) : AppColors.textSecondary,
+                  ),
                 ),
               ],
             ),
           ),
           if (isIncoming) ...[
             IconButton(
+              tooltip: 'Chấp nhận đấu',
               icon: const Icon(Icons.check_circle_rounded, color: Color(0xFF059669), size: 28),
               onPressed: () async {
-                final updated = await FriendService.respondChallenge(challengeId: c.id, accept: true);
-                if (updated != null && mounted) {
-                  _enterChallengeRoom(updated);
+                final res = await FriendService.respondChallengeDetailed(
+                  challengeId: c.id,
+                  accept: true,
+                );
+                if (!mounted) return;
+                if (res.invite != null) {
+                  _enterChallengeRoom(res.invite!);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(res.error ?? 'Không thể tham gia trận đấu lúc này.'),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                  _loadData();
                 }
               },
             ),
             IconButton(
+              tooltip: 'Từ chối lịch sự',
               icon: const Icon(Icons.cancel_rounded, color: AppColors.textSecondary, size: 26),
-              onPressed: () async {
-                await FriendService.respondChallenge(challengeId: c.id, accept: false);
-                _loadData();
-              },
+              onPressed: () => _declineWithReasonSheet(c),
             ),
           ] else if (isAccepted)
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEA580C), foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: isWager ? const Color(0xFF0284C7) : const Color(0xFFEA580C),
+                foregroundColor: Colors.white,
+              ),
               onPressed: () => _enterChallengeRoom(c),
               child: const Text('Vào đấu'),
+            )
+          else
+            TextButton(
+              onPressed: () async {
+                await FriendService.cancelChallenge(c.id);
+                if (mounted) _loadData();
+              },
+              child: const Text('Hủy', style: TextStyle(color: AppColors.textSecondary)),
             ),
         ],
       ),
@@ -493,6 +593,27 @@ class _FriendsScreenState extends State<FriendsScreen>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (!friend.isAiCompanion) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        friend.isBusyInMatch
+                            ? '⚔️ Đang đấu trận khác (Bận)'
+                            : (friend.isBusyPracticing
+                                ? '🎙️ Đang luyện tập (Bận)'
+                                : (friend.isPresenceOnline ? '● Trực tuyến' : '○ Ngoại tuyến')),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: friend.isBusyInMatch
+                              ? const Color(0xFFDC2626)
+                              : (friend.isBusyPracticing
+                                  ? const Color(0xFFD97706)
+                                  : (friend.isPresenceOnline
+                                      ? const Color(0xFF059669)
+                                      : AppColors.textSecondary)),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

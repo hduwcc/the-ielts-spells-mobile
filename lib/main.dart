@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/config/app_config.dart';
+import 'core/services/app_navigation.dart';
 import 'core/services/audio_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/app_version/presentation/splash_screen.dart';
@@ -46,6 +47,7 @@ class IeltsSpellsMobileApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: AppNavigation.navigatorKey,
       title: 'The IELTS Spells',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
