@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/session_scope.dart';
+import '../../gamification/services/economy_service.dart';
 import '../../gamification/services/quest_service.dart';
 import '../../profile/services/user_profile_service.dart';
 
@@ -117,6 +118,10 @@ class PvpRankService {
         deltaPoints = 25;
         xpEarned = 15;
         note = 'Chiến thắng trận Xếp hạng (+25 Điểm Rank)!';
+      } else if (EconomyService.instance.current.rankShields > 0) {
+        deltaPoints = 0;
+        xpEarned = 5;
+        note = '🛡️ Khiên Bảo Vệ Rank đã giữ nguyên điểm RP cho bạn!';
       } else {
         deltaPoints = -10;
         xpEarned = 5;

@@ -76,8 +76,8 @@ class GameResultDialog extends StatelessWidget {
                     accent: c.warning,
                   ),
                   AppStatItem(
-                    label: 'Thưởng',
-                    value: '+10 💎',
+                    label: 'Kinh nghiệm',
+                    value: '+$xpEarned XP',
                     accent: c.info,
                   ),
                 ],

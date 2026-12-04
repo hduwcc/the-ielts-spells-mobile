@@ -5,6 +5,9 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_ui_kit.dart';
 import '../../gamification/services/quest_service.dart';
+import '../../personalization/models/personalization_models.dart';
+import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
+import '../../personalization/services/learner_profile_service.dart';
 import '../models/curated_vocab_models.dart';
 
 class CuratedStudySessionScreen extends StatefulWidget {
@@ -51,14 +54,22 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
   final TextEditingController _writeOwnController = TextEditingController();
   bool _writeOwnChecked = false;
   bool _writeOwnPassed = false;
+  String? _writeOwnFeedback;
   bool _showIdeaHint = false;
 
   // Session Completed
   bool _isSessionFinished = false;
 
+  void _onTextInputChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    _drillController.addListener(_onTextInputChanged);
+    _translateController.addListener(_onTextInputChanged);
+    _writeOwnController.addListener(_onTextInputChanged);
     for (final it in widget.items) {
       if (it.savedInNotebook) {
         _bookmarkedIds.add(it.id);
@@ -68,6 +79,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
 
   @override
   void dispose() {
+    _drillController.removeListener(_onTextInputChanged);
+    _translateController.removeListener(_onTextInputChanged);
+    _writeOwnController.removeListener(_onTextInputChanged);
     _drillController.dispose();
     _translateController.dispose();
     _writeOwnController.dispose();
@@ -120,6 +134,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
       _writeOwnController.clear();
       _writeOwnChecked = false;
       _writeOwnPassed = false;
+      _writeOwnFeedback = null;
       _showIdeaHint = false;
     });
   }
@@ -285,28 +300,114 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
       _writeOwnController.clear();
       _writeOwnChecked = false;
       _writeOwnPassed = false;
+      _writeOwnFeedback = null;
       _showIdeaHint = false;
     });
+  }
+
+  bool _containsTargetWordOrInflection(String sentenceLower, String baseTerm) {
+    final clean = baseTerm.trim().toLowerCase();
+    if (clean.isEmpty) return true;
+    final stem = clean.endsWith('e') && clean.length > 3
+        ? clean.substring(0, clean.length - 1)
+        : clean;
+    final pattern = RegExp(
+      '\\b(${RegExp.escape(clean)}(?:s|es|ed|ing)?|${RegExp.escape(stem)}(?:ed|ing|es))\\b',
+    );
+    return pattern.hasMatch(sentenceLower) || sentenceLower.contains(clean);
+  }
+
+  List<Map<String, String>> _diagnoseEnglishGrammar(String sentence) {
+    final issues = <Map<String, String>>[];
+    final lower = sentence.toLowerCase();
+
+    // 1. Plural subject paired with singular verb/auxiliary ("marks doesn't", "grades is", "they doesn't")
+    final pluralMismatch = RegExp(
+      r"\b(they|we|you|these|those|people|students|children|friends|books|marks|grades|scores|things|problems|results|skills|words|facts|[a-z]{3,}[^siu]s)\s+(doesn't|does\s+not|is|isn't|is\s+not|was|wasn't|was\s+not|has|hasn't)\b",
+    ).firstMatch(lower);
+    if (pluralMismatch != null) {
+      final subj = pluralMismatch.group(1) ?? '';
+      final verb = pluralMismatch.group(2) ?? '';
+      if (subj != 'this' && subj != 'his' && subj != 'news' && subj != 'always' && subj != 'perhaps') {
+        issues.add({
+          'token': '$subj $verb',
+          'explanation':
+              'Hòa hợp chủ ngữ – động từ: chủ ngữ số nhiều "$subj" phải đi với "don\'t / do not / are / were / have", không dùng "$verb".',
+        });
+      }
+    }
+
+    // 2. Pronoun "I" paired with is/are/doesn't or 3rd-person singular with don't/are
+    final iMismatch = RegExp(r"\bi\s+(is|isn't|are|aren't|doesn't|does\s+not)\b").firstMatch(lower);
+    if (iMismatch != null) {
+      issues.add({
+        'token': 'I ${iMismatch.group(1)}',
+        'explanation': 'Chủ ngữ "I" dùng với "am / don\'t / do not", không dùng "${iMismatch.group(1)}".',
+      });
+    }
+    final heSheItMismatch = RegExp(
+      r"\b(he|she|it)\s+(don't|do\s+not|are|aren't|were|weren't|have)\b",
+    ).firstMatch(lower);
+    if (heSheItMismatch != null) {
+      issues.add({
+        'token': '${heSheItMismatch.group(1)} ${heSheItMismatch.group(2)}',
+        'explanation':
+            'Ngôi thứ 3 số ít "${heSheItMismatch.group(1)}" phải đi với "doesn\'t / is / was / has".',
+      });
+    }
+
+    // 3. Broken comparative using "than" without comparative form ("matter than" instead of "matter as much as" / "more ... than")
+    if (RegExp(r'\bthan\b').hasMatch(lower)) {
+      final hasComparativeWord = RegExp(
+        r'\b(more|less|fewer|rather|other|better|worse|earlier|later|higher|lower|faster|slower|bigger|smaller|easier|harder|greater|larger|stronger|weaker|cheaper|richer|poorer|[a-z]+er)\b',
+      ).hasMatch(lower.split(RegExp(r'\bthan\b')).first);
+      if (!hasComparativeWord) {
+        issues.add({
+          'token': 'than',
+          'explanation':
+              'Cấu trúc so sánh chưa chuẩn với "than": nếu diễn đạt "không ... bằng", hãy dùng "not ... as much as" (hoặc thêm "more / -er" trước "than").',
+        });
+      }
+    }
+
+    return issues;
   }
 
   // Stage 3 Check
   void _checkWriteOwn() {
     final item = _currentItem;
-    if (item == null || _writeOwnController.text.trim().isEmpty) return;
+    final raw = _writeOwnController.text.trim();
+    if (item == null || raw.isEmpty) return;
 
-    final userText = _writeOwnController.text.toLowerCase();
-    final targetWord = item.term.toLowerCase();
-    final hasTarget = userText.contains(targetWord);
+    final lower = raw.toLowerCase();
+    final words = raw.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final hasTarget = _containsTargetWordOrInflection(lower, item.term);
+    final grammarIssues = _diagnoseEnglishGrammar(raw);
+
+    String? feedback;
+    bool passed = true;
+    if (!hasTarget) {
+      passed = false;
+      feedback = 'Đừng quên sử dụng từ "${item.term}" trong câu của bạn nhé!';
+    } else if (words.length < 4) {
+      passed = false;
+      feedback = 'Hãy viết thành câu hoàn chỉnh tối thiểu 4 từ có chủ ngữ và vị ngữ.';
+    } else if (grammarIssues.isNotEmpty) {
+      passed = false;
+      feedback = grammarIssues.first['explanation'];
+    } else {
+      feedback = 'Rất tốt! Câu đúng ngữ pháp và dùng chuẩn từ "${item.term}".';
+    }
 
     setState(() {
       _writeOwnChecked = true;
-      _writeOwnPassed = hasTarget;
+      _writeOwnPassed = passed;
+      _writeOwnFeedback = feedback;
     });
 
-    if (hasTarget) {
+    if (passed) {
       AudioService.playSuccess();
       HapticService.medium();
-      // Mark as mastered in background
       ApiClient.updateCuratedProgress(
         deckId: widget.deckId,
         itemId: item.id,
@@ -324,25 +425,38 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     if (item == null ||
         !_translateChecked ||
         _translateController.text.trim().isEmpty) {
-      return {'mistakes': <Map<String, String>>[], 'corrected': ''};
+      return {'mistakes': <Map<String, String>>[], 'corrected': '', 'isExactOrClose': false};
     }
 
     final userText = _translateController.text.trim();
     final modelText = _activeTranslateExercise.en.trim();
-    final term = item.term.toLowerCase();
     final userLower = userText.toLowerCase();
+    final modelLower = modelText.toLowerCase();
 
-    List<Map<String, String>> mistakes = [];
+    final List<Map<String, String>> mistakes = [];
 
-    // 1. Missing target term
-    if (!userLower.contains(term)) {
+    // 1. Missing target term or its valid inflection
+    if (!_containsTargetWordOrInflection(userLower, item.term)) {
       mistakes.add({
         'token': item.term,
-        'explanation': 'Nhớ sử dụng từ trọng tâm "${item.term}" trong câu.',
+        'explanation': 'Thiếu từ trọng tâm "${item.term}" trong câu.',
       });
     }
 
-    // 2. Preposition check
+    // 2. Grammar & comparative structure checks (Subject-Verb agreement, broken "than")
+    mistakes.addAll(_diagnoseEnglishGrammar(userText));
+
+    // 3. Negation parity check (e.g. model uses "do not / doesn't / never" while learner omitted negation)
+    final modelHasNeg = RegExp(r"\b(not|n't|never|no)\b").hasMatch(modelLower);
+    final userHasNeg = RegExp(r"\b(not|n't|never|no)\b").hasMatch(userLower);
+    if (modelHasNeg && !userHasNeg) {
+      mistakes.add({
+        'token': 'not',
+        'explanation': 'Câu gốc mang nghĩa phủ định — bạn đang thiếu từ phủ định (not / don\'t / doesn\'t).',
+      });
+    }
+
+    // 4. Preposition & collocation checks
     if (item.chunk != null &&
         item.chunk!.contains(' to ') &&
         userLower.contains(' for ')) {
@@ -351,8 +465,6 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
         'explanation': 'Dùng giới từ "to" theo cấu trúc "${item.chunk}".',
       });
     }
-
-    // 3. Collocation check
     if (userLower.contains('do exercise')) {
       mistakes.add({
         'token': 'do exercise',
@@ -360,9 +472,44 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
       });
     }
 
+    // 5. Semantic closeness (honest feedback even when synonym like "marks" vs "grades" is used)
+    const synonyms = <String, String>{
+      'marks': 'grades',
+      'scores': 'grades',
+      'mark': 'grade',
+      'score': 'grade',
+      'genuine': 'real',
+      'true': 'real',
+      'significant': 'important',
+      'kids': 'children',
+    };
+    Set<String> extractContentTokens(String s) {
+      const stop = {'the', 'a', 'an', 'is', 'are', 'am', 'to', 'of', 'in', 'on', 'at', 'do', 'does', 'did', 'not'};
+      return s
+          .replaceAll(RegExp(r"[^\w\s']"), ' ')
+          .split(RegExp(r'\s+'))
+          .map((t) => synonyms[t] ?? t)
+          .where((t) => t.length > 1 && !stop.contains(t))
+          .toSet();
+    }
+
+    final userTokens = extractContentTokens(userLower);
+    final modelTokens = extractContentTokens(modelLower);
+    final overlap = modelTokens.isEmpty
+        ? 1.0
+        : userTokens.intersection(modelTokens).length / modelTokens.length;
+
+    if (mistakes.isEmpty && overlap < 0.45) {
+      mistakes.add({
+        'token': 'meaning',
+        'explanation': 'Nghĩa câu còn hơi lệch so với câu gợi ý — hãy đối chiếu cấu trúc mẫu bên dưới.',
+      });
+    }
+
     return {
       'mistakes': mistakes,
       'corrected': modelText,
+      'isExactOrClose': mistakes.isEmpty && overlap >= 0.75,
     };
   }
 
@@ -475,78 +622,128 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 ? 2
                 : 3;
 
-    return Container(
-      color: c.surface,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Column(
-        children: [
-          Row(
+    return ValueListenableBuilder<LearnerProfile>(
+      valueListenable: LearnerProfileService.instance.profileNotifier,
+      builder: (context, profile, _) {
+        final mentor = profile.mentor;
+        final stagePose = switch (_subStep) {
+          SubStep.flashcard => MascotPose.reading,
+          SubStep.dictation => _drillIsCorrect ? MascotPose.celebration : MascotPose.thinking,
+          SubStep.translate => _translateChecked ? MascotPose.encouraging : MascotPose.writing,
+          SubStep.writeOwn => _writeOwnChecked ? MascotPose.celebration : MascotPose.writing,
+        };
+        final stagePrompt = switch (_subStep) {
+          SubStep.flashcard => 'Nghe phát âm & ghi nhớ ngữ cảnh cùng ${mentor.name}!',
+          SubStep.dictation => _drillIsCorrect
+              ? 'Chuẩn chính tả rồi! Tiếp tục sang bước dịch câu nhé.'
+              : 'Nghe thật kỹ từng âm tiết và gõ lại từ vựng.',
+          SubStep.translate => 'Dịch tự nhiên sang tiếng Anh và dùng từ mục tiêu nhé.',
+          SubStep.writeOwn => 'Tự đặt 1 câu mang dấu ấn của riêng bạn nào!',
+        };
+
+        return Container(
+          color: c.surface,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Column(
             children: [
-              Text(
-                'Từ ${_currentIndex + 1} / ${widget.items.length}',
-                style: AppTypography.tabularStyle(
-                  TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: c.textPrimary,
+              Row(
+                children: [
+                  SpellieMascotWidget(
+                    kind: profile.mascotKind,
+                    pose: stagePose,
+                    size: 52,
+                    animateFloat: false,
                   ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Row(
-                  children: List.generate(widget.items.length, (idx) {
-                    final isDone = idx < _currentIndex;
-                    final isActive = idx == _currentIndex;
-                    return Expanded(
-                      child: Container(
-                        height: 5,
-                        margin: const EdgeInsets.symmetric(horizontal: 2),
-                        decoration: BoxDecoration(
-                          color: isDone
-                              ? c.success
-                              : isActive
-                                  ? c.primaryAction
-                                  : c.borderSoft,
-                          borderRadius: BorderRadius.circular(3),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              'Từ ${_currentIndex + 1} / ${widget.items.length}',
+                              style: AppTypography.tabularStyle(
+                                TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Row(
+                                children: List.generate(widget.items.length, (idx) {
+                                  final isDone = idx < _currentIndex;
+                                  final isActive = idx == _currentIndex;
+                                  return Expanded(
+                                    child: Container(
+                                      height: 5,
+                                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                                      decoration: BoxDecoration(
+                                        color: isDone
+                                            ? c.success
+                                            : isActive
+                                                ? c.primaryAction
+                                                : c.borderSoft,
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    );
-                  }),
-                ),
+                        const SizedBox(height: 4),
+                        Text(
+                          stagePrompt,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: mentor.accentColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  _buildStepperItem(
+                    c: c,
+                    stepNum: 1,
+                    label: 'Hiểu nghĩa',
+                    isActive: currentStepNum == 1,
+                    isDone: currentStepNum > 1,
+                  ),
+                  Icon(Icons.chevron_right_rounded, size: 16, color: c.textSoft),
+                  _buildStepperItem(
+                    c: c,
+                    stepNum: 2,
+                    label: 'Dịch câu',
+                    isActive: currentStepNum == 2,
+                    isDone: currentStepNum > 2,
+                  ),
+                  Icon(Icons.chevron_right_rounded, size: 16, color: c.textSoft),
+                  _buildStepperItem(
+                    c: c,
+                    stepNum: 3,
+                    label: 'Viết câu',
+                    isActive: currentStepNum == 3,
+                    isDone: false,
+                  ),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _buildStepperItem(
-                c: c,
-                stepNum: 1,
-                label: 'Hiểu nghĩa',
-                isActive: currentStepNum == 1,
-                isDone: currentStepNum > 1,
-              ),
-              Icon(Icons.chevron_right_rounded, size: 16, color: c.textSoft),
-              _buildStepperItem(
-                c: c,
-                stepNum: 2,
-                label: 'Dịch câu',
-                isActive: currentStepNum == 2,
-                isDone: currentStepNum > 2,
-              ),
-              Icon(Icons.chevron_right_rounded, size: 16, color: c.textSoft),
-              _buildStepperItem(
-                c: c,
-                stepNum: 3,
-                label: 'Viết câu',
-                isActive: currentStepNum == 3,
-                isDone: false,
-              ),
-            ],
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1284,6 +1481,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     final ex = _activeTranslateExercise;
     final analysis = _analyzeTranslation();
     final mistakes = analysis['mistakes'] as List<Map<String, String>>;
+    final bool isExactOrClose = analysis['isExactOrClose'] == true;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1489,8 +1687,10 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 Expanded(
                   child: Text(
                     mistakes.isNotEmpty
-                        ? 'Mình soát thấy ${mistakes.length} chỗ cần chỉnh - sửa lại cho bạn nè.'
-                        : 'Câu của bạn rất chuẩn xác! Tuyệt vời!',
+                        ? 'Mình soát thấy ${mistakes.length} lỗi cần chỉnh sửa bên dưới:'
+                        : (isExactOrClose
+                            ? 'Câu của bạn rất chuẩn xác! Tuyệt vời!'
+                            : 'Đúng ngữ pháp & sát nghĩa! Tham khảo thêm câu mẫu tự nhiên bên dưới.'),
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -1777,9 +1977,10 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    _writeOwnPassed
-                        ? 'Rất tốt! Bạn đã sử dụng thành công từ "${item.term}" trong câu của mình.'
-                        : 'Đừng quên sử dụng từ "${item.term}" trong câu của bạn nhé!',
+                    _writeOwnFeedback ??
+                        (_writeOwnPassed
+                            ? 'Rất tốt! Bạn đã sử dụng thành công từ "${item.term}" trong câu của mình.'
+                            : 'Đừng quên sử dụng từ "${item.term}" trong câu của bạn nhé!'),
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -1866,20 +2067,10 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Center(
-                child: Container(
-                  width: 90,
-                  height: 90,
-                  decoration: BoxDecoration(
-                    color: c.gold.withValues(alpha: 0.16),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(
-                    child: Icon(
-                      Icons.emoji_events_rounded,
-                      size: 52,
-                      color: c.gold,
-                    ),
-                  ),
+                child: SpellieMascotWidget(
+                  kind: LearnerProfileService.instance.current.mascotKind,
+                  pose: MascotPose.celebration,
+                  size: 116,
                 ),
               ),
               const SizedBox(height: 20),

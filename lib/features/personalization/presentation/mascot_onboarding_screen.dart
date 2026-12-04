@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/auth_service.dart';
@@ -58,6 +59,9 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
   int _placementIdx = 0;
   final List<int?> _placementAnswers =
       List<int?>.filled(LearnerProfileService.placementQuestions.length, null);
+  String? _levelResultDetail;
+  int _levelAnimSeed = 0;
+  bool _isCustomStudyTime = false;
   MascotPose _pose = MascotPose.greeting;
   final List<_OnboardingMessage> _messages = [];
   bool _isSaving = false;
@@ -170,20 +174,23 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
     _speakNpcLine(fullEn);
   }
 
-  void _selectGoal(LearningGoal goal) {
+  void _selectGoal(LearningGoal goal, {String? customTitle}) {
     HapticService.selection();
+    final displayTitle = (customTitle != null && customTitle.trim().isNotEmpty)
+        ? customTitle.trim()
+        : goal.title;
     const nextEn =
-        "Awesome! Roughly where is your current level? Pick one below or try a quick 6-question check.";
+        "Awesome! Roughly where is your current level? Self-select below or try a quick 6-question check.";
     setState(() {
       _goal = goal;
       _dialogueStep = 1;
       _pose = MascotPose.thinking;
-      _messages.add(_OnboardingMessage(isUser: true, en: goal.title));
+      _messages.add(_OnboardingMessage(isUser: true, en: displayTitle));
       _messages.add(
         const _OnboardingMessage(
           isUser: false,
           en: nextEn,
-          vi: "Tuyệt vời! Trình độ hiện tại của bạn đang ở khoảng nào? Chọn nhanh bên dưới hoặc làm bài test 6 câu (~60 giây) cùng mình nhé.",
+          vi: "Tuyệt vời! Bạn tự ước lượng trình độ hiện tại của mình đang ở khoảng nào? Nếu chưa chắc, bạn có thể thử 6 câu gợi ý nhanh (~60 giây) nhé.",
         ),
       );
     });
@@ -191,24 +198,27 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
     _speakNpcLine(nextEn);
   }
 
-  void _selectQuickLevel(CefrLevel cefr, String label) {
-    HapticService.selection();
+  void _selectQuickLevel(CefrLevel cefr, String label, {String? resultDetail}) {
+    HapticService.medium();
     final nextEn =
-        "Got it, level ${cefr.code}! Let's set your daily study time, reminder hour, and favorite mini-game.";
+        "Got it, starting at ${cefr.code}! Now let's personalize your daily pace, reminder time, and topics.";
     setState(() {
       _cefrLevel = cefr;
       _inQuickPlacement = false;
+      _levelResultDetail = resultDetail ?? 'Bạn đã chọn tự đánh giá: ${cefr.code}';
+      _levelAnimSeed++;
       _dialogueStep = 2;
-      _pose = MascotPose.speaking;
+      _pose = MascotPose.celebration;
       _messages.add(_OnboardingMessage(isUser: true, en: label));
       _messages.add(
         _OnboardingMessage(
           isUser: false,
           en: nextEn,
-          vi: "Đã rõ (${cefr.code})! Hãy chọn thời lượng mỗi ngày, giờ nhắc học vàng và mini-game khởi động yêu thích của bạn nhé.",
+          vi: "Đã ghi nhận mốc xuất phát ${cefr.code}! Giờ bạn chọn nhịp độ học, giờ nhắc phù hợp và chủ đề truyện bạn thích nhé.",
         ),
       );
     });
+    AudioService.playSuccess();
     _scrollToBottom();
     _speakNpcLine(nextEn);
   }
@@ -227,22 +237,38 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
 
   void _answerPlacement(int choiceIdx) {
     HapticService.selection();
-    setState(() {
-      _placementAnswers[_placementIdx] = choiceIdx;
-      if (_placementIdx < LearnerProfileService.placementQuestions.length - 1) {
+    if (_placementIdx < LearnerProfileService.placementQuestions.length - 1) {
+      setState(() {
+        _placementAnswers[_placementIdx] = choiceIdx;
         _placementIdx++;
-      } else {
-        final evaluated = LearnerProfileService.evaluatePlacement(_placementAnswers);
-        _selectQuickLevel(evaluated, 'Kết quả test nhanh: ${evaluated.code}');
+      });
+    } else {
+      _placementAnswers[_placementIdx] = choiceIdx;
+      int correctCount = 0;
+      for (int i = 0; i < LearnerProfileService.placementQuestions.length; i++) {
+        if (_placementAnswers[i] == LearnerProfileService.placementQuestions[i].correctIndex) {
+          correctCount++;
+        }
       }
-    });
+      final evaluated = LearnerProfileService.evaluatePlacement(_placementAnswers);
+      _selectQuickLevel(
+        evaluated,
+        'Ước lượng nhanh: $correctCount/${LearnerProfileService.placementQuestions.length} câu → ${evaluated.code}',
+        resultDetail: 'Hoàn thành $correctCount/${LearnerProfileService.placementQuestions.length} câu ước lượng → Đề xuất ${evaluated.code}',
+      );
+    }
   }
 
   void _confirmRoutineSchedule() {
     HapticService.medium();
-    final minutes = _dailyTargetXp == 50 ? '5 phút' : (_dailyTargetXp == 150 ? '15+ phút' : '10 phút');
-    const nextEn =
-        "Your personalized daily routine is ready! Complete these 3 quick steps each day to earn Gems and grow your streak.";
+    final minutes = _dailyTargetXp >= 200
+        ? '20+ phút'
+        : (_dailyTargetXp == 150
+            ? '15 phút'
+            : (_dailyTargetXp == 50 ? '5 phút' : '10 phút'));
+    final studentName = AuthService.currentUser?.fullName.split(' ').last ?? 'bạn';
+    final nextEn =
+        "Welcome to The IELTS Spells, $studentName! Your personalized daily routine is ready. Let's start strong together!";
     setState(() {
       _dialogueStep = 3;
       _pose = MascotPose.celebration;
@@ -256,7 +282,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
         _OnboardingMessage(
           isUser: false,
           en: nextEn,
-          vi: "Xong rồi! ${_mascotKind.displayName} đã dựng xong Lộ trình 3 chặng hằng ngày ($minutes/ngày • nhắc lúc $_preferredStudyTime) để bạn tích Kim cương & giữ chuỗi Streak!",
+          vi: "Chào mừng $studentName gia nhập The IELTS Spells! ${_mascotKind.displayName} đã sẵn sàng đồng hành cùng lộ trình $minutes/ngày (nhắc lúc $_preferredStudyTime) để bạn giữ chuỗi Streak!",
         ),
       );
     });
@@ -332,7 +358,13 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
         backgroundColor: _phase == 1 ? const Color(0xFF171418) : c.canvas,
         appBar: AppBar(
           backgroundColor: _phase == 1 ? const Color(0xFF171418) : c.canvas,
-          foregroundColor: _phase == 1 ? const Color(0xFFF5F0F3) : c.textPrimary,
+          foregroundColor: _phase == 1 ? Colors.white : c.textPrimary,
+          iconTheme: IconThemeData(color: _phase == 1 ? Colors.white : c.textPrimary),
+          titleTextStyle: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: _phase == 1 ? Colors.white : c.textPrimary,
+          ),
           elevation: 0,
           automaticallyImplyLeading: !widget.isMandatory,
           leading: !widget.isMandatory
@@ -949,74 +981,301 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
   }
 
   Widget _buildStep0GoalChips() {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: LearningGoal.values.map((g) {
-        return ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _mascotKind.subtleBg,
-            foregroundColor: _mascotKind.accentColor,
-            elevation: 0,
-            side: BorderSide(color: _mascotKind.accentColor.withOpacity(0.45)),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-          onPressed: () => _selectGoal(g),
-          icon: Icon(g.icon, size: 17),
-          label: Text(g.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-        );
-      }).toList(),
-    );
-  }
+    final c = AppColors.of(context);
+    final presetGoals = <(String label, IconData icon, LearningGoal goal)>[
+      ('Chinh phục IELTS Band 6.5 – 8.0+', Icons.school_rounded, LearningGoal.ielts),
+      ('Giao tiếp, Công việc & Phỏng vấn', Icons.forum_rounded, LearningGoal.communication),
+      ('Luyện Phát âm & Phản xạ Nói', Icons.record_voice_over_rounded, LearningGoal.communication),
+      ('Nâng nền tảng & Ôn thi Học kỳ / THPT', Icons.assignment_turned_in_rounded, LearningGoal.exam),
+    ];
 
-  Widget _buildStep1LevelChips() {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _levelChip(CefrLevel.a1, 'Mới bắt đầu (A1)'),
-        _levelChip(CefrLevel.a2, 'Cơ bản (A2)'),
-        _levelChip(CefrLevel.b1, 'Trung cấp (B1)'),
-        _levelChip(CefrLevel.b2, 'Trung cao (B2)'),
-        _levelChip(CefrLevel.c1, 'Nâng cao (C1)'),
-        ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _mascotKind.accentColor,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        for (final item in presetGoals) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _selectGoal(item.$3, customTitle: item.$1),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: c.isDark ? c.surfaceSoft : _mascotKind.accentColor.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: _mascotKind.accentColor.withOpacity(0.35)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(item.$2, size: 18, color: _mascotKind.accentColor),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        item.$1,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: c.isDark ? c.textPrimary : _mascotKind.accentColor,
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: _mascotKind.accentColor),
+                  ],
+                ),
+              ),
+            ),
           ),
-          onPressed: _startPlacementQuiz,
-          icon: const Icon(Icons.quiz_rounded, size: 17),
-          label: const Text('Chưa chắc → Test nhanh 6 câu (60s)'),
+        ],
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: c.textPrimary,
+            backgroundColor: c.isDark ? c.surfaceRaised : c.surfaceSoft,
+            side: BorderSide(color: c.border),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+          onPressed: _showCustomGoalSheet,
+          icon: Icon(Icons.edit_note_rounded, size: 19, color: _mascotKind.accentColor),
+          label: const Text(
+            'Mục tiêu khác (Du lịch, TOEIC, Từ vựng tự do...)',
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          ),
         ),
       ],
     );
   }
 
-  Widget _levelChip(CefrLevel level, String label) {
-    return OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        backgroundColor: Colors.white,
-        foregroundColor: AppColors.textPrimary,
-        side: BorderSide(color: _mascotKind.accentColor.withOpacity(0.45)),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+  Future<void> _showCustomGoalSheet() async {
+    final c = AppColors.of(context);
+    final controller = TextEditingController();
+    const quickCustomTags = [
+      ('Du lịch & Sinh sống nước ngoài', LearningGoal.communication),
+      ('Mở rộng từ vựng & Đọc sách tiếng Anh', LearningGoal.exam),
+      ('Bổ trợ nghe – đọc từ vựng cho TOEIC / Công việc', LearningGoal.communication),
+    ];
+
+    final picked = await showModalBottomSheet<({String label, LearningGoal goal})>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      onPressed: () => _selectQuickLevel(level, label),
-      child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(4)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Mục tiêu học tập khác của bạn',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'App sẽ điều phối truyện song ngữ, SRS và luyện nói theo đúng trình độ của bạn.',
+              style: TextStyle(fontSize: 12.5, color: c.textMuted),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: quickCustomTags.map((tag) {
+                return ActionChip(
+                  backgroundColor: c.surfaceSoft,
+                  side: BorderSide(color: c.border),
+                  label: Text(tag.$1, style: TextStyle(fontSize: 12.5, color: c.textPrimary)),
+                  onPressed: () => Navigator.pop(ctx, (label: tag.$1, goal: tag.$2)),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              style: TextStyle(color: c.textPrimary, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'Hoặc nhập ngắn gọn mục tiêu của bạn...',
+                hintStyle: TextStyle(color: c.textSoft, fontSize: 13),
+              ),
+              textInputAction: TextInputAction.done,
+              onSubmitted: (v) {
+                final clean = v.trim();
+                if (clean.isNotEmpty) {
+                  Navigator.pop(ctx, (label: clean, goal: LearningGoal.communication));
+                }
+              },
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _mascotKind.accentColor,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                final clean = controller.text.trim();
+                Navigator.pop(
+                  ctx,
+                  (
+                    label: clean.isNotEmpty ? clean : 'Học tiếng Anh mở rộng tự do',
+                    goal: LearningGoal.communication,
+                  ),
+                );
+              },
+              child: const Text('Xác nhận mục tiêu'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (picked != null && mounted) {
+      _selectGoal(picked.goal, customTitle: picked.label);
+    }
+  }
+
+  Widget _buildStep1LevelChips() {
+    final c = AppColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Tự đánh giá trình độ hiện tại (khuyên dùng):',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: c.textMuted,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _levelOptionTile(c, CefrLevel.a1, 'A1 · Mới bắt đầu', 'Biết ít từ vựng, câu đơn giản hàng ngày'),
+        _levelOptionTile(c, CefrLevel.a2, 'A2 · Cơ bản', 'Hiểu giao tiếp quen thuộc, đọc câu ngắn'),
+        _levelOptionTile(c, CefrLevel.b1, 'B1 · Trung cấp', 'Tương đương IELTS ~4.5 – 5.5'),
+        _levelOptionTile(c, CefrLevel.b2, 'B2 · Trung cao', 'Tương đương IELTS ~6.0 – 6.5'),
+        _levelOptionTile(c, CefrLevel.c1, 'C1 · Nâng cao', 'Tương đương IELTS ~7.0 – 8.0'),
+        const SizedBox(height: 6),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _mascotKind.accentColor,
+            backgroundColor: c.isDark ? c.surfaceRaised : c.surfaceSoft,
+            side: BorderSide(color: _mascotKind.accentColor.withOpacity(0.45)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          ),
+          onPressed: _startPlacementQuiz,
+          icon: const Icon(Icons.quiz_outlined, size: 17),
+          label: const Text(
+            'Chưa chắc? Thử 6 câu ước lượng nhanh (~60s)',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Mốc gợi ý ban đầu (kể cả C2 nếu đạt tối đa ở test) — bạn luôn đổi lại được bất cứ lúc nào.',
+          style: TextStyle(fontSize: 11.5, color: c.textSoft, height: 1.35),
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+  }
+
+  Widget _levelOptionTile(
+    AppSemanticColors c,
+    CefrLevel level,
+    String title,
+    String cue,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _selectQuickLevel(
+          level,
+          title,
+          resultDetail: 'Bạn tự đánh giá trình độ xuất phát: $title',
+        ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: c.isDark ? c.surfaceRaised : c.surfaceSoft,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: c.border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: _mascotKind.accentColor.withOpacity(c.isDark ? 0.22 : 0.12),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Center(
+                  child: Text(
+                    level.code,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: _mascotKind.accentColor,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      cue,
+                      style: TextStyle(fontSize: 11.5, color: c.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 18, color: c.textSoft),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
   Widget _buildInlinePlacementQuiz() {
+    final c = AppColors.of(context);
     final q = LearnerProfileService.placementQuestions[_placementIdx];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Kiểm tra nhanh ${_placementIdx + 1}/${LearnerProfileService.placementQuestions.length} (${q.cefr})',
+          'Ước lượng nhanh ${_placementIdx + 1}/${LearnerProfileService.placementQuestions.length} (${q.cefr})',
           style: TextStyle(fontWeight: FontWeight.bold, color: _mascotKind.accentColor, fontSize: 12.5),
         ),
         const SizedBox(height: 6),
-        Text(q.prompt, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+        Text(
+          q.prompt,
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: c.textPrimary),
+        ),
         const SizedBox(height: 10),
         ...List.generate(q.options.length, (i) {
           return Container(
@@ -1025,6 +1284,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
             child: OutlinedButton(
               style: OutlinedButton.styleFrom(
                 alignment: Alignment.centerLeft,
+                foregroundColor: c.textPrimary,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: () => _answerPlacement(i),
@@ -1037,6 +1297,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
   }
 
   Widget _buildStep2RoutineBuilder() {
+    final c = AppColors.of(context);
     const games = [
       ('SPEED_VOCAB', 'Speed Vocab'),
       ('COLLOCATION', 'Collocation Hunter'),
@@ -1044,39 +1305,153 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
       ('PVP', 'Đấu 1v1'),
     ];
     const studyTimes = ['07:30', '12:30', '19:30', '20:00', '21:00'];
+    final allCategoriesSelected =
+        LearnerProfile.availableStoryCategories.every(_favoriteCategories.contains);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Thời lượng luyện tập mỗi ngày:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+        // Prominent animated Level Result Highlight Badge so user never misses it!
+        TweenAnimationBuilder<double>(
+          key: ValueKey<int>(_levelAnimSeed),
+          tween: Tween<double>(begin: 0.88, end: 1.0),
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutBack,
+          builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  _mascotKind.accentColor.withOpacity(c.isDark ? 0.30 : 0.16),
+                  c.goldSoft.withOpacity(c.isDark ? 0.38 : 0.55),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: _mascotKind.accentColor, width: 1.4),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: _mascotKind.accentColor,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Center(
+                    child: Text(
+                      _cefrLevel.code,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.auto_awesome_rounded, size: 15, color: _mascotKind.accentColor),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              'Trình độ đã chốt: ${_cefrLevel.code}',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _levelResultDetail ?? _cefrLevel.label,
+                        style: TextStyle(fontSize: 11.5, color: c.textMuted, height: 1.3),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        Text(
+          'Thời lượng luyện tập mỗi ngày:',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: c.textPrimary),
+        ),
         const SizedBox(height: 8),
         Row(
           children: [
-            _timePill(50, '5 phút/ngày'),
-            const SizedBox(width: 8),
-            _timePill(100, '10 phút/ngày'),
-            const SizedBox(width: 8),
-            _timePill(150, '15+ phút/ngày'),
+            _timePill(50, '5 phút'),
+            const SizedBox(width: 6),
+            _timePill(100, '10 phút'),
+            const SizedBox(width: 6),
+            _timePill(150, '15 phút'),
+            const SizedBox(width: 6),
+            _timePill(200, '20+ phút'),
           ],
         ),
         const SizedBox(height: 14),
-        const Text('Giờ nhắc học cá nhân hằng ngày:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+        Text(
+          'Giờ nhắc học cá nhân hằng ngày:',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: c.textPrimary),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 6,
-          children: studyTimes.map((t) {
-            final picked = _preferredStudyTime == t;
-            return ChoiceChip(
-              label: Text('⏰ $t'),
-              selected: picked,
-              selectedColor: _mascotKind.subtleBg,
-              onSelected: (_) => setState(() => _preferredStudyTime = t),
-            );
-          }).toList(),
+          children: [
+            ...studyTimes.map((t) {
+              final picked = _preferredStudyTime == t && !_isCustomStudyTime;
+              return ChoiceChip(
+                avatar: Icon(
+                  Icons.schedule_rounded,
+                  size: 15,
+                  color: picked ? _mascotKind.accentColor : c.textMuted,
+                ),
+                label: Text(t),
+                selected: picked,
+                selectedColor: c.isDark ? c.accentSoft : _mascotKind.subtleBg,
+                onSelected: (_) => setState(() {
+                  _preferredStudyTime = t;
+                  _isCustomStudyTime = false;
+                }),
+              );
+            }),
+            if (_isCustomStudyTime && !studyTimes.contains(_preferredStudyTime))
+              ChoiceChip(
+                avatar: Icon(Icons.schedule_rounded, size: 15, color: _mascotKind.accentColor),
+                label: Text(_preferredStudyTime),
+                selected: true,
+                selectedColor: c.isDark ? c.accentSoft : _mascotKind.subtleBg,
+                onSelected: (_) => _pickCustomStudyTime(),
+              ),
+            ActionChip(
+              avatar: Icon(Icons.more_time_rounded, size: 16, color: _mascotKind.accentColor),
+              label: const Text('Giờ khác...'),
+              backgroundColor: c.isDark ? c.surfaceRaised : c.surfaceSoft,
+              side: BorderSide(color: c.border),
+              onPressed: _pickCustomStudyTime,
+            ),
+          ],
         ),
         const SizedBox(height: 14),
-        const Text('Mini-game ưu tiên khởi động mỗi ngày:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+        Text(
+          'Mini-game ưu tiên khởi động mỗi ngày:',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: c.textPrimary),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -1086,14 +1461,48 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
             return ChoiceChip(
               label: Text(g.$2),
               selected: picked,
-              selectedColor: _mascotKind.subtleBg,
+              selectedColor: c.isDark ? c.accentSoft : _mascotKind.subtleBg,
               onSelected: (_) => setState(() => _preferredGame = g.$1),
             );
           }).toList(),
         ),
         const SizedBox(height: 14),
-        const Text('Chủ đề truyện yêu thích:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Chủ đề truyện yêu thích:',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: c.textPrimary),
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                HapticService.selection();
+                setState(() {
+                  if (allCategoriesSelected) {
+                    _favoriteCategories = [LearnerProfile.availableStoryCategories.first];
+                  } else {
+                    _favoriteCategories =
+                        List<String>.from(LearnerProfile.availableStoryCategories);
+                  }
+                });
+              },
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              child: Text(
+                allCategoriesSelected ? 'Thu gọn' : 'Chọn tất cả (Đa dạng)',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: _mascotKind.accentColor,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
         Wrap(
           spacing: 6,
           runSpacing: 6,
@@ -1102,11 +1511,13 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
             return FilterChip(
               label: Text(cat, style: const TextStyle(fontSize: 12)),
               selected: picked,
-              selectedColor: _mascotKind.subtleBg,
+              selectedColor: c.isDark ? c.accentSoft : _mascotKind.subtleBg,
               onSelected: (v) {
                 setState(() {
                   if (v) {
-                    _favoriteCategories.add(cat);
+                    if (!_favoriteCategories.contains(cat)) {
+                      _favoriteCategories.add(cat);
+                    }
                   } else if (_favoriteCategories.length > 1) {
                     _favoriteCategories.remove(cat);
                   }
@@ -1118,7 +1529,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
         const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
-          child: ElevatedButton(
+          child: ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: _mascotKind.accentColor,
               foregroundColor: Colors.white,
@@ -1126,11 +1537,29 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
             onPressed: _confirmRoutineSchedule,
-            child: const Text('Tạo Lộ Trình & Lịch Nhắc ✨', style: TextStyle(fontWeight: FontWeight.bold)),
+            icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+            label: const Text('Tạo Lộ Trình & Lịch Nhắc', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ),
       ],
     );
+  }
+
+  Future<void> _pickCustomStudyTime() async {
+    final parts = _preferredStudyTime.split(':');
+    final initial = TimeOfDay(
+      hour: int.tryParse(parts.first) ?? 20,
+      minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
+    );
+    final picked = await showTimePicker(context: context, initialTime: initial);
+    if (picked == null || !mounted) return;
+    final formatted =
+        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    HapticService.selection();
+    setState(() {
+      _preferredStudyTime = formatted;
+      _isCustomStudyTime = true;
+    });
   }
 
   Widget _timePill(int targetVal, String label) {
@@ -1164,29 +1593,94 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
 
   Widget _buildStep3SummaryCard() {
     final c = AppColors.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final studentName = AuthService.currentUser?.fullName.split(' ').last ?? 'bạn';
+    return Stack(
+      clipBehavior: Clip.none,
       children: [
-        Text(
-          'Lộ trình hằng ngày (${_cefrLevel.code} • Nhắc lúc $_preferredStudyTime)',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _mascotKind.accentColor),
-        ),
-        const SizedBox(height: 10),
-        _routinePreviewRow(c, '1. Khởi động (+10 💎)', '${_gameLabel(_preferredGame)} cấp ${_cefrLevel.code}'),
-        _routinePreviewRow(c, '2. Đọc & Lưu từ (+10 💎)', '1 Truyện Song Ngữ (${_favoriteCategories.first})'),
-        _routinePreviewRow(c, '3. Phản xạ Nói (+10 💎)', 'Nói cùng ${_mascotKind.displayName} (${_accent.shortLabel})'),
-        _routinePreviewRow(c, 'Rương ngày 3/3', 'Nhận thêm +25 💎 để mua Khiên & Trang bị!'),
-        const SizedBox(height: 14),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: c.success,
-              foregroundColor: Colors.white,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Animated Welcome Celebration Header
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0.9, end: 1.0),
+              duration: const Duration(milliseconds: 500),
+              curve: Curves.elasticOut,
+              builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      _mascotKind.accentColor,
+                      c.primaryAction,
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.18),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.celebration_rounded, color: Colors.white, size: 22),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Chào mừng $studentName gia nhập!',
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            'Lộ trình ${_cefrLevel.code} · Nhắc lúc $_preferredStudyTime đã sẵn sàng',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.white.withOpacity(0.88),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            onPressed: _isSaving ? null : _finishOnboarding,
-            icon: const Icon(Icons.rocket_launch_rounded),
-            label: Text(_isSaving ? 'Đang lưu...' : 'Bắt đầu ngay cùng ${_mascotKind.displayName}'),
+            _routinePreviewRow(c, '1. Khởi động (+10 Kim cương)', '${_gameLabel(_preferredGame)} cấp ${_cefrLevel.code}'),
+            _routinePreviewRow(c, '2. Đọc & Lưu từ (+10 Kim cương)', '1 Truyện Song Ngữ (${_favoriteCategories.first})'),
+            _routinePreviewRow(c, '3. Phản xạ Nói (+10 Kim cương)', 'Nói cùng ${_mascotKind.displayName} (${_accent.shortLabel})'),
+            _routinePreviewRow(c, 'Rương ngày 3/3', 'Nhận thêm +25 Kim cương để mua Khiên & Trang bị!'),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: c.success,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: _isSaving ? null : _finishOnboarding,
+                icon: const Icon(Icons.rocket_launch_rounded),
+                label: Text(_isSaving ? 'Đang lưu...' : 'Bắt đầu ngay cùng ${_mascotKind.displayName}'),
+              ),
+            ),
+          ],
+        ),
+        // Non-blocking decorative celebration burst over top corners
+        const Positioned.fill(
+          child: IgnorePointer(
+            child: _CelebrationBurstOverlay(),
           ),
         ),
       ],
@@ -1215,4 +1709,74 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
       ),
     );
   }
+}
+
+class _CelebrationBurstOverlay extends StatefulWidget {
+  const _CelebrationBurstOverlay();
+
+  @override
+  State<_CelebrationBurstOverlay> createState() => _CelebrationBurstOverlayState();
+}
+
+class _CelebrationBurstOverlayState extends State<_CelebrationBurstOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (_, __) => CustomPaint(
+        painter: _BurstConfettiPainter(progress: _controller.value),
+      ),
+    );
+  }
+}
+
+class _BurstConfettiPainter extends CustomPainter {
+  final double progress;
+
+  const _BurstConfettiPainter({required this.progress});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0 || progress >= 1) return;
+    final opacity = (1.0 - progress).clamp(0.0, 1.0);
+    const palette = [
+      Color(0xFFF4C430),
+      Color(0xFFBD4F70),
+      Color(0xFF318867),
+      Color(0xFF3B82F6),
+    ];
+    final origin = Offset(size.width * 0.5, 24);
+    for (int i = 0; i < 16; i++) {
+      final angle = (-math.pi * 0.9) + (i / 15) * (math.pi * 0.8);
+      final dist = 28 + progress * (60 + (i % 4) * 18);
+      final dx = origin.dx + math.cos(angle) * dist * 1.4;
+      final dy = origin.dy + math.sin(angle).abs() * dist * 0.45 + progress * 24;
+      final paint = Paint()
+        ..color = palette[i % palette.length].withOpacity(opacity * 0.9)
+        ..style = PaintingStyle.fill;
+      canvas.drawCircle(Offset(dx, dy), 3.2 - progress * 1.4, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BurstConfettiPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }

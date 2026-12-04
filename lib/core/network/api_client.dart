@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../features/personalization/services/learning_memory_service.dart';
 import '../config/app_config.dart';
 import '../services/auth_service.dart';
 import 'mock_data.dart';
@@ -184,7 +185,7 @@ class ApiClient {
           'enrolledCourseName': courseName,
           'studentName': profile?['fullName'] ?? AuthService.currentUser?.fullName ?? 'Học viên',
           'studentCode': profile?['studentCode'] ?? AuthService.currentUser?.studentCode,
-          'targetBand': (profile?['targetBand'] as num?)?.toDouble() ?? AuthService.currentUser?.targetBand ?? 7.0,
+          'targetBand': (profile?['targetBand'] as num?)?.toDouble() ?? AuthService.currentUser?.targetBand,
           'unreadNotificationsCount': 0,
           'dueSrsCount': 0,
         };
@@ -212,7 +213,7 @@ class ApiClient {
       'enrolledCourseName': currentUser?.enrolledCourseName,
       'studentName': currentUser?.fullName ?? 'Học viên',
       'studentCode': currentUser?.studentCode,
-      'targetBand': currentUser?.targetBand ?? 7.0,
+      'targetBand': currentUser?.targetBand,
       'unreadNotificationsCount': 0,
       'dueSrsCount': 0,
     };
@@ -407,7 +408,8 @@ class ApiClient {
       });
     } catch (_) {}
 
-    // Persist real XP and maintain streak in local storage & active UserModel
+    // Persist real XP, study duration, and maintain streak in local storage & active UserModel
+    await LearningMemoryService.instance.recordStudyDurationSeconds(timeSpentSeconds);
     await AuthService.addEarnedXpAndRecordStreak(xpEarned);
 
     return {
@@ -472,6 +474,9 @@ class ApiClient {
         if (transcript.isEmpty) {
           throw Exception('Máy chủ AI không nhận diện được giọng nói trong bản ghi âm.');
         }
+        await LearningMemoryService.instance.recordStudyDurationSeconds(
+          durationSeconds > 0 ? durationSeconds : 15,
+        );
         await AuthService.addEarnedXpAndRecordStreak(AppConfig.xpPerSpeakingAttempt);
         try {
           await _dio.post('/student/portal/activity', data: {
@@ -770,6 +775,24 @@ class ApiClient {
       }
     } catch (_) {}
     return null;
+  }
+
+  static Future<Map<String, dynamic>> claimAchievementReward(String milestoneId) async {
+    try {
+      final response = await _dio.post(
+        '/student/economy/achievements/claim',
+        data: {'milestoneId': milestoneId},
+      );
+      if (response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      if (data is Map && data['message'] != null) {
+        return {'error': data['message'].toString()};
+      }
+    } catch (_) {}
+    return {'offline': true};
   }
 
   static Future<Map<String, dynamic>> buyShopItem(String itemId) async {

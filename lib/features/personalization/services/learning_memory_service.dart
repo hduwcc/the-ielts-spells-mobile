@@ -10,8 +10,10 @@ class LearningMemoryService {
 
   static const String _weakWordsBase = 'weak_words_vault_v1';
   static const String _skillStatsBase = 'skill_accuracy_stats_v1';
+  static const String _studySecondsBase = 'mobile_daily_study_seconds_v1';
   static String get _weakWordsKey => SessionScope.scopedKey(_weakWordsBase);
   static String get _skillStatsKey => SessionScope.scopedKey(_skillStatsBase);
+  static String get _studySecondsKey => SessionScope.scopedKey(_studySecondsBase);
   static const int _maxStoredEntries = 150;
 
   final ValueNotifier<int> revisionNotifier = ValueNotifier<int>(0);
@@ -40,9 +42,17 @@ class LearningMemoryService {
     revisionNotifier.value++;
   }
 
+  static bool isVocabReviewEntry(WeakWordEntry e) {
+    if (e.source.toUpperCase() == 'GRAMMAR') return false;
+    final m = e.meaningVi.trim();
+    if (m.isEmpty || m == 'Cụm từ cố định (Collocation)') return false;
+    if (e.word.contains('→')) return false;
+    return true;
+  }
+
   Future<List<WeakWordEntry>> getActiveWeakWords({int limit = 30}) async {
     final all = await getAllEntries();
-    final active = all.where((e) => !e.isResolved).toList()
+    final active = all.where((e) => !e.isResolved && isVocabReviewEntry(e)).toList()
       ..sort((a, b) {
         final m = b.mistakeCount.compareTo(a.mistakeCount);
         if (m != 0) return m;
@@ -95,24 +105,28 @@ class LearningMemoryService {
     await _incrementSkillStats(source: source, isCorrect: false);
   }
 
-  Future<void> recordCorrect({
+  Future<bool> recordCorrect({
     required String word,
     required String source,
   }) async {
+    bool graduatedNow = false;
     final cleanWord = word.trim();
     if (cleanWord.isNotEmpty) {
       final list = List<WeakWordEntry>.from(await getAllEntries());
       final idx = list.indexWhere((e) => e.word.toLowerCase() == cleanWord.toLowerCase());
       if (idx >= 0) {
         final old = list[idx];
-        list[idx] = old.copyWith(
+        final updated = old.copyWith(
           streakCorrect: old.streakCorrect + 1,
           updatedAt: DateTime.now(),
         );
+        graduatedNow = !old.isResolved && updated.isResolved;
+        list[idx] = updated;
         await _saveEntries(list);
       }
     }
     await _incrementSkillStats(source: source, isCorrect: true);
+    return graduatedNow;
   }
 
   /// Adds words looked up / saved from stories so Smart Review surfaces them too.
@@ -162,6 +176,15 @@ class LearningMemoryService {
     return const SkillStats();
   }
 
+  /// Records skill accuracy without adding non-vocabulary phrases (Grammar / Collocation match errors)
+  /// to the Vocabulary Meaning review deck.
+  Future<void> recordSkillAttempt({
+    required String source,
+    required bool isCorrect,
+  }) async {
+    await _incrementSkillStats(source: source, isCorrect: isCorrect);
+  }
+
   Future<void> _incrementSkillStats({
     required String source,
     required bool isCorrect,
@@ -201,11 +224,62 @@ class LearningMemoryService {
     await prefs.setString(_skillStatsKey, jsonEncode(next.toJson()));
   }
 
-  /// Clears stored weak words and skill stats on sign-out to prevent cross-account bleed.
+  static String _dateKey(DateTime dt) =>
+      '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
+  /// Records actual study session seconds for today (scoped per active account)
+  /// so Mobile Mini-Games, Stories, Smart Review, and Speaking reflect on Analytics immediately.
+  Future<void> recordStudyDurationSeconds(int seconds) async {
+    if (seconds <= 0) return;
+    final prefs = await SharedPreferences.getInstance();
+    final map = await _readStudySecondsMap(prefs);
+    final todayKey = _dateKey(DateTime.now());
+    map[todayKey] = (map[todayKey] ?? 0) + seconds;
+
+    final cutoff = DateTime.now().subtract(const Duration(days: 30));
+    map.removeWhere((k, _) {
+      final parsed = DateTime.tryParse(k);
+      return parsed == null || parsed.isBefore(cutoff);
+    });
+    await prefs.setString(_studySecondsKey, jsonEncode(map));
+    revisionNotifier.value++;
+  }
+
+  Future<Map<String, int>> getDailyStudySecondsLast7Days() async {
+    final prefs = await SharedPreferences.getInstance();
+    final map = await _readStudySecondsMap(prefs);
+    final now = DateTime.now();
+    final todayOnly = DateTime(now.year, now.month, now.day);
+    final result = <String, int>{};
+    for (int i = 0; i < 7; i++) {
+      final key = _dateKey(todayOnly.subtract(Duration(days: i)));
+      if (map.containsKey(key) && map[key]! > 0) {
+        result[key] = map[key]!;
+      }
+    }
+    return result;
+  }
+
+  Future<Map<String, int>> _readStudySecondsMap(SharedPreferences prefs) async {
+    final raw = prefs.getString(_studySecondsKey);
+    if (raw == null || raw.isEmpty) return <String, int>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return decoded.map(
+          (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0),
+        );
+      }
+    } catch (_) {}
+    return <String, int>{};
+  }
+
+  /// Clears stored weak words, study durations, and skill stats on sign-out to prevent cross-account bleed.
   Future<void> clearAll() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_weakWordsKey);
     await prefs.remove(_skillStatsKey);
+    await prefs.remove(_studySecondsKey);
     revisionNotifier.value++;
   }
 }

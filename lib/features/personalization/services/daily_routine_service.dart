@@ -36,10 +36,26 @@ class DailyRoutineService {
     final key = _storageKey(stepKey);
     final wasDone = prefs.getBool(key) ?? false;
     await prefs.setBool(key, true);
+    if (stepKey.toUpperCase() == 'SPEAK') {
+      final uid = AuthService.currentUser?.id.trim();
+      final scope = (uid != null && uid.isNotEmpty) ? uid : 'guest';
+      final countKey = 'speaking_sessions_total_$scope';
+      final prev = prefs.getInt(countKey) ?? 0;
+      await prefs.setInt(countKey, prev + 1);
+    }
     if (!wasDone) {
       await EconomyService.instance.claimRoutineReward(stepKey);
     }
     revisionNotifier.value++;
+  }
+
+  Future<int> getTotalSpeakingCompletions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final uid = AuthService.currentUser?.id.trim();
+    final scope = (uid != null && uid.isNotEmpty) ? uid : 'guest';
+    final count = prefs.getInt('speaking_sessions_total_$scope') ?? 0;
+    final doneToday = prefs.getBool(_storageKey('SPEAK')) ?? false;
+    return (doneToday && count == 0) ? 1 : count;
   }
 
   Future<List<DailyRoutineStep>> getTodayRoutine(

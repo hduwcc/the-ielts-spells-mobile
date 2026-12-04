@@ -58,14 +58,23 @@ class _SpellieMascotWidgetState extends State<SpellieMascotWidget>
     super.dispose();
   }
 
-  String? _badgeForSkin(String? skinId) {
+  String? _badgeAssetForSkin(String? skinId) =>
+      ShopItem.defaultImageAssetFor(skinId ?? '');
+
+  Color? _auraColorForSkin(String? skinId) {
     switch (skinId) {
       case 'SCHOLAR_HAT':
-        return '🎓';
-      case 'CROWN_85':
-        return '👑';
+        return const Color(0xFF0D9488);
       case 'FLAME_CAPE':
-        return '✨';
+        return const Color(0xFF4F46E5);
+      case 'CYBER_VISOR':
+        return const Color(0xFF0284C7);
+      case 'CROWN_85':
+        return const Color(0xFFD97706);
+      case 'WING_AURA':
+        return const Color(0xFF9333EA);
+      case 'ARCHMAGE_ROBE':
+        return const Color(0xFFBE185D);
       default:
         return null;
     }
@@ -73,12 +82,14 @@ class _SpellieMascotWidgetState extends State<SpellieMascotWidget>
 
   @override
   Widget build(BuildContext context) {
+    // Future hook: when full dressed-up sprites are added for Spellie/Ignis, swap assetPath here per equipped skin.
     final assetPath = MascotAssets.pathFor(widget.kind, widget.pose);
     return ValueListenableBuilder<EconomyWallet>(
       valueListenable: EconomyService.instance.walletNotifier,
       builder: (context, wallet, _) {
         final activeSkin = widget.equippedSkinOverride ?? wallet.equippedSkin;
-        final badge = _badgeForSkin(activeSkin);
+        final badgeAsset = _badgeAssetForSkin(activeSkin);
+        final auraColor = _auraColorForSkin(activeSkin);
 
         Widget img = AnimatedSwitcher(
           duration: const Duration(milliseconds: 240),
@@ -106,15 +117,22 @@ class _SpellieMascotWidgetState extends State<SpellieMascotWidget>
           ),
         );
 
-        if (activeSkin == 'FLAME_CAPE' && widget.size >= 48) {
+        if (auraColor != null && widget.size >= 40) {
           img = Container(
             padding: const EdgeInsets.all(2),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  auraColor.withOpacity(0.18),
+                  auraColor.withOpacity(0.03),
+                  Colors.transparent,
+                ],
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: widget.kind.accentColor.withOpacity(0.28),
-                  blurRadius: 12,
+                  color: auraColor.withOpacity(0.28),
+                  blurRadius: widget.size * 0.18,
                   spreadRadius: 1,
                 ),
               ],
@@ -123,27 +141,41 @@ class _SpellieMascotWidgetState extends State<SpellieMascotWidget>
           );
         }
 
-        if (badge != null && widget.size >= 44) {
+        if (badgeAsset != null && widget.size >= 40) {
+          final emblemSize = (widget.size * 0.34).clamp(16.0, 38.0);
           img = Stack(
             clipBehavior: Clip.none,
             children: [
               img,
               Positioned(
-                top: -2,
-                right: -2,
+                top: -3,
+                right: -3,
                 child: Container(
+                  width: emblemSize,
+                  height: emblemSize,
                   padding: const EdgeInsets.all(2),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     shape: BoxShape.circle,
-                    border: Border.all(color: widget.kind.accentColor.withOpacity(0.4)),
+                    border: Border.all(
+                      color: (auraColor ?? widget.kind.accentColor)
+                          .withOpacity(0.55),
+                      width: 1.4,
+                    ),
                     boxShadow: const [
-                      BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 1)),
+                      BoxShadow(
+                        color: Colors.black12,
+                        blurRadius: 5,
+                        offset: Offset(0, 2),
+                      ),
                     ],
                   ),
-                  child: Text(
-                    badge,
-                    style: TextStyle(fontSize: (widget.size * 0.2).clamp(10, 18)),
+                  child: Image.asset(
+                    badgeAsset,
+                    fit: BoxFit.contain,
+                    cacheWidth: 96,
+                    cacheHeight: 96,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                   ),
                 ),
               ),

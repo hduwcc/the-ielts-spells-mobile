@@ -37,7 +37,8 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
   List<CollocationPair> _allPairs = [];
   bool _isLoadingDeck = true;
 
-  List<_CollocationCard> _activeCards = [];
+  List<_CollocationCard> _leftCards = [];
+  List<_CollocationCard> _rightCards = [];
   final Map<String, CollocationPair> _pairLookup = {};
   _CollocationCard? _selectedCard;
   int _pairRoundIndex = 0;
@@ -81,7 +82,8 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
 
   void _loadNewCardSet() {
     if (_allPairs.isEmpty) return;
-    final List<_CollocationCard> cards = [];
+    final List<_CollocationCard> leftList = [];
+    final List<_CollocationCard> rightList = [];
     const int pairsPerRound = 4;
     final int len = _allPairs.length;
     final int startIdx = (_pairRoundIndex * pairsPerRound) % len;
@@ -104,22 +106,24 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
       final uid = '${_pairRoundIndex}_$i';
       final pId = 'P_$uid';
       _pairLookup[pId] = pair;
-      cards.add(_CollocationCard(
+      leftList.add(_CollocationCard(
         id: 'L_$uid',
         text: pair.left,
         isLeft: true,
         pairId: pId,
       ));
-      cards.add(_CollocationCard(
+      rightList.add(_CollocationCard(
         id: 'R_$uid',
         text: pair.right,
         isLeft: false,
         pairId: pId,
       ));
     }
-    cards.shuffle();
+    leftList.shuffle();
+    rightList.shuffle();
     setState(() {
-      _activeCards = cards;
+      _leftCards = leftList;
+      _rightCards = rightList;
       _selectedCard = null;
       _pairRoundIndex++;
     });
@@ -181,7 +185,7 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
       });
 
       // Check if all cards in this round matched
-      if (_activeCards.every((c) => c.isMatched)) {
+      if (_leftCards.every((c) => c.isMatched) && _rightCards.every((c) => c.isMatched)) {
         HapticService.heavy();
         Future.delayed(const Duration(milliseconds: 300), () {
           if (mounted && _secondsRemaining > 0) {
@@ -190,13 +194,10 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
         });
       }
     } else {
-      // Mismatched
-      final wrongPair = _pairLookup[_selectedCard!.pairId];
-      LearningMemoryService.instance.recordMistake(
-        word: wrongPair != null ? '${wrongPair.left} ${wrongPair.right}' : _selectedCard!.text,
-        meaningVi: 'Cụm từ cố định (Collocation)',
+      // Mismatched — record skill stat without polluting Vocab meaning quizzes
+      LearningMemoryService.instance.recordSkillAttempt(
         source: 'COLLOCATION',
-        cefr: _activeCefr.code,
+        isCorrect: false,
       );
       AudioService.playError();
       HapticService.error();
@@ -402,59 +403,64 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
                       ),
                       const SizedBox(height: 16),
                       Expanded(
-                        child: GridView.builder(
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                            childAspectRatio: 2.2,
-                          ),
-                          itemCount: _activeCards.length,
-                          itemBuilder: (context, index) {
-                            final card = _activeCards[index];
-                            final isSelected = _selectedCard?.id == card.id;
-
-                            if (card.isMatched) {
-                              return Container(
-                                decoration: BoxDecoration(
-                                  color: c.success.withValues(alpha: 0.10),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(color: c.success.withValues(alpha: 0.35)),
-                                ),
-                                child: Center(
-                                  child: Icon(Icons.check_circle_rounded, color: c.success, size: 28),
-                                ),
-                              );
-                            }
-
-                            return GestureDetector(
-                              onTap: () => _onCardTap(card),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: isSelected ? c.accentSoft : c.surface,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: isSelected ? c.accentStrong : c.borderCard,
-                                    width: isSelected ? 2 : 1,
-                                  ),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    card.text,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                                      color: isSelected ? c.accentStrong : c.textPrimary,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Text(
+                                      'CỘT TRÁI · ĐẦU CỤM',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: c.primaryAction,
+                                        letterSpacing: 0.4,
+                                      ),
                                     ),
                                   ),
-                                ),
+                                  for (final card in _leftCards)
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(bottom: 10),
+                                        child: _buildHalfCard(c, card),
+                                      ),
+                                    ),
+                                ],
                               ),
-                            );
-                          },
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Text(
+                                      'CỘT PHẢI · ĐUÔI CỤM',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: c.accentStrong,
+                                        letterSpacing: 0.4,
+                                      ),
+                                    ),
+                                  ),
+                                  for (final card in _rightCards)
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(bottom: 10),
+                                        child: _buildHalfCard(c, card),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -462,6 +468,49 @@ class _CollocationHunterScreenState extends State<CollocationHunterScreen> {
                 ),
               ),
             ),
+    );
+  }
+
+  Widget _buildHalfCard(AppSemanticColors c, _CollocationCard card) {
+    final isSelected = _selectedCard?.id == card.id;
+    if (card.isMatched) {
+      return Container(
+        decoration: BoxDecoration(
+          color: c.success.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: c.success.withValues(alpha: 0.35)),
+        ),
+        child: Center(
+          child: Icon(Icons.check_circle_rounded, color: c.success, size: 28),
+        ),
+      );
+    }
+
+    return GestureDetector(
+      onTap: () => _onCardTap(card),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? c.accentSoft : c.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isSelected ? c.accentStrong : (c.isDark ? c.borderSubtle : c.borderCard),
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Center(
+          child: Text(
+            card.text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+              color: isSelected ? c.accentStrong : c.textPrimary,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

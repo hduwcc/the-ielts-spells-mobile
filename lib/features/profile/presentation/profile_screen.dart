@@ -464,7 +464,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 items: [
                   AppStatItem(
                     label: 'Mục tiêu',
-                    value: 'Band ${user?.targetBand.toStringAsFixed(1) ?? '7.0'}',
+                    value: user?.targetBand != null
+                        ? 'Band ${user!.targetBand!.toStringAsFixed(1)}'
+                        : 'Chưa đặt',
                     accent: c.accentStrong,
                   ),
                   AppStatItem(
@@ -581,7 +583,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         leading: SpellieMascotWidget(
                           kind: mentor.mascotKind,
                           pose: MascotPose.idle,
-                          size: 34,
+                          size: 46,
                           animateFloat: false,
                         ),
                         title: 'Lộ trình ${profile.cefrLevel.name.toUpperCase()} • ${profile.goal.shortLabel}',
@@ -841,6 +843,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           final ownedTitles = wallet.catalog
               .where((item) => item.category == 'TITLE' && wallet.ownedItems.contains(item.id))
               .toList();
+          final ownedExclusiveTitles = EconomyWallet.achievementExclusiveTitles.entries
+              .where((entry) => wallet.ownedItems.contains(entry.key))
+              .toList();
           final ownedSkins = wallet.catalog
               .where((item) => item.category == 'SKIN' && wallet.ownedItems.contains(item.id))
               .toList();
@@ -863,14 +868,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Text(
-                    'Trang bị Danh hiệu & Phụ kiện',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Danh hiệu được trang bị sẽ hiển thị ngay dưới tên bạn với Bạn bè và trên Bảng xếp hạng.',
-                    style: TextStyle(fontSize: 12.5, color: c.textMuted),
+                  Row(
+                    children: [
+                      ValueListenableBuilder<LearnerProfile>(
+                        valueListenable: LearnerProfileService.instance.profileNotifier,
+                        builder: (_, prof, __) => SpellieMascotWidget(
+                          kind: prof.mascotKind,
+                          pose: MascotPose.celebration,
+                          size: 74,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Trang bị Danh hiệu & Phụ kiện',
+                              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textPrimary),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Danh hiệu và trang phục sẽ hiển thị cùng bạn suốt lộ trình, Bạn bè & Bảng xếp hạng.',
+                              style: TextStyle(fontSize: 12, color: c.textMuted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   Text(
@@ -878,7 +903,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary),
                   ),
                   const SizedBox(height: 8),
-                  if (ownedTitles.isEmpty)
+                  if (ownedTitles.isEmpty && ownedExclusiveTitles.isEmpty)
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -887,7 +912,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         border: Border.all(color: c.borderCard),
                       ),
                       child: Text(
-                        'Bạn chưa có danh hiệu nào. Hãy dùng Kim cương để mở khóa tại Cửa hàng vật phẩm!',
+                        'Bạn chưa có danh hiệu nào. Hãy dùng Kim cương ở Cửa hàng hoặc mở khóa qua Thành tựu!',
                         style: TextStyle(fontSize: 12.5, color: c.textMuted),
                       ),
                     )
@@ -914,6 +939,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             onSelected: (_) async {
                               HapticService.medium();
                               await EconomyService.instance.equipItem(item.id);
+                            },
+                          );
+                        }),
+                        ...ownedExclusiveTitles.map((entry) {
+                          final active = wallet.equippedTitle == entry.value;
+                          return ChoiceChip(
+                            label: Text('🏅 ${entry.value}'),
+                            selected: active,
+                            selectedColor: c.goldSoft,
+                            onSelected: (_) async {
+                              HapticService.medium();
+                              await EconomyService.instance.equipItem(entry.key);
                             },
                           );
                         }),
@@ -953,8 +990,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         ...ownedSkins.map((item) {
                           final active = wallet.equippedSkin == item.id;
+                          final asset = item.resolvedImageAsset;
                           return ChoiceChip(
-                            label: Text('${item.badgeEmoji} ${item.name}'),
+                            avatar: asset != null
+                                ? Image.asset(asset, width: 20, height: 20, errorBuilder: (_, __, ___) => Text(item.badgeEmoji))
+                                : null,
+                            label: Text(asset != null ? item.name : '${item.badgeEmoji} ${item.name}'),
                             selected: active,
                             selectedColor: c.accentSoft,
                             onSelected: (_) async {

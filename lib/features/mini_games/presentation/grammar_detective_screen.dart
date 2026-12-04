@@ -126,14 +126,9 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
     } else {
       AudioService.playError();
       HapticService.error();
-      final wrongToken = currentItem.errorIndex < currentItem.tokens.length
-          ? currentItem.tokens[currentItem.errorIndex]
-          : currentItem.category;
-      LearningMemoryService.instance.recordMistake(
-        word: '$wrongToken → ${currentItem.correctedToken.isEmpty ? '(bỏ từ)' : currentItem.correctedToken}',
-        meaningVi: currentItem.category,
+      LearningMemoryService.instance.recordSkillAttempt(
         source: 'GRAMMAR',
-        cefr: _activeCefr.code,
+        isCorrect: false,
       );
 
       setState(() {

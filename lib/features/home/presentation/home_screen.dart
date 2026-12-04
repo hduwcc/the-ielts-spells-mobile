@@ -982,17 +982,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       Row(
                         children: [
                           Container(
-                            width: 54,
-                            height: 54,
+                            width: 74,
+                            height: 74,
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.12),
+                              color: Colors.white.withOpacity(0.14),
                               shape: BoxShape.circle,
                             ),
                             child: Center(
                               child: SpellieMascotWidget(
                                 kind: profile.mascotKind,
                                 pose: allDone ? MascotPose.celebration : MascotPose.encouraging,
-                                size: 48,
+                                size: 68,
                                 animateFloat: false,
                               ),
                             ),
@@ -1106,13 +1106,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                             shortStepLabel(steps[i]),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
+                                            style: const TextStyle(
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.w700,
                                               color: Colors.white,
-                                              decoration: steps[i].completed
-                                                  ? TextDecoration.lineThrough
-                                                  : null,
                                             ),
                                           ),
                                         ),

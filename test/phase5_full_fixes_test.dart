@@ -703,4 +703,41 @@ void main() {
     expect(ThemeService.instance.themeMode, ThemeMode.dark);
     await ThemeService.instance.setThemeMode(ThemeMode.system);
   });
+
+  test('Expanded Shop catalog provides artwork assets, Rank Shield, Double XP, and Achievement rewards', () async {
+    SharedPreferences.setMockInitialValues({});
+    await AuthService.handleUnauthorized();
+    EconomyService.instance.resetInMemory();
+    await EconomyService.instance.loadWallet(syncRemote: false);
+
+    // Every item in the 17-item catalog resolves to a concrete assets/shop/*.png artwork path
+    expect(EconomyWallet.defaultCatalog.length, 17);
+    for (final item in EconomyWallet.defaultCatalog) {
+      expect(item.resolvedImageAsset, isNotNull);
+      expect(item.resolvedImageAsset, startsWith('assets/shop/'));
+    }
+
+    // Claim Master streak achievement locally -> grants +80 gems & exclusive title
+    final achRes = await EconomyService.instance.claimAchievementReward(
+      'STREAK_T4',
+      80,
+      exclusiveTitleId: 'ACH_TITLE_ETERNAL_FLAME',
+    );
+    expect(achRes['awardedGems'], 80);
+    expect(achRes['unlockedTitle'], 'Người Giữ Lửa Vĩnh Cửu');
+    expect(EconomyService.instance.current.gems, 110); // 30 default + 80
+
+    // Equip exclusive achievement title cleanly
+    await EconomyService.instance.equipItem('ACH_TITLE_ETERNAL_FLAME');
+    expect(EconomyService.instance.current.equippedTitle, 'Người Giữ Lửa Vĩnh Cửu');
+
+    // Buy Double XP (35 gems) & Rank Shield (45 gems) -> leaves 30 gems, activates boost & 1 rank shield
+    final xpItem = EconomyWallet.defaultCatalog.firstWhere((e) => e.id == 'DOUBLE_XP_30M');
+    final shieldItem = EconomyWallet.defaultCatalog.firstWhere((e) => e.id == 'RANK_SHIELD');
+    expect(await EconomyService.instance.buyItem(xpItem), isNull);
+    expect(await EconomyService.instance.buyItem(shieldItem), isNull);
+    expect(EconomyService.instance.current.xpBoostActive, isTrue);
+    expect(EconomyService.instance.current.rankShields, 1);
+    expect(EconomyService.instance.current.gems, 30);
+  });
 }

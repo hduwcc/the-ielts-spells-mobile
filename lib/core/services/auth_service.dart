@@ -24,7 +24,7 @@ class UserModel {
   final String fullName;
   final String? studentCode;
   final double? currentBand;
-  final double targetBand;
+  final double? targetBand;
   final String? avatarUrl;
   final String? enrolledCourseCode;
   final String? enrolledCourseName;
@@ -37,7 +37,7 @@ class UserModel {
     required this.fullName,
     this.studentCode,
     this.currentBand,
-    this.targetBand = 7.0,
+    this.targetBand,
     this.avatarUrl,
     this.enrolledCourseCode,
     this.enrolledCourseName,
@@ -52,7 +52,7 @@ class UserModel {
       fullName: json['fullName'] ?? json['full_name'] ?? 'Học viên',
       studentCode: json['studentCode'],
       currentBand: (json['currentBand'] as num?)?.toDouble(),
-      targetBand: (json['targetBand'] as num?)?.toDouble() ?? 7.0,
+      targetBand: (json['targetBand'] as num?)?.toDouble(),
       avatarUrl: json['avatarUrl'] ?? json['avatarPath'],
       enrolledCourseCode: json['enrolledCourseCode'],
       enrolledCourseName: json['enrolledCourseName'],
@@ -364,7 +364,7 @@ class AuthService {
           fullName: fullName,
           studentCode: null,
           currentBand: null,
-          targetBand: 7.0,
+          targetBand: null,
           enrolledCourseCode: null,
           enrolledCourseName: null,
           totalXp: 0,
@@ -491,7 +491,7 @@ class AuthService {
         fullName: fullName,
         studentCode: null, // Sẽ lấy từ backend nếu đã có
         currentBand: null,
-        targetBand: 7.0,
+        targetBand: null,
         enrolledCourseCode: null, // Không có lớp thì là null
         enrolledCourseName: null,
         totalXp: 0,
@@ -607,7 +607,7 @@ class AuthService {
           fullName: profile['fullName'] ?? _currentUser?.fullName ?? 'Học viên',
           studentCode: profile['studentCode'],
           currentBand: (profile['currentBand'] as num?)?.toDouble(),
-          targetBand: (profile['targetBand'] as num?)?.toDouble() ?? 7.0,
+          targetBand: (profile['targetBand'] as num?)?.toDouble(),
           avatarUrl: profile['avatarPath'],
           enrolledCourseCode: courseCode, // Thật 100%, nếu rỗng là null
           enrolledCourseName: courseName,
@@ -627,6 +627,10 @@ class AuthService {
     if (earnedXp <= 0) return;
     try {
       final prefs = await SharedPreferences.getInstance();
+      final xpBoostRaw = prefs.getString('active_xp_boost_until') ?? '';
+      final xpBoostUntil = xpBoostRaw.isNotEmpty ? DateTime.tryParse(xpBoostRaw) : null;
+      final effectiveXp =
+          (xpBoostUntil != null && xpBoostUntil.isAfter(DateTime.now())) ? earnedXp * 2 : earnedXp;
       final now = DateTime.now();
       final todayStr = now.toIso8601String().split('T')[0];
 
@@ -635,7 +639,7 @@ class AuthService {
       int currentTodayXp = (savedTodayDate == todayStr)
           ? (prefs.getInt('activity_today_xp') ?? 0)
           : 0;
-      currentTodayXp += earnedXp;
+      currentTodayXp += effectiveXp;
       await prefs.setString('activity_today_date', todayStr);
       await prefs.setInt('activity_today_xp', currentTodayXp);
 
@@ -669,7 +673,7 @@ class AuthService {
       int totalXp = prefs.getInt('student_total_xp') ??
           _currentUser?.totalXp ??
           0;
-      totalXp += earnedXp;
+      totalXp += effectiveXp;
       await prefs.setInt('student_total_xp', totalXp);
 
       // 4. Đồng bộ UserModel trên bộ nhớ

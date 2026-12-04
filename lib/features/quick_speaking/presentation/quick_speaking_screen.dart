@@ -59,9 +59,52 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
       targetTimeSeconds: 45,
       suggestedKeywords: ['work-life balance', 'synergy', 'autonomous', 'hybrid model'],
     ),
+    SpeakingPrompt(
+      id: 'qs_a1_hobby',
+      topicCategory: 'A1 • Sở thích cuối tuần',
+      questionPrompt: 'What do you usually enjoy doing in your free time on weekends?',
+      targetTimeSeconds: 45,
+      suggestedKeywords: ['relaxing', 'hang out', 'listen to music', 'outdoor'],
+    ),
+    SpeakingPrompt(
+      id: 'qs_a2_weather',
+      topicCategory: 'A2 • Thời tiết & Mùa',
+      questionPrompt: 'Which season of the year do you like best and why?',
+      targetTimeSeconds: 45,
+      suggestedKeywords: ['mild weather', 'cool breeze', 'pleasant', 'outdoor activities'],
+    ),
+    SpeakingPrompt(
+      id: 'qs_b1_music',
+      topicCategory: 'B1 • Âm nhạc & Cảm xúc',
+      questionPrompt: 'How does listening to music help people concentrate or reduce stress?',
+      targetTimeSeconds: 45,
+      suggestedKeywords: ['unwind', 'uplifting', 'focus better', 'emotional balance'],
+    ),
+    SpeakingPrompt(
+      id: 'qs_b2_env',
+      topicCategory: 'B2 • Môi trường & Thói quen xanh',
+      questionPrompt: 'What small daily habits can individuals adopt to reduce plastic waste?',
+      targetTimeSeconds: 45,
+      suggestedKeywords: ['reusable bags', 'sustainable', 'carbon footprint', 'raise awareness'],
+    ),
+    SpeakingPrompt(
+      id: 'qs_c1_ai',
+      topicCategory: 'C1 • Trí tuệ nhân tạo & Giáo dục',
+      questionPrompt: 'How can universities ensure AI tools enhance rather than replace genuine learning?',
+      targetTimeSeconds: 45,
+      suggestedKeywords: ['critical inquiry', 'academic integrity', 'augment', 'pedagogical'],
+    ),
+    SpeakingPrompt(
+      id: 'qs_c2_media',
+      topicCategory: 'C2 • Truyền thông & Tư duy phản biện',
+      questionPrompt: 'To what extent do short-form social media videos undermine sustained attention spans?',
+      targetTimeSeconds: 45,
+      suggestedKeywords: ['cognitive fragmentation', 'instant gratification', 'deep reading', 'mitigate'],
+    ),
   ];
 
   int _promptIndex = 0;
+  final Set<String> _recentPromptIds = <String>{};
   SpeakingPrompt? _remotePrompt;
   SpeakingPrompt get _prompt => _remotePrompt ?? _promptBank[_promptIndex];
 
@@ -350,13 +393,17 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
           TextButton.icon(
             onPressed: () {
               HapticService.selection();
-              final currentId = _prompt.id;
+              _recentPromptIds.add(_prompt.id);
+              if (_recentPromptIds.length > 6) {
+                _recentPromptIds.remove(_recentPromptIds.first);
+              }
+              final excludeArg = _recentPromptIds.join(',');
               setState(() {
                 _remotePrompt = null;
                 _promptIndex = (_promptIndex + 1) % _promptBank.length;
                 _speechController.clear();
               });
-              unawaited(_loadRemotePrompt(excludeId: currentId));
+              unawaited(_loadRemotePrompt(excludeId: excludeArg));
             },
             icon: const Icon(Icons.shuffle_rounded, size: 18),
             label: const Text('Đổi đề'),

@@ -12,6 +12,8 @@ class ShopItem {
   final int priceGems;
   final bool consumable;
   final String badgeEmoji;
+  final String? imageAsset;
+  final String rarity; // COMMON | RARE | EPIC | LEGENDARY
 
   const ShopItem({
     required this.id,
@@ -21,17 +23,71 @@ class ShopItem {
     required this.priceGems,
     required this.consumable,
     required this.badgeEmoji,
+    this.imageAsset,
+    this.rarity = 'COMMON',
   });
 
-  factory ShopItem.fromJson(Map<String, dynamic> json) => ShopItem(
-        id: json['id']?.toString() ?? '',
-        name: json['name']?.toString() ?? '',
-        description: json['description']?.toString() ?? '',
-        category: json['category']?.toString() ?? 'UTILITY',
-        priceGems: (json['priceGems'] as num?)?.toInt() ?? 0,
-        consumable: json['consumable'] == true,
-        badgeEmoji: json['badgeEmoji']?.toString() ?? '💎',
-      );
+  static String? defaultImageAssetFor(String id, [String? category]) {
+    switch (id) {
+      case 'FREEZE_SHIELD':
+        return 'assets/shop/freeze_shield.png';
+      case 'DOUBLE_GEM_15M':
+        return 'assets/shop/double_gem.png';
+      case 'DOUBLE_XP_30M':
+        return 'assets/shop/double_xp.png';
+      case 'ARENA_HINT_PACK':
+        return 'assets/shop/arena_hint.png';
+      case 'RANK_SHIELD':
+        return 'assets/shop/rank_shield.png';
+      case 'SCHOLAR_HAT':
+        return 'assets/shop/scholar_hat.png';
+      case 'FLAME_CAPE':
+        return 'assets/shop/flame_cape.png';
+      case 'CYBER_VISOR':
+        return 'assets/shop/cyber_visor.png';
+      case 'CROWN_85':
+        return 'assets/shop/crown_85.png';
+      case 'WING_AURA':
+        return 'assets/shop/wing_aura.png';
+      case 'ARCHMAGE_ROBE':
+        return 'assets/shop/archmage_robe.png';
+      case 'TITLE_VOCAB_MASTER':
+      case 'TITLE_COLLOCATION_KING':
+        return 'assets/shop/title_scroll.png';
+      case 'TITLE_ARENA_LEGEND':
+      case 'TITLE_FLUENCY_ACE':
+      case 'TITLE_IELTS_GRANDMASTER':
+      case 'TITLE_CELESTIAL_SCHOLAR':
+        return 'assets/shop/title_crest.png';
+      default:
+        if (category == 'TITLE') return 'assets/shop/title_crest.png';
+        return null;
+    }
+  }
+
+  String? get resolvedImageAsset =>
+      (imageAsset != null && imageAsset!.trim().isNotEmpty)
+          ? imageAsset
+          : defaultImageAssetFor(id, category);
+
+  factory ShopItem.fromJson(Map<String, dynamic> json) {
+    final id = json['id']?.toString() ?? '';
+    final category = json['category']?.toString() ?? 'UTILITY';
+    final rawImg = json['imageAsset']?.toString();
+    return ShopItem(
+      id: id,
+      name: json['name']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      category: category,
+      priceGems: (json['priceGems'] as num?)?.toInt() ?? 0,
+      consumable: json['consumable'] == true,
+      badgeEmoji: json['badgeEmoji']?.toString() ?? '💎',
+      imageAsset: (rawImg != null && rawImg.isNotEmpty)
+          ? rawImg
+          : defaultImageAssetFor(id, category),
+      rarity: json['rarity']?.toString() ?? 'COMMON',
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -41,11 +97,24 @@ class ShopItem {
         'priceGems': priceGems,
         'consumable': consumable,
         'badgeEmoji': badgeEmoji,
+        if (imageAsset != null) 'imageAsset': imageAsset,
+        'rarity': rarity,
       };
 }
 
 class EconomyWallet {
+  static const Map<String, String> achievementExclusiveTitles = {
+    'ACH_TITLE_ETERNAL_FLAME': 'Người Giữ Lửa Vĩnh Cửu',
+    'ACH_TITLE_WORD_ORACLE': 'Kho Tàng Ngôn Từ',
+    'ACH_TITLE_LIGHTNING': 'Phản Xạ Siêu Phàm',
+    'ACH_TITLE_UNDEFEATED': 'Độc Cô Cầu Bại 1v1',
+    'ACH_TITLE_ORATOR': 'Hùng Biện Bản Xứ',
+    'ACH_TITLE_STORYTELLER': 'Học Giả Đa Văn Hóa',
+    'ACH_TITLE_GRAND_CHAMPION': 'Huyền Thoại Đấu Trường',
+  };
+
   static const List<ShopItem> defaultCatalog = [
+    // Vật phẩm Hỗ trợ
     ShopItem(
       id: 'FREEZE_SHIELD',
       name: 'Khiên Đóng Băng',
@@ -54,6 +123,8 @@ class EconomyWallet {
       priceGems: 50,
       consumable: true,
       badgeEmoji: '🛡️',
+      imageAsset: 'assets/shop/freeze_shield.png',
+      rarity: 'RARE',
     ),
     ShopItem(
       id: 'DOUBLE_GEM_15M',
@@ -62,7 +133,20 @@ class EconomyWallet {
       category: 'UTILITY',
       priceGems: 40,
       consumable: true,
+      badgeEmoji: '💎',
+      imageAsset: 'assets/shop/double_gem.png',
+      rarity: 'RARE',
+    ),
+    ShopItem(
+      id: 'DOUBLE_XP_30M',
+      name: 'Tinh Thể x2 XP (30p)',
+      description: 'Nhân đôi toàn bộ XP học tập & mini-game trong 30 phút để bứt phá cấp độ.',
+      category: 'UTILITY',
+      priceGems: 35,
+      consumable: true,
       badgeEmoji: '⚡',
+      imageAsset: 'assets/shop/double_xp.png',
+      rarity: 'RARE',
     ),
     ShopItem(
       id: 'ARENA_HINT_PACK',
@@ -72,34 +156,90 @@ class EconomyWallet {
       priceGems: 30,
       consumable: true,
       badgeEmoji: '🔍',
+      imageAsset: 'assets/shop/arena_hint.png',
+      rarity: 'COMMON',
     ),
     ShopItem(
+      id: 'RANK_SHIELD',
+      name: 'Khiên Bảo Vệ Rank PvP',
+      description: 'Giữ nguyên điểm RP khi lỡ thua 1 trận Đấu trường Xếp hạng (tối đa 5 khiên).',
+      category: 'UTILITY',
+      priceGems: 45,
+      consumable: true,
+      badgeEmoji: '⚜️',
+      imageAsset: 'assets/shop/rank_shield.png',
+      rarity: 'EPIC',
+    ),
+
+    // Trang phục & Phụ kiện Linh vật (6 món chuẩn bị ảnh ghép lên Spellie & Ignis)
+    ShopItem(
       id: 'SCHOLAR_HAT',
-      name: 'Mũ Phù Thủy Học Giả',
-      description: 'Phụ kiện học thuật gắn trực tiếp lên Ignis/Spellie trong mọi màn hình.',
+      name: 'Mũ Học Giả Hoàng Kim',
+      description: 'Mũ cử nhân phù thủy viền vàng lục bảo dành riêng cho Spellie & Ignis.',
       category: 'SKIN',
       priceGems: 80,
       consumable: false,
       badgeEmoji: '🎓',
+      imageAsset: 'assets/shop/scholar_hat.png',
+      rarity: 'COMMON',
     ),
     ShopItem(
       id: 'FLAME_CAPE',
-      name: 'Huy Hiệu Tinh Tú Hoàng Gia',
-      description: 'Khung viền & huy hiệu tỏa sáng cho bạn đồng hành ở Home & AI Chat.',
+      name: 'Áo Choàng Tinh Tú Hoàng Gia',
+      description: 'Áo choàng tinh tú dệt chỉ vàng tỏa sáng ở Home, Luyện tập & AI Chat.',
       category: 'SKIN',
       priceGems: 120,
       consumable: false,
-      badgeEmoji: '✨',
+      badgeEmoji: '🧥',
+      imageAsset: 'assets/shop/flame_cape.png',
+      rarity: 'RARE',
+    ),
+    ShopItem(
+      id: 'CYBER_VISOR',
+      name: 'Kính Tri Thức Pha Lê',
+      description: 'Mắt kính học giả pha lê ánh lam giúp linh vật thêm uyên bác khi giải đề.',
+      category: 'SKIN',
+      priceGems: 150,
+      consumable: false,
+      badgeEmoji: '👓',
+      imageAsset: 'assets/shop/cyber_visor.png',
+      rarity: 'RARE',
     ),
     ShopItem(
       id: 'CROWN_85',
       name: 'Vương Miện Band 8.5+',
-      description: 'Vương miện danh dự hiển thị trên đầu linh vật và Bảng xếp hạng.',
+      description: 'Vương miện vàng nạm sapphire hiển thị trên đầu linh vật & Bảng xếp hạng.',
       category: 'SKIN',
-      priceGems: 150,
+      priceGems: 200,
       consumable: false,
       badgeEmoji: '👑',
+      imageAsset: 'assets/shop/crown_85.png',
+      rarity: 'EPIC',
     ),
+    ShopItem(
+      id: 'WING_AURA',
+      name: 'Đôi Cánh Khai Sáng',
+      description: 'Đôi cánh pha lê ánh tím vàng biểu tượng cho hành trình bứt phá IELTS.',
+      category: 'SKIN',
+      priceGems: 260,
+      consumable: false,
+      badgeEmoji: '🪽',
+      imageAsset: 'assets/shop/wing_aura.png',
+      rarity: 'EPIC',
+    ),
+    ShopItem(
+      id: 'ARCHMAGE_ROBE',
+      name: 'Lễ Phục Pháp Sư Tối Thượng',
+      description: 'Trang phục sử thi tối thượng kèm huy hiệu pha lê tím dành cho bậc thầy IELTS.',
+      category: 'SKIN',
+      priceGems: 330,
+      consumable: false,
+      badgeEmoji: '✨',
+      imageAsset: 'assets/shop/archmage_robe.png',
+      rarity: 'LEGENDARY',
+    ),
+
+    // Danh hiệu
     ShopItem(
       id: 'TITLE_VOCAB_MASTER',
       name: 'Danh hiệu: Thợ Săn Từ Vựng',
@@ -108,15 +248,63 @@ class EconomyWallet {
       priceGems: 90,
       consumable: false,
       badgeEmoji: '📜',
+      imageAsset: 'assets/shop/title_scroll.png',
+      rarity: 'COMMON',
+    ),
+    ShopItem(
+      id: 'TITLE_COLLOCATION_KING',
+      name: 'Danh hiệu: Bậc Thầy Collocation',
+      description: 'Khẳng định khả năng ghép cụm tự nhiên chuẩn Academic IELTS.',
+      category: 'TITLE',
+      priceGems: 110,
+      consumable: false,
+      badgeEmoji: '🧩',
+      imageAsset: 'assets/shop/title_scroll.png',
+      rarity: 'RARE',
     ),
     ShopItem(
       id: 'TITLE_ARENA_LEGEND',
       name: 'Danh hiệu: Chiến Thần Phản Xạ',
-      description: 'Danh hiệu cao cấp dành cho cao thủ Đấu Trường 1v1.',
+      description: 'Danh hiệu cao cấp dành cho cao thủ tốc độ Đấu Trường 1v1.',
       category: 'TITLE',
       priceGems: 140,
       consumable: false,
       badgeEmoji: '⚔️',
+      imageAsset: 'assets/shop/title_crest.png',
+      rarity: 'RARE',
+    ),
+    ShopItem(
+      id: 'TITLE_FLUENCY_ACE',
+      name: 'Danh hiệu: Sứ Giả Phát Âm',
+      description: 'Danh hiệu tôn vinh sự tự tin & trôi chảy trong Speaking.',
+      category: 'TITLE',
+      priceGems: 170,
+      consumable: false,
+      badgeEmoji: '🎙️',
+      imageAsset: 'assets/shop/title_crest.png',
+      rarity: 'EPIC',
+    ),
+    ShopItem(
+      id: 'TITLE_IELTS_GRANDMASTER',
+      name: 'Danh hiệu: Chinh Phục Band 8.0+',
+      description: 'Danh hiệu danh dự gắn viền vàng dành cho sĩ tử mục tiêu cao.',
+      category: 'TITLE',
+      priceGems: 220,
+      consumable: false,
+      badgeEmoji: '🏆',
+      imageAsset: 'assets/shop/title_crest.png',
+      rarity: 'EPIC',
+    ),
+    ShopItem(
+      id: 'TITLE_CELESTIAL_SCHOLAR',
+      name: 'Danh hiệu: Hiền Triết Tinh Tú',
+      description: 'Danh hiệu sử thi tỏa sáng nổi bật nhất trên Bảng Xếp Hạng.',
+      category: 'TITLE',
+      priceGems: 260,
+      consumable: false,
+      badgeEmoji: '🌟',
+      imageAsset: 'assets/shop/title_crest.png',
+      rarity: 'LEGENDARY',
     ),
   ];
 
@@ -125,10 +313,15 @@ class EconomyWallet {
   final int maxFreezeShields;
   final bool doubleGemActive;
   final DateTime? doubleGemUntil;
+  final bool xpBoostActive;
+  final DateTime? xpBoostUntil;
+  final int rankShields;
+  final int maxRankShields;
   final int arenaHints;
   final String? equippedSkin;
   final String? equippedTitle;
   final List<String> ownedItems;
+  final List<String> claimedAchievements;
   final int pvpRankPoints;
   final int pvpWins;
   final int pvpLosses;
@@ -144,16 +337,28 @@ class EconomyWallet {
     return mins > 0 ? mins : 1;
   }
 
+  int get xpBoostRemainingMinutes {
+    if (!xpBoostActive) return 0;
+    if (xpBoostUntil == null) return 30;
+    final mins = xpBoostUntil!.difference(DateTime.now()).inMinutes;
+    return mins > 0 ? mins : 1;
+  }
+
   const EconomyWallet({
     this.gems = 30,
     this.freezeShields = 0,
     this.maxFreezeShields = 3,
     this.doubleGemActive = false,
     this.doubleGemUntil,
+    this.xpBoostActive = false,
+    this.xpBoostUntil,
+    this.rankShields = 0,
+    this.maxRankShields = 5,
     this.arenaHints = 0,
     this.equippedSkin,
     this.equippedTitle,
     this.ownedItems = const [],
+    this.claimedAchievements = const [],
     this.pvpRankPoints = 120,
     this.pvpWins = 0,
     this.pvpLosses = 0,
@@ -173,16 +378,27 @@ class EconomyWallet {
         : null;
     final isDoubleStillActive = json['doubleGemActive'] == true &&
         (parsedDoubleUntil == null || parsedDoubleUntil.isAfter(DateTime.now()));
+    final parsedXpUntil = json['xpBoostUntil'] != null
+        ? DateTime.tryParse(json['xpBoostUntil'].toString())
+        : null;
+    final isXpBoostActive = json['xpBoostActive'] == true &&
+        (parsedXpUntil == null || parsedXpUntil.isAfter(DateTime.now()));
     return EconomyWallet(
       gems: (json['gems'] as num?)?.toInt() ?? 30,
       freezeShields: (json['freezeShields'] as num?)?.toInt() ?? 0,
       maxFreezeShields: (json['maxFreezeShields'] as num?)?.toInt() ?? 3,
       doubleGemActive: isDoubleStillActive,
       doubleGemUntil: parsedDoubleUntil,
+      xpBoostActive: isXpBoostActive,
+      xpBoostUntil: parsedXpUntil,
+      rankShields: (json['rankShields'] as num?)?.toInt() ?? 0,
+      maxRankShields: (json['maxRankShields'] as num?)?.toInt() ?? 5,
       arenaHints: (json['arenaHints'] as num?)?.toInt() ?? 0,
       equippedSkin: json['equippedSkin']?.toString(),
       equippedTitle: json['equippedTitle']?.toString(),
       ownedItems: (json['ownedItems'] as List? ?? const []).map((e) => e.toString()).toList(),
+      claimedAchievements:
+          (json['claimedAchievements'] as List? ?? const []).map((e) => e.toString()).toList(),
       pvpRankPoints: (json['pvpRankPoints'] as num?)?.toInt() ?? 120,
       pvpWins: (json['pvpWins'] as num?)?.toInt() ?? 0,
       pvpLosses: (json['pvpLosses'] as num?)?.toInt() ?? 0,
@@ -200,10 +416,15 @@ class EconomyWallet {
         'maxFreezeShields': maxFreezeShields,
         'doubleGemActive': doubleGemActive,
         if (doubleGemUntil != null) 'doubleGemUntil': doubleGemUntil!.toIso8601String(),
+        'xpBoostActive': xpBoostActive,
+        if (xpBoostUntil != null) 'xpBoostUntil': xpBoostUntil!.toIso8601String(),
+        'rankShields': rankShields,
+        'maxRankShields': maxRankShields,
         'arenaHints': arenaHints,
         'equippedSkin': equippedSkin,
         'equippedTitle': equippedTitle,
         'ownedItems': ownedItems,
+        'claimedAchievements': claimedAchievements,
         'pvpRankPoints': pvpRankPoints,
         'pvpWins': pvpWins,
         'pvpLosses': pvpLosses,
@@ -217,12 +438,16 @@ class EconomyWallet {
     int? freezeShields,
     bool? doubleGemActive,
     DateTime? doubleGemUntil,
+    bool? xpBoostActive,
+    DateTime? xpBoostUntil,
+    int? rankShields,
     int? arenaHints,
     String? equippedSkin,
     bool clearSkin = false,
     String? equippedTitle,
     bool clearTitle = false,
     List<String>? ownedItems,
+    List<String>? claimedAchievements,
     int? pvpRankPoints,
     int? pvpWins,
     int? pvpLosses,
@@ -236,10 +461,15 @@ class EconomyWallet {
       maxFreezeShields: maxFreezeShields,
       doubleGemActive: doubleGemActive ?? this.doubleGemActive,
       doubleGemUntil: doubleGemUntil ?? this.doubleGemUntil,
+      xpBoostActive: xpBoostActive ?? this.xpBoostActive,
+      xpBoostUntil: xpBoostUntil ?? this.xpBoostUntil,
+      rankShields: rankShields ?? this.rankShields,
+      maxRankShields: maxRankShields,
       arenaHints: arenaHints ?? this.arenaHints,
       equippedSkin: clearSkin ? null : (equippedSkin ?? this.equippedSkin),
       equippedTitle: clearTitle ? null : (equippedTitle ?? this.equippedTitle),
       ownedItems: ownedItems ?? this.ownedItems,
+      claimedAchievements: claimedAchievements ?? this.claimedAchievements,
       pvpRankPoints: pvpRankPoints ?? this.pvpRankPoints,
       pvpWins: pvpWins ?? this.pvpWins,
       pvpLosses: pvpLosses ?? this.pvpLosses,
@@ -293,6 +523,11 @@ class EconomyService {
     walletNotifier.value = wallet;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_scopedKey, jsonEncode(wallet.toJson()));
+    if (wallet.xpBoostActive && wallet.xpBoostUntil != null) {
+      await prefs.setString('active_xp_boost_until', wallet.xpBoostUntil!.toIso8601String());
+    } else {
+      await prefs.remove('active_xp_boost_until');
+    }
   }
 
   Future<int> claimRoutineReward(String stepKey) async {
@@ -357,6 +592,24 @@ class EconomyService {
       ));
       return null;
     }
+    if (item.id == 'DOUBLE_XP_30M') {
+      await _saveLocal(current.copyWith(
+        gems: current.gems - item.priceGems,
+        xpBoostActive: true,
+        xpBoostUntil: DateTime.now().add(const Duration(minutes: 30)),
+      ));
+      return null;
+    }
+    if (item.id == 'RANK_SHIELD') {
+      if (current.rankShields >= current.maxRankShields) {
+        return 'Khiên Bảo Vệ Rank PvP đã đạt tối đa (5/5)';
+      }
+      await _saveLocal(current.copyWith(
+        gems: current.gems - item.priceGems,
+        rankShields: current.rankShields + 1,
+      ));
+      return null;
+    }
     if (item.id == 'ARENA_HINT_PACK') {
       await _saveLocal(current.copyWith(
         gems: current.gems - item.priceGems,
@@ -409,6 +662,11 @@ class EconomyService {
       await _saveLocal(current.copyWith(clearTitle: true));
       return;
     }
+    final exclusiveTitle = EconomyWallet.achievementExclusiveTitles[itemId];
+    if (exclusiveTitle != null && current.ownedItems.contains(itemId)) {
+      await _saveLocal(current.copyWith(equippedTitle: exclusiveTitle));
+      return;
+    }
     final item = current.catalog.where((e) => e.id == itemId).firstOrNull;
     if (item == null) return;
     if (item.category == 'SKIN') {
@@ -452,6 +710,42 @@ class EconomyService {
       pvpWins: current.pvpWins + ((isRankedMatch && effectiveVictory) ? 1 : 0),
       pvpLosses: current.pvpLosses + ((isRankedMatch && !effectiveVictory) ? 1 : 0),
     ));
+  }
+
+  Future<Map<String, dynamic>> claimAchievementReward(
+    String milestoneId,
+    int rewardGems, {
+    String? exclusiveTitleId,
+  }) async {
+    final key = milestoneId.trim().toUpperCase();
+    if (AuthService.isAuthenticated) {
+      final res = await ApiClient.claimAchievementReward(key);
+      if (res['wallet'] is Map) {
+        final wallet = EconomyWallet.fromJson(Map<String, dynamic>.from(res['wallet'] as Map));
+        await _saveLocal(wallet);
+        return res;
+      }
+    }
+    if (current.claimedAchievements.contains(key)) {
+      return {'awardedGems': 0, 'alreadyClaimed': true, 'unlockedTitle': ''};
+    }
+    final nextClaimed = [...current.claimedAchievements, key];
+    final nextOwned = [...current.ownedItems];
+    String unlockedTitle = '';
+    if (exclusiveTitleId != null && !nextOwned.contains(exclusiveTitleId)) {
+      nextOwned.add(exclusiveTitleId);
+      unlockedTitle = EconomyWallet.achievementExclusiveTitles[exclusiveTitleId] ?? '';
+    }
+    await _saveLocal(current.copyWith(
+      gems: current.gems + rewardGems,
+      claimedAchievements: nextClaimed,
+      ownedItems: nextOwned,
+    ));
+    return {
+      'awardedGems': rewardGems,
+      'alreadyClaimed': false,
+      'unlockedTitle': unlockedTitle,
+    };
   }
 
   void resetInMemory() {

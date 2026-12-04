@@ -91,25 +91,57 @@ class MiniGamesDataset {
     }
   }
 
+  static const Set<String> _junkCollocationTokens = {
+    'hers', 'his', 'him', 'her', 'my', 'your', 'our', 'their', 'mine', 'yours',
+    'maybe', 'but', 'because', 'what', 'which', 'who', 'whom', 'that', 'this',
+    'these', 'those', 'anything', 'something', 'nothing', 'everything', 'another',
+    'else', 'then', 'so', 'also', 'too', 'very', 'all', 'both', 'each',
+    'one', 'two', 'three', 'eight', 'ten', 'sixty', 'nineteen', 'eighty',
+    'january', 'february', 'march', 'april', 'june', 'july', 'august',
+    'september', 'october', 'november', 'december', '1st', 'called',
+  };
+
+  static bool _isMeaningfulCollocation(String left, String right) {
+    final l = left.trim().toLowerCase();
+    final r = right.trim().toLowerCase();
+    if (l.isEmpty || r.isEmpty || l == r) return false;
+    final lWords = l.split(RegExp(r'\s+'));
+    final rWords = r.split(RegExp(r'\s+'));
+    if (lWords.length == 1 && _junkCollocationTokens.contains(l)) return false;
+    if (rWords.length == 1 && _junkCollocationTokens.contains(r)) return false;
+    // Reject trivial pronoun-ending or preposition-number splits like "in + June", "see + him", "my + mum"
+    if (RegExp(r'^\d').hasMatch(l) || RegExp(r'^\d').hasMatch(r)) return false;
+    if ((l == 'in' || l == 'on' || l == 'at' || l == 'with') && rWords.length == 1 && r != 'time' && r != 'mind') {
+      return false;
+    }
+    return true;
+  }
+
   static Future<List<Map<String, String>>> loadCollocationsByCefr(CefrLevel level) async {
+    final curated = List<Map<String, String>>.from(getCollocations(level.toGameDifficulty()));
+    final seen = <String>{
+      for (final p in curated) '${p['left']!.toLowerCase()}::${p['right']!.toLowerCase()}',
+    };
+
     final bank = await _loadCefrBank();
     final collocationsMap = bank['collocations'] as Map<String, dynamic>?;
     final rawList = collocationsMap?[level.code] as List?;
+    final merged = <Map<String, String>>[...curated];
+
     if (rawList != null && rawList.isNotEmpty) {
-      final parsed = rawList
-          .whereType<Map>()
-          .map((e) => {
-                'left': e['left']?.toString() ?? '',
-                'right': e['right']?.toString() ?? '',
-              })
-          .where((e) => e['left']!.isNotEmpty && e['right']!.isNotEmpty)
-          .toList();
-      parsed.shuffle();
-      return parsed;
+      for (final e in rawList) {
+        if (e is! Map) continue;
+        final left = e['left']?.toString().trim() ?? '';
+        final right = e['right']?.toString().trim() ?? '';
+        if (!_isMeaningfulCollocation(left, right)) continue;
+        final key = '${left.toLowerCase()}::${right.toLowerCase()}';
+        if (seen.add(key)) {
+          merged.add({'left': left, 'right': right});
+        }
+      }
     }
-    final fallback = List<Map<String, String>>.from(getCollocations(level.toGameDifficulty()));
-    fallback.shuffle();
-    return fallback;
+    merged.shuffle();
+    return merged;
   }
 
   static Future<List<Map<String, dynamic>>> loadSpeedVocabByCefr(
@@ -211,6 +243,54 @@ class MiniGamesDataset {
       'category': 'Irregular Plural (A1)',
       'explanationVi': 'Dạng số nhiều bất quy tắc của "child" là "children".',
     },
+    {
+      'id': 'ga1_9',
+      'tokens': ['My', 'sister', 'always', 'watch', 'cartoons', 'after', 'dinner.'],
+      'errorIndex': 3,
+      'correctedToken': 'watches',
+      'category': 'Present Simple (A1)',
+      'explanationVi': 'Chủ ngữ số ít "My sister" đi với động từ chia "-es": "watches".',
+    },
+    {
+      'id': 'ga1_10',
+      'tokens': ['We', 'usually', 'goes', 'to', 'the', 'park', 'on', 'Sunday.'],
+      'errorIndex': 2,
+      'correctedToken': 'go',
+      'category': 'Subject-Verb Agreement (A1)',
+      'explanationVi': 'Chủ ngữ "We" ở hiện tại đơn dùng động từ nguyên thể "go".',
+    },
+    {
+      'id': 'ga1_11',
+      'tokens': ['Look!', 'The', 'bus', 'are', 'coming', 'down', 'the', 'street.'],
+      'errorIndex': 3,
+      'correctedToken': 'is',
+      'category': 'Present Continuous (A1)',
+      'explanationVi': '"The bus" là danh từ số ít nên dùng trợ động từ "is".',
+    },
+    {
+      'id': 'ga1_12',
+      'tokens': ['How', 'many', 'milk', 'do', 'we', 'have', 'in', 'the', 'fridge?'],
+      'errorIndex': 1,
+      'correctedToken': 'much',
+      'category': 'Countable vs Uncountable (A1)',
+      'explanationVi': '"Milk" là danh từ không đếm được nên phải dùng "How much".',
+    },
+    {
+      'id': 'ga1_13',
+      'tokens': ['She', 'can', 'speaks', 'three', 'languages', 'very', 'well.'],
+      'errorIndex': 2,
+      'correctedToken': 'speak',
+      'category': 'Modal Verb Can (A1)',
+      'explanationVi': 'Sau động từ khuyết thiếu "can" luôn là động từ nguyên mẫu không "s": "speak".',
+    },
+    {
+      'id': 'ga1_14',
+      'tokens': ['I', 'am', 'born', 'in', 'a', 'small', 'coastal', 'town.'],
+      'errorIndex': 1,
+      'correctedToken': 'was',
+      'category': 'Be Born (A1)',
+      'explanationVi': 'Sự kiện ra đời đã xảy ra trong quá khứ nên dùng "I was born".',
+    },
   ];
 
   static const List<Map<String, dynamic>> _grammarA2 = [
@@ -277,6 +357,54 @@ class MiniGamesDataset {
       'correctedToken': 'to lock',
       'category': 'Verb Patterns (A2)',
       'explanationVi': '"Remember to V" là nhớ phải làm việc gì đó sắp tới; "remember V-ing" là nhớ đã làm trong quá khứ.',
+    },
+    {
+      'id': 'ga2_9',
+      'tokens': ['Although', 'it', 'rained', 'heavily,', 'but', 'we', 'still', 'went', 'hiking.'],
+      'errorIndex': 4,
+      'correctedToken': '',
+      'category': 'Conjunctions (A2)',
+      'explanationVi': 'Trong tiếng Anh đã có "Although" đứng đầu mệnh đề thì không dùng thêm "but" ở vế sau.',
+    },
+    {
+      'id': 'ga2_10',
+      'tokens': ['This', 'dictionary', 'is', 'more', 'usefuler', 'than', 'the', 'old', 'edition.'],
+      'errorIndex': 4,
+      'correctedToken': 'useful',
+      'category': 'Comparatives (A2)',
+      'explanationVi': 'Tính từ dài "useful" dùng "more useful", không thêm đuôi "-er".',
+    },
+    {
+      'id': 'ga2_11',
+      'tokens': ['She', 'has', 'lived', 'in', 'Hanoi', 'for', '2018.'],
+      'errorIndex': 5,
+      'correctedToken': 'since',
+      'category': 'For vs Since (A2)',
+      'explanationVi': 'Trước mốc thời gian cụ thể "2018" dùng "since"; "for" đi với khoảng thời gian.',
+    },
+    {
+      'id': 'ga2_12',
+      'tokens': ['Do', 'you', 'mind', 'to', 'open', 'the', 'window', 'for', 'fresh', 'air?'],
+      'errorIndex': 3,
+      'correctedToken': 'opening',
+      'category': 'Gerunds (A2)',
+      'explanationVi': 'Cấu trúc lịch sự "Do you mind + V-ing" ("opening"), không dùng "to V".',
+    },
+    {
+      'id': 'ga2_13',
+      'tokens': ['Neither', 'Tom', 'nor', 'his', 'friends', 'was', 'at', 'the', 'meeting.'],
+      'errorIndex': 5,
+      'correctedToken': 'were',
+      'category': 'Neither/Nor Agreement (A2)',
+      'explanationVi': 'Với "Neither A nor B", động từ chia theo chủ ngữ gần nhất ("his friends" số nhiều → "were").',
+    },
+    {
+      'id': 'ga2_14',
+      'tokens': ['If', 'it', 'will', 'rain', 'tomorrow,', 'we', 'will', 'stay', 'indoors.'],
+      'errorIndex': 2,
+      'correctedToken': 'rains',
+      'category': 'First Conditional (A2)',
+      'explanationVi': 'Trong mệnh đề "If" câu điều kiện loại 1 chỉ dùng thì hiện tại đơn ("rains"), không dùng "will".',
     },
   ];
 
