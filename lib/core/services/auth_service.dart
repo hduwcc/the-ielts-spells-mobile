@@ -1,13 +1,22 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_config.dart';
 import '../network/api_client.dart';
+import '../network/offline_cache_manager.dart';
+import 'session_scope.dart';
+import '../../features/bilingual_stories/data/bilingual_story_repository.dart';
 import '../../features/gamification/services/economy_service.dart';
+import '../../features/gamification/services/quest_service.dart';
+import '../../features/mini_games/services/pvp_rank_service.dart';
 import '../../features/personalization/services/learner_profile_service.dart';
+import '../../features/personalization/services/learning_memory_service.dart';
+import '../../features/profile/services/user_profile_service.dart';
 
 class UserModel {
   final String id;
@@ -69,7 +78,9 @@ class UserModel {
 
 class AuthService {
   static const String _tokenKey = 'student_access_token';
+  static const String _refreshTokenKey = 'student_refresh_token';
   static const String _userKey = 'student_user_data';
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
   static final Dio _supabaseDio = Dio(BaseOptions(
     baseUrl: '${AppConfig.supabaseUrl}/auth/v1',
@@ -83,10 +94,52 @@ class AuthService {
 
   static UserModel? _currentUser;
   static String? _accessToken;
+  static String? _lastAuthError;
 
   static UserModel? get currentUser => _currentUser;
   static String? get accessToken => _accessToken;
   static bool get isAuthenticated => _accessToken != null && _accessToken!.isNotEmpty;
+
+  static String? consumeLastAuthError() {
+    final msg = _lastAuthError;
+    _lastAuthError = null;
+    return msg;
+  }
+
+  /// Extracts a human-readable Vietnamese error from a Supabase OAuth redirect URI
+  /// (query parameters or hash fragment). Returns null if no error is present.
+  static String? parseOAuthErrorFromUri(Uri uri) {
+    final params = <String, String>{...uri.queryParameters};
+    if (uri.fragment.contains('=')) {
+      try {
+        params.addAll(Uri.splitQueryString(uri.fragment));
+      } catch (_) {}
+    }
+
+    final rawError = (params['error'] ?? '').trim();
+    final rawCode = (params['error_code'] ?? '').trim().toLowerCase();
+    final rawDesc = (params['error_description'] ?? params['msg'] ?? '').trim();
+    if (rawError.isEmpty && rawCode.isEmpty) {
+      return null;
+    }
+
+    final lowerDesc = rawDesc.toLowerCase();
+    if (rawCode == 'user_banned' || lowerDesc.contains('banned')) {
+      return 'Tài khoản Google này đang bị khóa trên hệ thống xác thực Supabase (user_banned). Vui lòng kiểm tra trạng thái tài khoản trên Supabase Dashboard hoặc liên hệ trung tâm.';
+    }
+    if (rawCode == 'signup_disabled' || lowerDesc.contains('signups not allowed')) {
+      return 'Hệ thống hiện không cho phép tự tạo tài khoản mới qua cổng này. Vui lòng liên hệ trung tâm.';
+    }
+    if (rawError.toLowerCase() == 'access_denied') {
+      final detail = rawDesc.isNotEmpty ? ' ($rawDesc)' : '';
+      return 'Đăng nhập qua tài khoản liên kết bị từ chối hoặc chưa hoàn tất$detail.';
+    }
+    return rawDesc.isNotEmpty
+        ? rawDesc
+        : 'Không thể hoàn tất đăng nhập liên kết ($rawError).';
+  }
+
+  static bool get isTestEnvironment => _isTestEnvironment;
 
   static bool get _isTestEnvironment {
     try {
@@ -95,6 +148,77 @@ class AuthService {
     } catch (_) {
       return false;
     }
+  }
+
+  static Future<void> _writeSecureTokens({
+    required String accessToken,
+    String? refreshToken,
+  }) async {
+    if (_isTestEnvironment) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_tokenKey, accessToken);
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        await prefs.setString(_refreshTokenKey, refreshToken);
+      }
+      return;
+    }
+    try {
+      await _secureStorage.write(key: _tokenKey, value: accessToken);
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        await _secureStorage.write(key: _refreshTokenKey, value: refreshToken);
+      }
+    } catch (_) {}
+    // Ensure legacy plaintext token is never retained in SharedPreferences.
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tokenKey);
+    await prefs.remove(_refreshTokenKey);
+  }
+
+  static Future<String?> _readSecureToken() async {
+    if (_isTestEnvironment) {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_tokenKey);
+    }
+    String? secureValue;
+    try {
+      secureValue = await _secureStorage.read(key: _tokenKey);
+    } catch (_) {}
+    final prefs = await SharedPreferences.getInstance();
+    final legacy = prefs.getString(_tokenKey);
+    if ((secureValue == null || secureValue.isEmpty) && legacy != null && legacy.isNotEmpty) {
+      secureValue = legacy;
+      try {
+        await _secureStorage.write(key: _tokenKey, value: legacy);
+      } catch (_) {}
+    }
+    if (prefs.containsKey(_tokenKey)) {
+      await prefs.remove(_tokenKey);
+    }
+    return secureValue;
+  }
+
+  static Future<String?> _readRefreshToken() async {
+    if (_isTestEnvironment) {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_refreshTokenKey);
+    }
+    try {
+      return await _secureStorage.read(key: _refreshTokenKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _deleteSecureTokens() async {
+    if (!_isTestEnvironment) {
+      try {
+        await _secureStorage.delete(key: _tokenKey);
+        await _secureStorage.delete(key: _refreshTokenKey);
+      } catch (_) {}
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tokenKey);
+    await prefs.remove(_refreshTokenKey);
   }
 
   static bool get isSupabaseInitialized {
@@ -106,21 +230,104 @@ class AuthService {
     }
   }
 
-  /// Khởi tạo trạng thái đăng nhập từ SharedPreferences & Supabase OAuth session khi mở app
-  static Future<void> init() async {
-    if (_isTestEnvironment) {
-      final prefs = await SharedPreferences.getInstance();
-      _accessToken = prefs.getString(_tokenKey);
-      final userJson = prefs.getString(_userKey);
-      if (_accessToken != null && _accessToken!.isNotEmpty && userJson != null) {
-        try {
-          _currentUser = UserModel.fromJson(jsonDecode(userJson));
-        } catch (_) {
-          _currentUser = null;
+  /// Returns true if [token] is a 3-part JWT whose `exp` claim has elapsed.
+  static bool isJwtExpired(String token, {DateTime? now}) {
+    final parts = token.split('.');
+    if (parts.length != 3) return false;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final payload = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+      if (payload is Map && payload['exp'] is num) {
+        final expMs = (payload['exp'] as num).toInt() * 1000;
+        final currentMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+        return currentMs >= (expMs - 30000);
+      }
+    } catch (_) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Refreshes an expired JWT via Supabase SDK or REST refresh_token grant.
+  static Future<String?> refreshAccessToken() async {
+    if (isSupabaseInitialized) {
+      try {
+        final refreshed = await Supabase.instance.client.auth.refreshSession();
+        final newToken = refreshed.session?.accessToken;
+        if (newToken != null && newToken.isNotEmpty && !isJwtExpired(newToken)) {
+          _accessToken = newToken;
+          ApiClient.setAuthToken(newToken);
+          await _writeSecureTokens(
+            accessToken: newToken,
+            refreshToken: refreshed.session?.refreshToken,
+          );
+          return newToken;
         }
+      } catch (_) {}
+    }
+
+    final storedRefresh = await _readRefreshToken();
+    if (storedRefresh == null || storedRefresh.isEmpty) return null;
+
+    try {
+      final response = await _supabaseDio.post(
+        '/token?grant_type=refresh_token',
+        data: {'refresh_token': storedRefresh},
+      );
+      final data = response.data;
+      if (data is Map) {
+        final newAccess = data['access_token']?.toString();
+        final newRefresh = data['refresh_token']?.toString();
+        if (newAccess != null && newAccess.isNotEmpty && !isJwtExpired(newAccess)) {
+          _accessToken = newAccess;
+          ApiClient.setAuthToken(newAccess);
+          await _writeSecureTokens(accessToken: newAccess, refreshToken: newRefresh);
+          return newAccess;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Clears in-memory and cached credentials when a session expires or returns 401.
+  static Future<void> handleUnauthorized() async {
+    _accessToken = null;
+    _currentUser = null;
+    SessionScope.clear();
+    ApiClient.setAuthToken('');
+    await _deleteSecureTokens();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_userKey);
+  }
+
+  /// Khởi tạo trạng thái đăng nhập từ SecureStorage & Supabase OAuth session khi mở app
+  static Future<void> init() async {
+    ApiClient.onUnauthorized = handleUnauthorized;
+    ApiClient.onRefreshToken = refreshAccessToken;
+
+    if (_isTestEnvironment) {
+      final storedToken = await _readSecureToken();
+      if (storedToken != null && storedToken.isNotEmpty && isJwtExpired(storedToken)) {
+        await handleUnauthorized();
+        return;
+      }
+      _accessToken = storedToken;
+      final prefs = await SharedPreferences.getInstance();
+      final userJson = prefs.getString(_userKey);
+      if (_accessToken != null && _accessToken!.isNotEmpty) {
+        ApiClient.setAuthToken(_accessToken!);
+        if (userJson != null) {
+          try {
+            _currentUser = UserModel.fromJson(jsonDecode(userJson));
+          } catch (_) {
+            _currentUser = null;
+          }
+        }
+        SessionScope.setUser(_currentUser?.id);
       } else {
         _currentUser = null;
         _accessToken = null;
+        SessionScope.clear();
       }
       return;
     }
@@ -163,32 +370,44 @@ class AuthService {
           totalXp: 0,
           streakDays: 0,
         );
+        SessionScope.setUser(user.id);
 
+        await _writeSecureTokens(
+          accessToken: token,
+          refreshToken: supabaseSession.refreshToken,
+        );
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_tokenKey, token);
         await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
-        await ApiClient.completeStudentOnboarding(fullName: fullName);
-        try {
-          final refreshed = await Supabase.instance.client.auth.refreshSession();
-          final refreshedToken = refreshed.session?.accessToken;
-          if (refreshedToken != null && refreshedToken.isNotEmpty) {
-            _accessToken = refreshedToken;
-            ApiClient.setAuthToken(refreshedToken);
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setString(_tokenKey, refreshedToken);
-          }
-        } catch (_) {}
+        final onboardingError = await ApiClient.completeStudentOnboardingWithError(fullName: fullName);
+        if (onboardingError != null) {
+          _lastAuthError = onboardingError;
+          await signOut();
+          return;
+        }
+        await refreshAccessToken();
 
         await syncStudentProfileWithBackend();
+        unawaited(ApiClient.syncPendingOfflineProgress());
         return;
       }
     }
 
+    var restoredToken = await _readSecureToken();
     final prefs = await SharedPreferences.getInstance();
-    _accessToken = prefs.getString(_tokenKey);
     final userJson = prefs.getString(_userKey);
 
+    if (restoredToken != null && restoredToken.isNotEmpty && isJwtExpired(restoredToken)) {
+      final refreshedToken = await refreshAccessToken();
+      if (refreshedToken != null && refreshedToken.isNotEmpty) {
+        restoredToken = refreshedToken;
+      } else {
+        await handleUnauthorized();
+        return;
+      }
+    }
+
+    _accessToken = restoredToken;
     if (_accessToken != null && _accessToken!.isNotEmpty) {
       ApiClient.setAuthToken(_accessToken!);
       if (userJson != null) {
@@ -198,11 +417,21 @@ class AuthService {
           _currentUser = null;
         }
       }
-      await ApiClient.completeStudentOnboarding(fullName: _currentUser?.fullName);
+      SessionScope.setUser(_currentUser?.id);
+      final onboardingError = await ApiClient.completeStudentOnboardingWithError(
+        fullName: _currentUser?.fullName,
+      );
+      if (onboardingError != null) {
+        _lastAuthError = onboardingError;
+        await signOut();
+        return;
+      }
+      unawaited(ApiClient.syncPendingOfflineProgress());
     } else {
       // Không có token -> Người dùng chưa đăng nhập (KHÔNG TẠO USER GIẢ)
       _currentUser = null;
       _accessToken = null;
+      SessionScope.clear();
     }
   }
 
@@ -244,6 +473,7 @@ class AuthService {
 
       final data = response.data as Map<String, dynamic>;
       final token = data['access_token'] as String;
+      final refreshToken = data['refresh_token'] as String?;
       final userMap = data['user'] as Map<String, dynamic>;
       final userMetadata = (userMap['user_metadata'] as Map<String, dynamic>?) ?? {};
 
@@ -267,14 +497,21 @@ class AuthService {
         totalXp: 0,
         streakDays: 0,
       );
+      SessionScope.setUser(_currentUser?.id);
 
+      await _writeSecureTokens(accessToken: token, refreshToken: refreshToken);
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_tokenKey, token);
       await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
-      // Tự động khởi tạo hồ sơ học viên trên Backend nếu chưa có & lấy thông tin thật
-      await ApiClient.completeStudentOnboarding(fullName: fullName);
+      // Tự động khởi tạo hồ sơ học viên trên Backend nếu chưa có & kiểm tra quyền hợp lệ
+      final onboardingError = await ApiClient.completeStudentOnboardingWithError(fullName: fullName);
+      if (onboardingError != null) {
+        _lastAuthError = onboardingError;
+        await signOut();
+        return onboardingError;
+      }
       await syncStudentProfileWithBackend();
+      unawaited(ApiClient.syncPendingOfflineProgress());
 
       return null; // Thành công
     } on DioException catch (e) {
@@ -300,6 +537,7 @@ class AuthService {
 
       final data = response.data as Map<String, dynamic>;
       final token = data['access_token'] as String?;
+      final refreshToken = data['refresh_token'] as String?;
 
       if (token != null) {
         _accessToken = token;
@@ -312,9 +550,10 @@ class AuthService {
           totalXp: 0,
           streakDays: 0,
         );
+        SessionScope.setUser(_currentUser?.id);
 
+        await _writeSecureTokens(accessToken: token, refreshToken: refreshToken);
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(_tokenKey, token);
         await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
         await ApiClient.completeStudentOnboarding(fullName: fullName.trim());
@@ -460,15 +699,34 @@ class AuthService {
         await Supabase.instance.client.auth.signOut();
       } catch (_) {}
     }
-    _accessToken = null;
-    _currentUser = null;
-    ApiClient.setAuthToken('');
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_tokenKey);
-    await prefs.remove(_userKey);
     LearnerProfileService.instance.resetInMemory();
     EconomyService.instance.resetInMemory();
+    await LearningMemoryService.instance.clearAll();
+    await UserProfileService.clearAll();
+    await PvpRankService.clearLocalRank();
+    await OfflineCacheManager.clearAllUserCaches();
+    await QuestService.clearAll();
+    await BilingualStoryRepository.instance.clearUserProgress();
+
+    await handleUnauthorized();
+
+    final prefs = await SharedPreferences.getInstance();
+    const sharedActivityKeys = [
+      'student_total_xp',
+      'student_streak_days',
+      'student_longest_streak',
+      'last_active_date',
+      'activity_today_xp',
+      'activity_today_date',
+      'activity_history_dates',
+      'today_xp',
+      'total_xp',
+      'freeze_shields',
+    ];
+    for (final key in sharedActivityKeys) {
+      await prefs.remove(key);
+    }
   }
 
   /// Chuyển đổi mã lỗi Supabase sang Tiếng Việt chuẩn web
@@ -482,6 +740,9 @@ class AuthService {
     }
 
     final lower = rawMsg.toLowerCase();
+    if (lower.contains('banned') || lower.contains('user_banned')) {
+      return 'Tài khoản này đang bị tạm khóa trên hệ thống xác thực. Vui lòng liên hệ trung tâm để được hỗ trợ.';
+    }
     if (lower.contains('invalid login credentials')) {
       return 'Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại.';
     }

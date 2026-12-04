@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../../gamification/services/quest_service.dart';
 import '../models/curated_vocab_models.dart';
 
@@ -369,8 +371,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     if (widget.items.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: Text(widget.deckName)),
-        body: const Center(
-          child: Text('Bộ từ này chưa có dữ liệu từ vựng.'),
+        body: const AppEmptyState(
+          icon: Icons.auto_stories_outlined,
+          title: 'Bộ từ này chưa có dữ liệu từ vựng.',
         ),
       );
     }
@@ -379,17 +382,18 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
       return _buildCelebrationScreen();
     }
 
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xFFFBF8F9),
-      appBar: _buildTopNav(),
+      backgroundColor: c.canvas,
+      appBar: _buildTopNav(c),
       body: SafeArea(
         child: Column(
           children: [
-            _buildProgressBarAndStepper(),
+            _buildProgressBarAndStepper(c),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                child: _buildCurrentStageView(),
+                child: _buildCurrentStageView(c),
               ),
             ),
           ],
@@ -399,20 +403,18 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
   }
 
   // TOP NAVIGATION
-  PreferredSizeWidget _buildTopNav() {
+  PreferredSizeWidget _buildTopNav(AppSemanticColors c) {
     return AppBar(
-      backgroundColor: Colors.white,
-      elevation: 0.5,
+      backgroundColor: c.surface,
+      elevation: 0,
       leading: IconButton(
-        icon: const Icon(Icons.arrow_back, color: Color(0xFF292528)),
-        onPressed: () {
-          _showExitConfirmation();
-        },
+        icon: Icon(Icons.arrow_back_rounded, color: c.textPrimary),
+        onPressed: _showExitConfirmation,
       ),
       title: Text(
         widget.deckName,
-        style: const TextStyle(
-          color: Color(0xFF292528),
+        style: TextStyle(
+          color: c.textPrimary,
           fontSize: 16,
           fontWeight: FontWeight.w700,
         ),
@@ -421,11 +423,11 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
       actions: [
         TextButton.icon(
           onPressed: _handleSkipKnown,
-          icon: const Icon(Icons.skip_next, size: 18, color: Color(0xFFC85F78)),
-          label: const Text(
+          icon: Icon(Icons.skip_next_rounded, size: 18, color: c.accentStrong),
+          label: Text(
             'Đã biết, bỏ qua →',
             style: TextStyle(
-              color: Color(0xFFC85F78),
+              color: c.accentStrong,
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
             ),
@@ -436,6 +438,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
   }
 
   void _showExitConfirmation() {
+    final c = AppColors.of(context);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -449,7 +452,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFC85F78),
+              backgroundColor: c.primaryAction,
               foregroundColor: Colors.white,
             ),
             onPressed: () {
@@ -464,7 +467,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
   }
 
   // PROGRESS DASHES & STEPPER
-  Widget _buildProgressBarAndStepper() {
+  Widget _buildProgressBarAndStepper(AppSemanticColors c) {
     final currentStepNum =
         (_subStep == SubStep.flashcard || _subStep == SubStep.dictation)
             ? 1
@@ -473,19 +476,20 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 : 3;
 
     return Container(
-      color: Colors.white,
+      color: c.surface,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Column(
         children: [
-          // Row 1: Word Count & Dashes
           Row(
             children: [
               Text(
                 'Từ ${_currentIndex + 1} / ${widget.items.length}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF292528),
+                style: AppTypography.tabularStyle(
+                  TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -500,10 +504,10 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                         margin: const EdgeInsets.symmetric(horizontal: 2),
                         decoration: BoxDecoration(
                           color: isDone
-                              ? const Color(0xFF15803D)
+                              ? c.success
                               : isActive
-                                  ? const Color(0xFFC85F78)
-                                  : const Color(0xFFE5E7EB),
+                                  ? c.primaryAction
+                                  : c.borderSoft,
                           borderRadius: BorderRadius.circular(3),
                         ),
                       ),
@@ -514,24 +518,26 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          // Row 2: 3-Step Stepper (Hiểu nghĩa -> Dịch câu -> Viết câu)
           Row(
             children: [
               _buildStepperItem(
+                c: c,
                 stepNum: 1,
                 label: 'Hiểu nghĩa',
                 isActive: currentStepNum == 1,
                 isDone: currentStepNum > 1,
               ),
-              const Icon(Icons.chevron_right, size: 16, color: Color(0xFF9CA3AF)),
+              Icon(Icons.chevron_right_rounded, size: 16, color: c.textSoft),
               _buildStepperItem(
+                c: c,
                 stepNum: 2,
                 label: 'Dịch câu',
                 isActive: currentStepNum == 2,
                 isDone: currentStepNum > 2,
               ),
-              const Icon(Icons.chevron_right, size: 16, color: Color(0xFF9CA3AF)),
+              Icon(Icons.chevron_right_rounded, size: 16, color: c.textSoft),
               _buildStepperItem(
+                c: c,
                 stepNum: 3,
                 label: 'Viết câu',
                 isActive: currentStepNum == 3,
@@ -545,13 +551,14 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
   }
 
   Widget _buildStepperItem({
+    required AppSemanticColors c,
     required int stepNum,
     required String label,
     required bool isActive,
     required bool isDone,
   }) {
     return Expanded(
-      child: Container(
+      child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -562,10 +569,10 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: isDone
-                    ? const Color(0xFF15803D)
+                    ? c.success
                     : isActive
-                        ? const Color(0xFFC85F78)
-                        : const Color(0xFFE5E7EB),
+                        ? c.primaryAction
+                        : c.borderSoft,
               ),
               child: Center(
                 child: isDone
@@ -575,7 +582,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
-                          color: isActive ? Colors.white : const Color(0xFF6B7280),
+                          color: isActive ? Colors.white : c.textMuted,
                         ),
                       ),
               ),
@@ -588,10 +595,10 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   fontSize: 11.5,
                   fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
                   color: isActive
-                      ? const Color(0xFFC85F78)
+                      ? c.accentStrong
                       : isDone
-                          ? const Color(0xFF15803D)
-                          : const Color(0xFF6B7280),
+                          ? c.success
+                          : c.textMuted,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -602,29 +609,108 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     );
   }
 
-  Widget _buildCurrentStageView() {
+  Widget _buildCurrentStageView(AppSemanticColors c) {
     switch (_subStep) {
       case SubStep.flashcard:
-        return _buildStage1Flashcard();
+        return _buildStage1Flashcard(c);
       case SubStep.dictation:
-        return _buildStage1Dictation();
+        return _buildStage1Dictation(c);
       case SubStep.translate:
-        return _buildStage2Translate();
+        return _buildStage2Translate(c);
       case SubStep.writeOwn:
-        return _buildStage3WriteOwn();
+        return _buildStage3WriteOwn(c);
     }
+  }
+
+  Widget _buildWordContextBar(AppSemanticColors c, CuratedVocabItem item) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.borderCard),
+      ),
+      child: Row(
+        children: [
+          Text(
+            item.term,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: c.textPrimary,
+            ),
+          ),
+          if (item.partOfSpeech != null) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: c.info.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                item.partOfSpeech!,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: c.info,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              item.meaning,
+              style: TextStyle(fontSize: 13, color: c.textMuted),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStageHeaderWithBookmark(
+    AppSemanticColors c,
+    String title,
+    CuratedVocabItem item,
+  ) {
+    final isBookmarked = _bookmarkedIds.contains(item.id);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: c.accentStrong,
+            letterSpacing: 0.8,
+          ),
+        ),
+        IconButton(
+          icon: Icon(
+            isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+            color: isBookmarked ? c.accentStrong : c.textSoft,
+            size: 21,
+          ),
+          onPressed: () => _handleSaveToNotebook(item.id),
+          tooltip: isBookmarked ? 'Đã lưu' : 'Lưu vào sổ',
+        ),
+      ],
+    );
   }
 
   // ==========================================
   // STAGE 1.1: FLASHCARD
   // ==========================================
-  Widget _buildStage1Flashcard() {
+  Widget _buildStage1Flashcard(AppSemanticColors c) {
     final item = _currentItem!;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Flashcard Box
         GestureDetector(
           onTap: () {
             HapticService.selection();
@@ -635,17 +721,15 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             duration: const Duration(milliseconds: 300),
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: c.surface,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: _isFlipped
-                    ? const Color(0xFFC85F78).withOpacity(0.3)
-                    : const Color(0xFFF3E8EC),
+                color: _isFlipped ? c.borderHighlight : c.borderCard,
                 width: 1.5,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
+                  color: Colors.black.withValues(alpha: c.isDark ? 0.25 : 0.04),
                   blurRadius: 16,
                   offset: const Offset(0, 4),
                 ),
@@ -654,76 +738,73 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             child: Column(
               children: [
                 if (!_isFlipped) ...[
-                  // FRONT
                   const SizedBox(height: 16),
                   Text(
                     item.term,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 32,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFF292528),
+                      color: c.textPrimary,
                       letterSpacing: -0.5,
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       IconButton.filled(
                         style: IconButton.styleFrom(
-                          backgroundColor: const Color(0xFFFDF2F4),
-                          foregroundColor: const Color(0xFFC85F78),
+                          backgroundColor: c.accentSoft,
+                          foregroundColor: c.accentStrong,
                         ),
                         onPressed: () {
                           HapticService.light();
                           AudioService.speak(item.term);
                         },
-                        icon: const Icon(Icons.volume_up, size: 22),
+                        icon: const Icon(Icons.volume_up_rounded, size: 22),
                       ),
-                      if (item.phonetic != null && item.phonetic!.isNotEmpty) ...[
-                        const SizedBox(width: 8),
+                      if (item.phonetic != null && item.phonetic!.isNotEmpty)
                         Text(
                           item.phonetic!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16,
-                            color: Color(0xFF6B7280),
+                            color: c.textMuted,
                             fontStyle: FontStyle.italic,
                           ),
                         ),
-                      ],
-                      if (item.partOfSpeech != null) ...[
-                        const SizedBox(width: 8),
+                      if (item.partOfSpeech != null)
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFEFF6FF),
+                            color: c.info.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
                             item.partOfSpeech!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF2563EB),
+                              color: c.info,
                             ),
                           ),
                         ),
-                      ],
                     ],
                   ),
                   const SizedBox(height: 36),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.touch_app, size: 16, color: Colors.grey.shade400),
+                      Icon(Icons.touch_app_outlined, size: 16, color: c.textSoft),
                       const SizedBox(width: 4),
                       Text(
                         'Chạm vào thẻ để lật xem nghĩa',
                         style: TextStyle(
                           fontSize: 13,
-                          color: Colors.grey.shade500,
+                          color: c.textSoft,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -731,23 +812,22 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   ),
                   const SizedBox(height: 8),
                 ] else ...[
-                  // BACK
                   Text(
                     item.term,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF8C8288),
+                      color: c.textSoft,
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     item.meaning,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFFC85F78),
+                      color: c.accentStrong,
                     ),
                   ),
                   if (item.exampleSentence != null &&
@@ -756,29 +836,28 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF9FAFB),
+                        color: c.canvas,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFF3F4F6)),
+                        border: Border.all(color: c.borderCard),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             item.exampleSentence!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFF1F2937),
+                              color: c.textPrimary,
                             ),
                           ),
                           if (item.exampleSentenceVi != null) ...[
                             const SizedBox(height: 6),
                             Text(
-                              item.exampleSentenceVi!
-                                  .replaceAll(RegExp(r'<[^>]*>'), ''),
-                              style: const TextStyle(
+                              item.exampleSentenceVi!.replaceAll(RegExp(r'<[^>]*>'), ''),
+                              style: TextStyle(
                                 fontSize: 13,
-                                color: Color(0xFF6B7280),
+                                color: c.textMuted,
                               ),
                             ),
                           ],
@@ -791,7 +870,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     'Chạm để lật lại',
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.grey.shade400,
+                      color: c.textSoft,
                     ),
                   ),
                 ],
@@ -799,37 +878,35 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             ),
           ),
         ),
-
-        // Deep Details (When flipped)
         if (_isFlipped) ...[
           const SizedBox(height: 16),
           if (item.chunk != null && item.chunk!.isNotEmpty) ...[
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
+                color: c.warning.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFDE68A)),
+                border: Border.all(color: c.warning.withValues(alpha: 0.35)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'CÔNG THỨC (CHUNK)',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFFB45309),
+                      color: c.warning,
                       letterSpacing: 0.5,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     item.chunk!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF92400E),
+                      color: c.textPrimary,
                     ),
                   ),
                 ],
@@ -841,19 +918,19 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFF3E8EC)),
+                border: Border.all(color: c.borderCard),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'COLLOCATIONS',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFF6B7280),
+                      color: c.textMuted,
                       letterSpacing: 0.5,
                     ),
                   ),
@@ -861,21 +938,20 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: item.collocations.map((c) {
+                    children: item.collocations.map((col) {
                       return Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFDF2F4),
+                          color: c.accentSoft,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFF9D2DC)),
+                          border: Border.all(color: c.borderHighlight),
                         ),
                         child: Text(
-                          c,
-                          style: const TextStyle(
+                          col,
+                          style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFFC85F78),
+                            color: c.accentStrong,
                           ),
                         ),
                       );
@@ -887,28 +963,20 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             const SizedBox(height: 12),
           ],
         ],
-
         const SizedBox(height: 24),
-        // Action Button: Luyện từ ->
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFC85F78),
+            backgroundColor: c.primaryAction,
             foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 16),
+            minimumSize: const Size(double.infinity, 52),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
             ),
-            elevation: 1,
           ),
           onPressed: _proceedToDictation,
-          child: const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'Luyện từ →',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-            ],
+          child: const Text(
+            'Luyện từ →',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
         ),
       ],
@@ -918,21 +986,20 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
   // ==========================================
   // STAGE 1.2: DICTATION DRILL
   // ==========================================
-  Widget _buildStage1Dictation() {
+  Widget _buildStage1Dictation(AppSemanticColors c) {
     final item = _currentItem!;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          alignment: Alignment.centerLeft,
-          child: const Text(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          child: Text(
             'CHÉP CHÍNH TẢ',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w800,
-              color: Color(0xFFC85F78),
+              color: c.accentStrong,
               letterSpacing: 0.8,
             ),
           ),
@@ -941,16 +1008,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: c.surface,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFFF3E8EC)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.03),
-                blurRadius: 12,
-                offset: const Offset(0, 3),
-              ),
-            ],
+            border: Border.all(color: c.borderCard),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -959,18 +1019,17 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 children: [
                   if (item.partOfSpeech != null) ...[
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
+                        color: c.info.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         item.partOfSpeech!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xFF2563EB),
+                          color: c.info,
                         ),
                       ),
                     ),
@@ -979,10 +1038,10 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   Expanded(
                     child: Text(
                       item.meaning,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF292528),
+                        color: c.textPrimary,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -990,18 +1049,17 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Nghe rồi gõ lại đúng từ bạn vừa nghe:',
-                style: TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+                style: TextStyle(fontSize: 13, color: c.textMuted),
               ),
               const SizedBox(height: 12),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFDF2F4),
-                  foregroundColor: const Color(0xFFC85F78),
+                  backgroundColor: c.accentSoft,
+                  foregroundColor: c.accentStrong,
                   elevation: 0,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -1010,7 +1068,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   HapticService.light();
                   AudioService.speak(item.term);
                 },
-                icon: const Icon(Icons.volume_up, size: 20),
+                icon: const Icon(Icons.volume_up_rounded, size: 20),
                 label: const Text(
                   'Nghe lại',
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
@@ -1021,34 +1079,32 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 TextField(
                   controller: _drillController,
                   autofocus: true,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF292528),
+                    color: c.textPrimary,
                   ),
                   decoration: InputDecoration(
                     hintText: 'Gõ từ bạn nghe được...',
                     hintStyle: TextStyle(
                       fontSize: 15,
-                      color: Colors.grey.shade400,
+                      color: c.textSoft,
                       fontWeight: FontWeight.w400,
                     ),
                     filled: true,
-                    fillColor: const Color(0xFFF9FAFB),
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 14),
+                    fillColor: c.canvas,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                      borderSide: BorderSide(color: c.borderCard),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                      borderSide: BorderSide(color: c.borderCard),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide:
-                          const BorderSide(color: Color(0xFFC85F78), width: 1.5),
+                      borderSide: BorderSide(color: c.accentStrong, width: 1.5),
                     ),
                   ),
                   onSubmitted: (_) => _checkDictation(),
@@ -1067,10 +1123,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     ),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFC85F78),
+                        backgroundColor: c.primaryAction,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 12),
+                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -1091,21 +1146,20 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFEF2F2),
+                    color: c.error.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFFECACA)),
+                    border: Border.all(color: c.error.withValues(alpha: 0.35)),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.warning_amber_rounded,
-                          color: Color(0xFFDC2626), size: 20),
-                      SizedBox(width: 8),
+                      Icon(Icons.warning_amber_rounded, color: c.error, size: 20),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Chưa chính xác, hãy nghe lại hoặc dùng gợi ý nhé!',
                           style: TextStyle(
                             fontSize: 13,
-                            color: Color(0xFFDC2626),
+                            color: c.error,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -1117,16 +1171,14 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             ],
           ),
         ),
-
-        // Fixed Success Banner (Green Card)
         if (_drillChecked && _drillIsCorrect) ...[
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: const Color(0xFFF0FDF4),
+              color: c.success.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFBBF7D0)),
+              border: Border.all(color: c.success.withValues(alpha: 0.35)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1136,14 +1188,14 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   children: [
                     IconButton.filled(
                       style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xFFDCFCE7),
-                        foregroundColor: const Color(0xFF15803D),
+                        backgroundColor: c.success.withValues(alpha: 0.2),
+                        foregroundColor: c.success,
                       ),
                       onPressed: () {
                         HapticService.light();
                         AudioService.speak(item.term);
                       },
-                      icon: const Icon(Icons.volume_up, size: 22),
+                      icon: const Icon(Icons.volume_up_rounded, size: 22),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -1152,20 +1204,22 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                         children: [
                           Row(
                             children: [
-                              const Text(
+                              Text(
                                 'CHÍNH XÁC: ',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
-                                  color: Color(0xFF15803D),
+                                  color: c.success,
                                 ),
                               ),
-                              Text(
-                                item.term,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFF15803D),
+                              Flexible(
+                                child: Text(
+                                  item.term,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: c.success,
+                                  ),
                                 ),
                               ),
                             ],
@@ -1173,9 +1227,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                           const SizedBox(height: 4),
                           Text(
                             'Nghĩa: ${item.meaning}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13.5,
-                              color: Color(0xFF166534),
+                              color: c.textPrimary,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -1183,9 +1237,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                             const SizedBox(height: 4),
                             Text(
                               'Ví dụ: ${item.exampleSentence}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12.5,
-                                color: Color(0xFF374151),
+                                color: c.textMuted,
                                 fontStyle: FontStyle.italic,
                               ),
                             ),
@@ -1200,9 +1254,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   width: double.infinity,
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF15803D),
+                      backgroundColor: c.success,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      minimumSize: const Size(double.infinity, 48),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -1210,8 +1264,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     onPressed: _proceedToTranslate,
                     child: const Text(
                       'Viết câu →',
-                      style: TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w700),
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -1226,9 +1279,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
   // ==========================================
   // STAGE 2: DỊCH CÂU CÓ SẴN (TRANSLATION DRILL)
   // ==========================================
-  Widget _buildStage2Translate() {
+  Widget _buildStage2Translate(AppSemanticColors c) {
     final item = _currentItem!;
-    final isBookmarked = _bookmarkedIds.contains(item.id);
     final ex = _activeTranslateExercise;
     final analysis = _analyzeTranslation();
     final mistakes = analysis['mistakes'] as List<Map<String, String>>;
@@ -1236,104 +1288,30 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'DỊCH CÂU CÓ SẴN',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFFC85F78),
-                letterSpacing: 0.8,
-              ),
-            ),
-            IconButton(
-              icon: Icon(
-                isBookmarked ? Icons.bookmark : Icons.bookmark_border,
-                color: isBookmarked
-                    ? const Color(0xFFC85F78)
-                    : const Color(0xFF9CA3AF),
-                size: 20,
-              ),
-              onPressed: () => _handleSaveToNotebook(item.id),
-              tooltip: isBookmarked ? 'Đã lưu' : 'Lưu vào sổ',
-            ),
-          ],
-        ),
+        _buildStageHeaderWithBookmark(c, 'DỊCH CÂU CÓ SẴN', item),
         const SizedBox(height: 6),
-        // Word Bar
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFF3E8EC)),
-          ),
-          child: Row(
-            children: [
-              Text(
-                item.term,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF292528),
-                ),
-              ),
-              if (item.partOfSpeech != null) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    item.partOfSpeech!,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF2563EB),
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  item.meaning,
-                  style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
+        _buildWordContextBar(c, item),
         const SizedBox(height: 12),
-
-        // Prompt Box with Interactive Chunks
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: const Color(0xFFF9FAFB),
+            color: c.surface,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE5E7EB)),
+            border: Border.all(color: c.borderCard),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'DỊCH CÂU NÀY SANG TIẾNG ANH',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF6B7280),
+                  color: c.textMuted,
                   letterSpacing: 0.5,
                 ),
               ),
               const SizedBox(height: 10),
-              // Chunks display
               if (ex.chunks.isNotEmpty) ...[
                 Wrap(
                   spacing: 6,
@@ -1353,31 +1331,28 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                         });
                       },
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 5),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? const Color(0xFFFDF2F4)
+                              ? c.accentSoft
                               : isTarget
-                                  ? const Color(0xFFFEF3C7)
-                                  : Colors.white,
+                                  ? c.warning.withValues(alpha: 0.14)
+                                  : c.canvas,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: isSelected
-                                ? const Color(0xFFC85F78)
+                                ? c.accentStrong
                                 : isTarget
-                                    ? const Color(0xFFF59E0B)
-                                    : const Color(0xFFD1D5DB),
+                                    ? c.warning
+                                    : c.borderCard,
                           ),
                         ),
                         child: Text(
                           chunk.vi,
                           style: TextStyle(
                             fontSize: 13.5,
-                            fontWeight: isTarget
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: const Color(0xFF1F2937),
+                            fontWeight: isTarget ? FontWeight.w700 : FontWeight.w500,
+                            color: c.textPrimary,
                           ),
                         ),
                       ),
@@ -1390,21 +1365,20 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFDF2F4),
+                      color: c.accentSoft,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.lightbulb,
-                            size: 16, color: Color(0xFFC85F78)),
+                        Icon(Icons.lightbulb_rounded, size: 16, color: c.accentStrong),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             'Gợi ý: "${ex.chunks[_selectedChunkIndex!].en}"',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: Color(0xFFC85F78),
+                              color: c.accentStrong,
                             ),
                           ),
                         ),
@@ -1415,18 +1389,16 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
               ] else ...[
                 Text(
                   ex.vi,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF1F2937),
+                    color: c.textPrimary,
                   ),
                 ),
               ],
             ],
           ),
         ),
-
-        // Easy / Hard mode toggle
         if (!_translateChecked && item.cwh != null) ...[
           const SizedBox(height: 8),
           Align(
@@ -1437,52 +1409,53 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 setState(() => _isHardMode = !_isHardMode);
               },
               icon: Icon(
-                _isHardMode ? Icons.arrow_back : Icons.arrow_forward,
+                _isHardMode ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
                 size: 14,
-                color: const Color(0xFFC85F78),
+                color: c.accentStrong,
               ),
               label: Text(
                 _isHardMode ? 'Viết câu dễ hơn' : 'Viết câu khó hơn',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFFC85F78),
+                  color: c.accentStrong,
                 ),
               ),
             ),
           ),
         ],
-
         const SizedBox(height: 12),
-        // Input Textarea or Review
         if (!_translateChecked) ...[
           TextField(
             controller: _translateController,
             maxLines: 3,
-            style: const TextStyle(fontSize: 15, color: Color(0xFF1F2937)),
+            style: TextStyle(fontSize: 15, color: c.textPrimary),
             decoration: InputDecoration(
               hintText: 'Dịch câu sang tiếng Anh...',
-              hintStyle: TextStyle(fontSize: 14, color: Colors.grey.shade400),
+              hintStyle: TextStyle(fontSize: 14, color: c.textSoft),
               filled: true,
-              fillColor: Colors.white,
+              fillColor: c.surface,
               contentPadding: const EdgeInsets.all(14),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                borderSide: BorderSide(color: c.borderCard),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: c.borderCard),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide:
-                    const BorderSide(color: Color(0xFFC85F78), width: 1.5),
+                borderSide: BorderSide(color: c.accentStrong, width: 1.5),
               ),
             ),
           ),
           const SizedBox(height: 16),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFC85F78),
+              backgroundColor: c.primaryAction,
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              minimumSize: const Size(double.infinity, 48),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -1496,29 +1469,20 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             ),
           ),
         ] else ...[
-          // REVIEW MODE
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: mistakes.isNotEmpty
-                  ? const Color(0xFFFFFBEB)
-                  : const Color(0xFFF0FDF4),
+              color: (mistakes.isNotEmpty ? c.warning : c.success).withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: mistakes.isNotEmpty
-                    ? const Color(0xFFFDE68A)
-                    : const Color(0xFFBBF7D0),
+                color: (mistakes.isNotEmpty ? c.warning : c.success).withValues(alpha: 0.35),
               ),
             ),
             child: Row(
               children: [
                 Icon(
-                  mistakes.isNotEmpty
-                      ? Icons.lightbulb
-                      : Icons.check_circle,
-                  color: mistakes.isNotEmpty
-                      ? const Color(0xFFD97706)
-                      : const Color(0xFF16A34A),
+                  mistakes.isNotEmpty ? Icons.lightbulb_rounded : Icons.check_circle_rounded,
+                  color: mistakes.isNotEmpty ? c.warning : c.success,
                   size: 20,
                 ),
                 const SizedBox(width: 8),
@@ -1530,9 +1494,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: mistakes.isNotEmpty
-                          ? const Color(0xFF92400E)
-                          : const Color(0xFF166534),
+                      color: c.textPrimary,
                     ),
                   ),
                 ),
@@ -1540,31 +1502,30 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          // User Sentence vs Model Sentence
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: c.surface,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
+              border: Border.all(color: c.borderCard),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'CÂU CỦA BẠN',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF6B7280),
+                    color: c.textMuted,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   _translateController.text,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
-                    color: Color(0xFF1F2937),
+                    color: c.textPrimary,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -1577,9 +1538,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           m['explanation'] ?? '',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
-                            color: Color(0xFFD97706),
+                            color: c.warning,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -1587,21 +1548,21 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     }).toList(),
                   ),
                 ],
-                const Divider(height: 24, thickness: 1),
-                const Text(
+                Divider(height: 24, thickness: 1, color: c.borderSoft),
+                Text(
                   'MÌNH SỬA LẠI (ĐÁP ÁN MẪU)',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF15803D),
+                    color: c.success,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   ex.en,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
-                    color: Color(0xFF15803D),
+                    color: c.success,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1614,20 +1575,20 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    side: const BorderSide(color: Color(0xFFD1D5DB)),
+                    minimumSize: const Size(double.infinity, 48),
+                    side: BorderSide(color: c.borderCard),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                   onPressed: _rewriteTranslation,
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text(
+                  icon: Icon(Icons.refresh_rounded, size: 18, color: c.textPrimary),
+                  label: Text(
                     'Viết lại',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF374151),
+                      color: c.textPrimary,
                     ),
                   ),
                 ),
@@ -1636,9 +1597,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
               Expanded(
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFC85F78),
+                    backgroundColor: c.primaryAction,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -1663,97 +1624,24 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
   // ==========================================
   // STAGE 3: VIẾT CÂU CỦA BẠN (WRITE OWN DRILL)
   // ==========================================
-  Widget _buildStage3WriteOwn() {
+  Widget _buildStage3WriteOwn(AppSemanticColors c) {
     final item = _currentItem!;
-    final isBookmarked = _bookmarkedIds.contains(item.id);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'VIẾT CÂU CỦA BẠN',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFFC85F78),
-                letterSpacing: 0.8,
-              ),
-            ),
-            IconButton(
-              icon: Icon(
-                isBookmarked ? Icons.bookmark : Icons.bookmark_border,
-                color: isBookmarked
-                    ? const Color(0xFFC85F78)
-                    : const Color(0xFF9CA3AF),
-                size: 20,
-              ),
-              onPressed: () => _handleSaveToNotebook(item.id),
-            ),
-          ],
-        ),
+        _buildStageHeaderWithBookmark(c, 'VIẾT CÂU CỦA BẠN', item),
         const SizedBox(height: 6),
-        // Word Bar
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFF3E8EC)),
-          ),
-          child: Row(
-            children: [
-              Text(
-                item.term,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF292528),
-                ),
-              ),
-              if (item.partOfSpeech != null) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    item.partOfSpeech!,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF2563EB),
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  item.meaning,
-                  style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
+        _buildWordContextBar(c, item),
         const SizedBox(height: 12),
-
-        // Box: Đến lượt bạn
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: const Color(0xFFFDF2F4),
+            color: c.accentSoft,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFF9D2DC)),
+            border: Border.all(color: c.borderHighlight),
           ),
-          child: const Column(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -1761,50 +1649,48 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFFC85F78),
+                  color: c.accentStrong,
                   letterSpacing: 0.5,
                 ),
               ),
-              SizedBox(height: 4),
+              const SizedBox(height: 4),
               Text(
                 'Viết một câu tiếng Anh của riêng bạn với từ vựng này:',
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF292528),
+                  color: c.textPrimary,
                 ),
               ),
             ],
           ),
         ),
-
-        // Chunk formula if exists
         if (item.chunk != null && item.chunk!.isNotEmpty) ...[
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFFBEB),
+              color: c.warning.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFFDE68A)),
+              border: Border.all(color: c.warning.withValues(alpha: 0.35)),
             ),
             child: Row(
               children: [
-                const Text(
+                Text(
                   'DÙNG CỤM: ',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFFB45309),
+                    color: c.warning,
                   ),
                 ),
                 Expanded(
                   child: Text(
                     item.chunk!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF92400E),
+                      color: c.textPrimary,
                     ),
                   ),
                 ),
@@ -1812,89 +1698,80 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             ),
           ),
         ],
-
         const SizedBox(height: 12),
-        // Textarea
         TextField(
           controller: _writeOwnController,
           maxLines: 3,
-          style: const TextStyle(fontSize: 15, color: Color(0xFF1F2937)),
+          style: TextStyle(fontSize: 15, color: c.textPrimary),
           decoration: InputDecoration(
             hintText: 'Viết một câu tiếng Anh...',
-            hintStyle: TextStyle(fontSize: 14, color: Colors.grey.shade400),
+            hintStyle: TextStyle(fontSize: 14, color: c.textSoft),
             filled: true,
-            fillColor: Colors.white,
+            fillColor: c.surface,
             contentPadding: const EdgeInsets.all(14),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+              borderSide: BorderSide(color: c.borderCard),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: c.borderCard),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide:
-                  const BorderSide(color: Color(0xFFC85F78), width: 1.5),
+              borderSide: BorderSide(color: c.accentStrong, width: 1.5),
             ),
           ),
         ),
-
-        // Optional Idea Hint Drawer
         if (_showIdeaHint && _activeWriteOwnHint != null) ...[
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFEFF6FF),
+              color: c.info.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFBFDBFE)),
+              border: Border.all(color: c.info.withValues(alpha: 0.35)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Gợi ý ý tưởng: ${_activeWriteOwnHint!.vi.replaceAll(RegExp(r'<[^>]*>'), '')}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF1D4ED8),
+                    color: c.info,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   'Cấu trúc tham khảo: ${_activeWriteOwnHint!.en}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontStyle: FontStyle.italic,
-                    color: Color(0xFF3B82F6),
+                    color: c.textMuted,
                   ),
                 ),
               ],
             ),
           ),
         ],
-
-        // Feedback alert
         if (_writeOwnChecked) ...[
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: _writeOwnPassed
-                  ? const Color(0xFFF0FDF4)
-                  : const Color(0xFFFEF2F2),
+              color: (_writeOwnPassed ? c.success : c.error).withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: _writeOwnPassed
-                    ? const Color(0xFFBBF7D0)
-                    : const Color(0xFFFECACA),
+                color: (_writeOwnPassed ? c.success : c.error).withValues(alpha: 0.35),
               ),
             ),
             child: Row(
               children: [
                 Icon(
-                  _writeOwnPassed ? Icons.check_circle : Icons.warning_amber,
-                  color: _writeOwnPassed
-                      ? const Color(0xFF16A34A)
-                      : const Color(0xFFDC2626),
+                  _writeOwnPassed ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
+                  color: _writeOwnPassed ? c.success : c.error,
                   size: 22,
                 ),
                 const SizedBox(width: 10),
@@ -1906,9 +1783,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: _writeOwnPassed
-                          ? const Color(0xFF166534)
-                          : const Color(0xFFB91C1C),
+                      color: c.textPrimary,
                     ),
                   ),
                 ),
@@ -1916,7 +1791,6 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             ),
           ),
         ],
-
         const SizedBox(height: 16),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1926,25 +1800,23 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 HapticService.light();
                 setState(() => _showIdeaHint = !_showIdeaHint);
               },
-              icon: const Icon(Icons.lightbulb_outline,
-                  size: 16, color: Color(0xFFD97706)),
-              label: const Text(
+              icon: Icon(Icons.lightbulb_outline_rounded, size: 16, color: c.warning),
+              label: Text(
                 'Bí ý? Gợi ý câu tiếng Việt',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFFD97706),
+                  color: c.warning,
                 ),
               ),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: _writeOwnChecked && _writeOwnPassed
-                    ? const Color(0xFF15803D)
-                    : const Color(0xFFC85F78),
+                    ? c.success
+                    : c.primaryAction,
                 foregroundColor: Colors.white,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -1958,7 +1830,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 _writeOwnChecked && _writeOwnPassed
                     ? (_currentIndex + 1 < widget.items.length
                         ? 'Từ tiếp theo →'
-                        : 'Hoàn thành bài học 🎉')
+                        : 'Hoàn thành bài học')
                     : 'Kiểm tra',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
@@ -1973,12 +1845,13 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
   // CELEBRATION / SUMMARY SCREEN
   // ==========================================
   Widget _buildCelebrationScreen() {
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: c.canvas,
       appBar: AppBar(
         title: const Text('Tổng kết phiên học'),
         leading: IconButton(
-          icon: const Icon(Icons.close),
+          icon: const Icon(Icons.close_rounded),
           onPressed: () {
             widget.onSessionComplete();
             Navigator.pop(context);
@@ -1992,73 +1865,69 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Trophy Icon
               Center(
                 child: Container(
                   width: 90,
                   height: 90,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFFEF3C7),
+                  decoration: BoxDecoration(
+                    color: c.gold.withValues(alpha: 0.16),
                     shape: BoxShape.circle,
                   ),
-                  child: const Center(
+                  child: Center(
                     child: Icon(
-                      Icons.emoji_events,
+                      Icons.emoji_events_rounded,
                       size: 52,
-                      color: Color(0xFFD97706),
+                      color: c.gold,
                     ),
                   ),
                 ),
               ),
               const SizedBox(height: 20),
-              const Text(
+              Text(
                 'Hoàn thành bài học 10 từ!',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF292528),
+                  color: c.textPrimary,
                 ),
               ),
               const SizedBox(height: 10),
               Text(
                 'Bạn vừa hoàn thành trọn vẹn cả 3 bước (Hiểu nghĩa, Dịch câu, Viết câu) cho bài học từ vựng "${widget.deckName}". Tuyệt vời lắm!',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
-                  color: Color(0xFF6B7280),
+                  color: c.textMuted,
                   height: 1.4,
                 ),
               ),
               const SizedBox(height: 28),
-              // Stats Row
-              Row(
-                children: [
-                  _buildStatTile(
+              AppStatStrip(
+                items: [
+                  AppStatItem(
                     label: 'Từ đã học',
                     value: '${_completedWordIds.length}',
-                    color: const Color(0xFF15803D),
+                    accent: c.success,
                   ),
-                  const SizedBox(width: 12),
-                  _buildStatTile(
-                    label: 'Mục tiêu bài học',
+                  AppStatItem(
+                    label: 'Mục tiêu',
                     value: '${widget.items.length}',
-                    color: const Color(0xFFC85F78),
+                    accent: c.accentStrong,
                   ),
-                  const SizedBox(width: 12),
-                  _buildStatTile(
+                  AppStatItem(
                     label: 'Trạng thái',
                     value: '100%',
-                    color: const Color(0xFFD97706),
+                    accent: c.gold,
                   ),
                 ],
               ),
               const Spacer(),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFC85F78),
+                  backgroundColor: c.primaryAction,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  minimumSize: const Size(double.infinity, 52),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -2075,7 +1944,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
               const SizedBox(height: 10),
               OutlinedButton(
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  minimumSize: const Size(double.infinity, 48),
+                  side: BorderSide(color: c.borderCard),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -2084,56 +1954,17 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   widget.onSessionComplete();
                   Navigator.pop(context);
                 },
-                child: const Text(
+                child: Text(
                   'Quay lại danh sách bộ từ',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF374151),
+                    color: c.textPrimary,
                   ),
                 ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatTile({
-    required String label,
-    required String value,
-    required Color color,
-  }) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF9FAFB),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFE5E7EB)),
-        ),
-        child: Column(
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                color: color,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: Color(0xFF6B7280),
-                fontWeight: FontWeight.w500,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
         ),
       ),
     );

@@ -1,14 +1,17 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/services/session_scope.dart';
 import '../models/personalization_models.dart';
 
 class LearningMemoryService {
   LearningMemoryService._();
   static final LearningMemoryService instance = LearningMemoryService._();
 
-  static const String _weakWordsKey = 'weak_words_vault_v1';
-  static const String _skillStatsKey = 'skill_accuracy_stats_v1';
+  static const String _weakWordsBase = 'weak_words_vault_v1';
+  static const String _skillStatsBase = 'skill_accuracy_stats_v1';
+  static String get _weakWordsKey => SessionScope.scopedKey(_weakWordsBase);
+  static String get _skillStatsKey => SessionScope.scopedKey(_skillStatsBase);
   static const int _maxStoredEntries = 150;
 
   final ValueNotifier<int> revisionNotifier = ValueNotifier<int>(0);
@@ -196,5 +199,13 @@ class LearningMemoryService {
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_skillStatsKey, jsonEncode(next.toJson()));
+  }
+
+  /// Clears stored weak words and skill stats on sign-out to prevent cross-account bleed.
+  Future<void> clearAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_weakWordsKey);
+    await prefs.remove(_skillStatsKey);
+    revisionNotifier.value++;
   }
 }

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../../ai_mentor/presentation/ai_mentor_screen.dart';
 import '../../mini_games/data/mini_games_dataset.dart';
 import '../../mini_games/presentation/pvp_arena_screen.dart';
@@ -11,6 +13,7 @@ import '../../personalization/models/personalization_models.dart';
 import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
 import '../../personalization/services/learner_profile_service.dart';
 import '../models/friend_model.dart';
+import '../services/challenge_invite_watcher.dart';
 import '../services/friend_service.dart';
 import 'user_profile_modal.dart';
 
@@ -29,34 +32,61 @@ class _FriendsScreenState extends State<FriendsScreen>
   List<FriendModel> _searchResults = [];
   List<PvpChallengeInvite> _challenges = [];
   final TextEditingController _searchController = TextEditingController();
+  Timer? _statusRefreshTimer;
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    ChallengeInviteWatcher.instance.challengesNotifier.addListener(_onWatcherChallengesUpdated);
+    ChallengeInviteWatcher.instance.start();
     _loadData();
+    _statusRefreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _loadData(silent: true);
+    });
   }
 
   @override
   void dispose() {
+    _statusRefreshTimer?.cancel();
+    ChallengeInviteWatcher.instance.challengesNotifier.removeListener(_onWatcherChallengesUpdated);
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadData() async {
-    setState(() => _isLoading = true);
-    final friends = await FriendService.getFriends();
-    final requests = await FriendService.getFriendRequests();
-    final search = await FriendService.searchUsers(_searchController.text);
-    final challenges = await FriendService.getMyChallenges();
+  void _onWatcherChallengesUpdated() {
+    if (!mounted) return;
+    setState(() {
+      _challenges = ChallengeInviteWatcher.instance.challengesNotifier.value;
+    });
+  }
+
+  Future<void> _loadData({bool silent = false}) async {
+    if (!silent) {
+      setState(() => _isLoading = true);
+    }
+    final friendsFuture = FriendService.getFriends();
+    final requestsFuture = FriendService.getFriendRequests();
+    final searchFuture = FriendService.searchUsers(_searchController.text);
+    final challengesFuture = silent
+        ? Future.value(ChallengeInviteWatcher.instance.challengesNotifier.value)
+        : FriendService.getMyChallenges();
+
+    final results = await Future.wait<dynamic>([
+      friendsFuture,
+      requestsFuture,
+      searchFuture,
+      challengesFuture,
+    ]);
+
     if (mounted) {
       setState(() {
-        _friends = friends;
-        _requests = requests;
-        _searchResults = search;
-        _challenges = challenges;
+        _friends = results[0] as List<FriendModel>;
+        _requests = results[1] as List<FriendModel>;
+        _searchResults = results[2] as List<FriendModel>;
+        _challenges = results[3] as List<PvpChallengeInvite>;
         _isLoading = false;
       });
     }
@@ -93,7 +123,9 @@ class _FriendsScreenState extends State<FriendsScreen>
 
   void _enterChallengeRoom(PvpChallengeInvite c) {
     final meId = AuthService.currentUser?.id;
-    final opponentName = c.challengerId == meId ? c.opponentName : c.challengerName;
+    final isChallenger = c.challengerId == meId;
+    final opponentId = isChallenger ? c.opponentId : c.challengerId;
+    final opponentName = isChallenger ? c.opponentName : c.challengerName;
     final diff = c.difficulty == 'HARD'
         ? GameDifficulty.hard
         : (c.difficulty == 'EASY' ? GameDifficulty.easy : GameDifficulty.medium);
@@ -104,7 +136,10 @@ class _FriendsScreenState extends State<FriendsScreen>
         builder: (_) => PvpArenaScreen(
           difficulty: diff,
           customRoomCode: c.roomCode,
+          customOpponentId: opponentId,
           customOpponentName: opponentName,
+          challengeId: c.id,
+          wagerGems: c.wagerGems,
         ),
       ),
     ).then((_) => _loadData());
@@ -112,9 +147,12 @@ class _FriendsScreenState extends State<FriendsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
         title: const Text('Bạn Bè'),
         actions: [
           IconButton(
@@ -125,10 +163,10 @@ class _FriendsScreenState extends State<FriendsScreen>
         ],
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: AppColors.primary,
+          indicatorColor: c.primaryAction,
           indicatorWeight: 3,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textSecondary,
+          labelColor: c.accentStrong,
+          unselectedLabelColor: c.textMuted,
           labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
           tabs: [
             Tab(text: 'Bạn bè (${_friends.length})'),
@@ -137,7 +175,18 @@ class _FriendsScreenState extends State<FriendsScreen>
         ),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+          ? const Padding(
+              padding: EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  AppSkeletonBox(height: 68, borderRadius: BorderRadius.all(Radius.circular(16))),
+                  SizedBox(height: 12),
+                  AppSkeletonBox(height: 68, borderRadius: BorderRadius.all(Radius.circular(16))),
+                  SizedBox(height: 12),
+                  AppSkeletonBox(height: 68, borderRadius: BorderRadius.all(Radius.circular(16))),
+                ],
+              ),
+            )
           : TabBarView(
               controller: _tabController,
               children: [
@@ -149,6 +198,7 @@ class _FriendsScreenState extends State<FriendsScreen>
   }
 
   Widget _buildFriendsTab() {
+    final c = AppColors.of(context);
     final companionKind = LearnerProfileService.instance.current.mascotKind;
     return RefreshIndicator(
       onRefresh: _loadData,
@@ -156,9 +206,9 @@ class _FriendsScreenState extends State<FriendsScreen>
         padding: const EdgeInsets.all(16),
         children: [
           if (_challenges.isNotEmpty) ...[
-            const Text(
+            Text(
               'Lời mời thách đấu giao hữu',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.textPrimary),
             ),
             const SizedBox(height: 8),
             ..._challenges.map(_buildChallengeCard),
@@ -184,7 +234,7 @@ class _FriendsScreenState extends State<FriendsScreen>
                           ),
                           IconButton(
                             tooltip: 'Đấu luyện cùng bạn đồng hành',
-                            icon: const Icon(Icons.flash_on_rounded, color: Color(0xFFEA580C)),
+                            icon: Icon(Icons.flash_on_rounded, color: c.warning),
                             onPressed: () => Navigator.push(
                               context,
                               MaterialPageRoute(builder: (_) => const PvpArenaScreen(isPracticeBot: true)),
@@ -197,7 +247,7 @@ class _FriendsScreenState extends State<FriendsScreen>
                         children: [
                           IconButton(
                             tooltip: 'Thách đấu 1v1',
-                            icon: const Icon(Icons.flash_on_rounded, color: Color(0xFFEA580C)),
+                            icon: Icon(Icons.flash_on_rounded, color: c.warning),
                             onPressed: () => UserProfileModal.show(
                               context,
                               friend: f,
@@ -205,7 +255,7 @@ class _FriendsScreenState extends State<FriendsScreen>
                             ),
                           ),
                           IconButton(
-                            icon: const Icon(Icons.more_vert_rounded, color: AppColors.textSecondary),
+                            icon: Icon(Icons.more_vert_rounded, color: c.textMuted),
                             onPressed: () => UserProfileModal.show(
                               context,
                               friend: f,
@@ -222,25 +272,25 @@ class _FriendsScreenState extends State<FriendsScreen>
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.borderCard),
+                border: Border.all(color: c.borderCard),
               ),
               child: Column(
                 children: [
-                  const Text(
+                  Text(
                     'Kết nối thêm bạn bè',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: c.textPrimary),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     'Tìm bạn học để cùng giữ chuỗi và đấu giao hữu mỗi ngày.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                    style: TextStyle(fontSize: 12.5, color: c.textMuted),
                   ),
                   const SizedBox(height: 12),
                   ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+                    style: ElevatedButton.styleFrom(backgroundColor: c.primaryAction),
                     onPressed: () => _tabController.animateTo(1),
                     icon: const Icon(Icons.person_search_rounded, size: 18),
                     label: const Text('Tìm bạn bè'),
@@ -254,24 +304,78 @@ class _FriendsScreenState extends State<FriendsScreen>
     );
   }
 
-  Widget _buildChallengeCard(PvpChallengeInvite c) {
+  Future<void> _declineWithReasonSheet(PvpChallengeInvite invite) async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.of(context).surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        final c = AppColors.of(ctx);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Từ chối lời mời của ${invite.challengerName}',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Chọn lời nhắn phản hồi lịch sự để gửi cho đối thủ:',
+                  style: TextStyle(fontSize: 12.5, color: c.textMuted),
+                ),
+                const SizedBox(height: 12),
+                ...ChallengeInviteWatcher.politeDeclineReasons.map(
+                  (reason) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.chat_bubble_outline_rounded, color: c.accentStrong),
+                    title: Text(reason, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                    onTap: () => Navigator.pop(ctx, reason),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (chosen == null || !mounted) return;
+    await FriendService.respondChallenge(challengeId: invite.id, accept: false, reason: chosen);
+    _loadData();
+  }
+
+  Widget _buildChallengeCard(PvpChallengeInvite invite) {
+    final c = AppColors.of(context);
     final meId = AuthService.currentUser?.id;
-    final isIncoming = c.opponentId == meId && c.status == 'PENDING';
-    final isAccepted = c.status == 'ACCEPTED';
+    final isIncoming = invite.opponentId == meId && invite.status == 'PENDING';
+    final isAccepted = invite.status == 'ACCEPTED';
+    final isWager = invite.wagerGems > 0;
+    final accent = isWager ? c.info : c.warning;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7ED),
+        color: accent.withValues(alpha: c.isDark ? 0.16 : 0.08),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFFDBA74)),
+        border: Border.all(
+          color: accent.withValues(alpha: isWager ? 0.65 : 0.45),
+          width: isWager ? 1.4 : 1.0,
+        ),
       ),
       child: Row(
         children: [
-          const CircleAvatar(
-            backgroundColor: Color(0xFFEA580C),
-            child: Icon(Icons.flash_on_rounded, color: Colors.white),
+          CircleAvatar(
+            backgroundColor: accent,
+            child: Icon(
+              isWager ? Icons.diamond_rounded : Icons.flash_on_rounded,
+              color: Colors.white,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -280,40 +384,68 @@ class _FriendsScreenState extends State<FriendsScreen>
               children: [
                 Text(
                   isIncoming
-                      ? '${c.challengerName} thách đấu bạn!'
-                      : (isAccepted ? 'Trận đấu ${c.roomCode} đã sẵn sàng' : 'Đang chờ ${c.opponentName} nhận lời'),
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                      ? '${invite.challengerName} ${isWager ? "thách đấu Cược ${invite.wagerGems} 💎" : "thách đấu bạn!"}'
+                      : (isAccepted
+                          ? 'Trận đấu ${invite.roomCode} đã sẵn sàng'
+                          : 'Đang chờ ${invite.opponentName} nhận lời'),
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: c.textPrimary),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${c.gameMode} • ${c.difficulty}${c.wagerGems > 0 ? " • Cược 💎 ${c.wagerGems}" : " • Giao hữu"}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  '${invite.gameMode} • ${invite.difficulty}${isWager ? " • 💎 CƯỢC ${invite.wagerGems} KIM CƯƠNG" : " • Giao hữu"}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isWager ? FontWeight.w700 : FontWeight.normal,
+                    color: isWager ? c.info : c.textMuted,
+                  ),
                 ),
               ],
             ),
           ),
           if (isIncoming) ...[
             IconButton(
-              icon: const Icon(Icons.check_circle_rounded, color: Color(0xFF059669), size: 28),
+              tooltip: 'Chấp nhận đấu',
+              icon: Icon(Icons.check_circle_rounded, color: c.success, size: 28),
               onPressed: () async {
-                final updated = await FriendService.respondChallenge(challengeId: c.id, accept: true);
-                if (updated != null && mounted) {
-                  _enterChallengeRoom(updated);
+                final res = await FriendService.respondChallengeDetailed(
+                  challengeId: invite.id,
+                  accept: true,
+                );
+                if (!mounted) return;
+                if (res.invite != null) {
+                  _enterChallengeRoom(res.invite!);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(res.error ?? 'Không thể tham gia trận đấu lúc này.'),
+                      backgroundColor: c.error,
+                    ),
+                  );
+                  _loadData();
                 }
               },
             ),
             IconButton(
-              icon: const Icon(Icons.cancel_rounded, color: AppColors.textSecondary, size: 26),
-              onPressed: () async {
-                await FriendService.respondChallenge(challengeId: c.id, accept: false);
-                _loadData();
-              },
+              tooltip: 'Từ chối lịch sự',
+              icon: Icon(Icons.cancel_rounded, color: c.textMuted, size: 26),
+              onPressed: () => _declineWithReasonSheet(invite),
             ),
           ] else if (isAccepted)
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEA580C), foregroundColor: Colors.white),
-              onPressed: () => _enterChallengeRoom(c),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => _enterChallengeRoom(invite),
               child: const Text('Vào đấu'),
+            )
+          else
+            TextButton(
+              onPressed: () async {
+                await FriendService.cancelChallenge(invite.id);
+                if (mounted) _loadData();
+              },
+              child: Text('Hủy', style: TextStyle(color: c.textMuted)),
             ),
         ],
       ),
@@ -321,6 +453,7 @@ class _FriendsScreenState extends State<FriendsScreen>
   }
 
   Widget _buildSearchAndRequestsTab() {
+    final c = AppColors.of(context);
     final companionKind = LearnerProfileService.instance.current.mascotKind;
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -328,15 +461,20 @@ class _FriendsScreenState extends State<FriendsScreen>
         TextField(
           controller: _searchController,
           onChanged: _onSearchChanged,
+          style: TextStyle(color: c.textPrimary),
           decoration: InputDecoration(
             hintText: 'Tìm theo tên, email hoặc mã học viên...',
-            prefixIcon: const Icon(Icons.search_rounded, color: AppColors.textSecondary),
+            prefixIcon: Icon(Icons.search_rounded, color: c.textMuted),
             filled: true,
-            fillColor: Colors.white,
+            fillColor: c.surface,
             contentPadding: const EdgeInsets.symmetric(vertical: 12),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(16),
-              borderSide: const BorderSide(color: AppColors.borderCard),
+              borderSide: BorderSide(color: c.borderCard),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide(color: c.borderCard),
             ),
           ),
         ),
@@ -344,16 +482,16 @@ class _FriendsScreenState extends State<FriendsScreen>
         if (_requests.isNotEmpty) ...[
           Text(
             'Lời mời kết bạn (${_requests.length})',
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.textPrimary),
           ),
           const SizedBox(height: 10),
           ..._requests.map((req) => Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.borderCard),
+                  border: Border.all(color: c.borderCard),
                 ),
                 child: Row(
                   children: [
@@ -368,37 +506,38 @@ class _FriendsScreenState extends State<FriendsScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(req.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          Text(req.fullName,
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: c.textPrimary)),
                           Text('${req.currentRank.badge} Bậc ${req.currentRank.label} • ${req.rankPoints} RP',
                               style: TextStyle(fontSize: 12, color: req.currentRank.color, fontWeight: FontWeight.w600)),
                         ],
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 28),
+                      icon: Icon(Icons.check_circle_rounded, color: c.success, size: 28),
                       onPressed: () => _acceptRequest(req),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.cancel_rounded, color: AppColors.textSecondary, size: 26),
+                      icon: Icon(Icons.cancel_rounded, color: c.textMuted, size: 26),
                       onPressed: () => _declineRequest(req),
                     ),
                   ],
                 ),
               )),
-          const Divider(height: 24),
+          Divider(height: 24, color: c.borderSoft),
         ],
         Text(
           _searchController.text.isNotEmpty ? 'Kết quả tìm kiếm' : 'Gợi ý bạn học',
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.textPrimary),
         ),
         const SizedBox(height: 10),
         if (_searchResults.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 28),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
             child: Center(
               child: Text(
                 'Chưa tìm thấy học viên nào khác đang hoạt động.',
-                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                style: TextStyle(color: c.textMuted, fontSize: 13),
               ),
             ),
           )
@@ -420,12 +559,15 @@ class _FriendsScreenState extends State<FriendsScreen>
     required MascotKind companionKind,
     Widget? trailing,
   }) {
+    final c = AppColors.of(context);
     return Material(
-      color: friend.isAiCompanion ? companionKind.subtleBg : Colors.white,
+      color: friend.isAiCompanion
+          ? (c.isDark ? companionKind.accentColor.withValues(alpha: 0.14) : companionKind.subtleBg)
+          : c.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: friend.isAiCompanion ? companionKind.accentColor.withOpacity(0.45) : AppColors.borderCard,
+          color: friend.isAiCompanion ? companionKind.accentColor.withValues(alpha: 0.45) : c.borderCard,
         ),
       ),
       child: InkWell(
@@ -458,7 +600,7 @@ class _FriendsScreenState extends State<FriendsScreen>
                   children: [
                     Text(
                       friend.fullName,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: c.textPrimary),
                       overflow: TextOverflow.ellipsis,
                     ),
                     if (!friend.isAiCompanion &&
@@ -468,16 +610,16 @@ class _FriendsScreenState extends State<FriendsScreen>
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7),
+                          color: c.goldSoft,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFFCD34D)),
+                          border: Border.all(color: c.gold.withValues(alpha: 0.4)),
                         ),
                         child: Text(
                           '🏅 ${friend.equippedTitle}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF92400E),
+                            fontWeight: FontWeight.w700,
+                            color: c.gold,
                           ),
                         ),
                       ),
@@ -493,6 +635,25 @@ class _FriendsScreenState extends State<FriendsScreen>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (!friend.isAiCompanion) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        friend.isBusyInMatch
+                            ? '⚔️ Đang đấu trận khác (Bận)'
+                            : (friend.isBusyPracticing
+                                ? '🎙️ Đang luyện tập (Bận)'
+                                : (friend.isPresenceOnline ? '● Trực tuyến' : '○ Ngoại tuyến')),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: friend.isBusyInMatch
+                              ? c.error
+                              : (friend.isBusyPracticing
+                                  ? c.warning
+                                  : (friend.isPresenceOnline ? c.success : c.textMuted)),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -505,28 +666,28 @@ class _FriendsScreenState extends State<FriendsScreen>
   }
 
   Widget _buildAddFriendButton(FriendModel user) {
+    final c = AppColors.of(context);
     if (user.status == FriendStatus.accepted) {
-      return const Chip(
-        label: Text('Bạn bè', style: TextStyle(fontSize: 11, color: Color(0xFF10B981), fontWeight: FontWeight.bold)),
-        backgroundColor: Color(0xFFECFDF5),
+      return Chip(
+        label: Text('Bạn bè', style: TextStyle(fontSize: 11, color: c.success, fontWeight: FontWeight.w700)),
+        backgroundColor: c.success.withValues(alpha: 0.14),
         padding: EdgeInsets.zero,
       );
     }
     if (user.status == FriendStatus.pending) {
-      return const Chip(
-        label: Text('Đã gửi', style: TextStyle(fontSize: 11, color: Color(0xFFD97706))),
-        backgroundColor: Color(0xFFFFFBEB),
+      return Chip(
+        label: Text('Đã gửi', style: TextStyle(fontSize: 11, color: c.warning)),
+        backgroundColor: c.warning.withValues(alpha: 0.14),
         padding: EdgeInsets.zero,
       );
     }
     return ElevatedButton(
       style: ElevatedButton.styleFrom(
-        backgroundColor: AppColors.primarySubtle,
-        foregroundColor: AppColors.primary,
+        backgroundColor: c.accentSoft,
+        foregroundColor: c.accentStrong,
         elevation: 0,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        minimumSize: Size.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        minimumSize: const Size(76, 38),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       onPressed: () async {
@@ -534,7 +695,7 @@ class _FriendsScreenState extends State<FriendsScreen>
         await FriendService.sendFriendRequest(user.id);
         _loadData();
       },
-      child: const Text('Kết bạn', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+      child: const Text('Kết bạn', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
     );
   }
 }

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../models/curated_vocab_models.dart';
 import 'curated_study_session_screen.dart';
 import 'hands_free_podcast_screen.dart';
@@ -124,6 +127,7 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final filteredItems = _items.where((it) {
       if (_searchQuery.trim().isEmpty) return true;
       final q = _searchQuery.toLowerCase();
@@ -134,50 +138,87 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFBF8F9),
+      backgroundColor: c.canvas,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Color(0xFF292528)),
+          icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
-          'Kho từ vựng',
-          style: TextStyle(
-            color: Color(0xFF292528),
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        title: const Text('Kho từ vựng'),
       ),
+      bottomNavigationBar: _isLoading
+          ? null
+          : AppBottomActionDock(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: ElevatedButton.icon(
+                          onPressed: _startSession,
+                          icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                          label: const Text('Học tiếp 10 từ →'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            HapticService.selection();
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => HandsFreePodcastScreen(
+                                  deckName: _deck.name,
+                                  items: _items,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.headphones_rounded, size: 18),
+                          label: const Text('Podcast'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
       body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: Color(0xFFC85F78)),
+          ? ListView(
+              padding: const EdgeInsets.all(16),
+              children: const [
+                AppSkeletonBox(height: 120, borderRadius: BorderRadius.all(Radius.circular(18))),
+                SizedBox(height: 14),
+                AppSkeletonBox(height: 48, borderRadius: BorderRadius.all(Radius.circular(14))),
+                SizedBox(height: 12),
+                AppSkeletonBox(height: 92, borderRadius: BorderRadius.all(Radius.circular(16))),
+                SizedBox(height: 12),
+                AppSkeletonBox(height: 92, borderRadius: BorderRadius.all(Radius.circular(16))),
+              ],
             )
           : CustomScrollView(
               slivers: [
-                SliverToBoxAdapter(child: _buildHeroHeader()),
-                SliverToBoxAdapter(child: _buildSearchBar()),
+                SliverToBoxAdapter(child: _buildHeroHeader(c)),
+                SliverToBoxAdapter(child: _buildSearchBar(c)),
                 SliverPadding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
                   sliver: filteredItems.isEmpty
                       ? const SliverToBoxAdapter(
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(vertical: 40),
-                            child: Center(
-                              child: Text(
-                                'Không tìm thấy từ vựng nào.',
-                                style: TextStyle(color: Color(0xFF6B7280)),
-                              ),
-                            ),
+                          child: AppEmptyState(
+                            icon: Icons.search_off_rounded,
+                            title: 'Không tìm thấy từ vựng nào',
+                            subtitle: 'Thử từ khóa khác hoặc xóa bộ lọc tìm kiếm.',
                           ),
                         )
                       : SliverList(
                           delegate: SliverChildBuilderDelegate(
-                            (context, index) =>
-                                _buildWordItemCard(filteredItems[index]),
+                            (context, index) => _buildWordItemCard(c, filteredItems[index]),
                             childCount: filteredItems.length,
                           ),
                         ),
@@ -187,219 +228,135 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
     );
   }
 
-  Widget _buildHeroHeader() {
+  Widget _buildHeroHeader(AppSemanticColors c) {
     final masteredPct = _deck.masteredPercent;
 
     return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(20),
+      margin: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        gradient: LinearGradient(
+          colors: [c.heroStart, c.heroEnd],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFF3E8EC)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(color: c.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: _deck.category == 'BASIC'
-                            ? const Color(0xFFEFF6FF)
-                            : _deck.category == 'ADVANCED'
-                                ? const Color(0xFFFDF2F4)
-                                : const Color(0xFFFFFBEB),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        _deck.category,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: _deck.category == 'BASIC'
-                              ? const Color(0xFF2563EB)
-                              : _deck.category == 'ADVANCED'
-                                  ? const Color(0xFFC85F78)
-                                  : const Color(0xFFB45309),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _deck.name,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF292528),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${_deck.totalWords} từ • ${_deck.description}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFF6B7280),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Circular Progress
-              Stack(
-                alignment: Alignment.center,
-                children: [
-                  SizedBox(
-                    width: 58,
-                    height: 58,
-                    child: CircularProgressIndicator(
-                      value: _deck.totalWords > 0
-                          ? _deck.masteredCount / _deck.totalWords
-                          : 0,
-                      strokeWidth: 5,
-                      backgroundColor: const Color(0xFFE5E7EB),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        Color(0xFF10B981),
-                      ),
-                    ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: _deck.category == 'BASIC'
+                        ? c.infoSoft
+                        : _deck.category == 'ADVANCED'
+                            ? c.accentSoft
+                            : c.warningSoft,
+                    borderRadius: BorderRadius.circular(7),
                   ),
-                  Text(
-                    '$masteredPct%',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF292528),
+                  child: Text(
+                    _deck.category,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: _deck.category == 'BASIC'
+                          ? c.info
+                          : _deck.category == 'ADVANCED'
+                              ? c.accentStrong
+                              : c.warning,
                     ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFC85F78),
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    elevation: 1,
-                  ),
-                  onPressed: _startSession,
-                  icon: const Icon(Icons.play_arrow, size: 20),
-                  label: const Text(
-                    'Học tiếp 10 từ →',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFC85F78),
-                    side: const BorderSide(color: Color(0xFFC85F78)),
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () {
-                    HapticService.selection();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => HandsFreePodcastScreen(
-                          deckName: _deck.name,
-                          items: _items,
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.headphones, size: 18),
-                  label: const Text(
-                    'Podcast',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                const SizedBox(height: 8),
+                Text(
+                  _deck.name,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: c.textPrimary,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          const Center(
-            child: Text(
-              'Mỗi lượt mình sẽ học 10 từ bạn nhé!',
-              style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+                const SizedBox(height: 4),
+                Text(
+                  '${_deck.totalWords} từ • ${_deck.description}',
+                  style: TextStyle(fontSize: 13, color: c.textMuted, height: 1.35),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Mỗi lượt học 10 từ theo chu kỳ nhớ sâu',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.accentStrong),
+                ),
+              ],
             ),
+          ),
+          const SizedBox(width: 12),
+          // Circular Progress Ring
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              SizedBox(
+                width: 60,
+                height: 60,
+                child: CircularProgressIndicator(
+                  value: _deck.totalWords > 0
+                      ? _deck.masteredCount / _deck.totalWords
+                      : 0,
+                  strokeWidth: 5.5,
+                  backgroundColor: c.surface,
+                  valueColor: AlwaysStoppedAnimation<Color>(c.success),
+                ),
+              ),
+              Text(
+                '$masteredPct%',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: AppTypography.tabular,
+                  color: c.textPrimary,
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSearchBar() {
+  Widget _buildSearchBar(AppSemanticColors c) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: TextField(
         onChanged: (val) => setState(() => _searchQuery = val),
+        style: TextStyle(color: c.textPrimary),
         decoration: InputDecoration(
           hintText: 'Tìm từ trong bộ từ...',
-          hintStyle: TextStyle(fontSize: 13.5, color: Colors.grey.shade400),
-          prefixIcon:
-              const Icon(Icons.search, size: 20, color: Color(0xFF9CA3AF)),
+          prefixIcon: Icon(Icons.search_rounded, size: 20, color: c.accentStrong),
           filled: true,
-          fillColor: Colors.white,
-          contentPadding: const EdgeInsets.symmetric(vertical: 10),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFC85F78)),
-          ),
+          fillColor: c.surface,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
         ),
       ),
     );
   }
 
-  Widget _buildWordItemCard(CuratedVocabItem item) {
+  Widget _buildWordItemCard(AppSemanticColors c, CuratedVocabItem item) {
     final isSaved = _savedItemIds.contains(item.id);
     final isMastered = item.masteryStatus == 'MASTERED';
     final isFamiliar = item.masteryStatus == 'FAMILIAR';
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFF3E8EC)),
+        color: c.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: c.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -408,16 +365,15 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
             children: [
               IconButton(
                 style: IconButton.styleFrom(
-                  backgroundColor: const Color(0xFFFDF2F4),
-                  foregroundColor: const Color(0xFFC85F78),
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(36, 36),
+                  backgroundColor: c.accentSoft,
+                  foregroundColor: c.accentStrong,
+                  minimumSize: const Size(40, 40),
                 ),
                 onPressed: () {
                   HapticService.light();
                   AudioService.speak(item.term);
                 },
-                icon: const Icon(Icons.volume_up, size: 18),
+                icon: const Icon(Icons.volume_up_rounded, size: 19),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -426,50 +382,47 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          item.term,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF292528),
+                        Flexible(
+                          child: Text(
+                            item.term,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
+                            ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         if (item.partOfSpeech != null) ...[
                           const SizedBox(width: 6),
                           Text(
                             item.partOfSpeech!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xFF6B7280),
+                              color: c.textMuted,
                               fontStyle: FontStyle.italic,
                             ),
                           ),
                         ],
                       ],
                     ),
-                    if (item.phonetic != null && item.phonetic!.isNotEmpty) ...[
+                    if (item.phonetic != null && item.phonetic!.isNotEmpty)
                       Text(
                         item.phonetic!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF9CA3AF),
-                        ),
+                        style: TextStyle(fontSize: 12, color: c.textSoft),
                       ),
-                    ],
                   ],
                 ),
               ),
-              // Status Tag
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: isMastered
-                      ? const Color(0xFFDCFCE7)
+                      ? c.successSoft
                       : isFamiliar
-                          ? const Color(0xFFFEF3C7)
-                          : const Color(0xFFF3F4F6),
-                  borderRadius: BorderRadius.circular(6),
+                          ? c.warningSoft
+                          : c.surfaceSoft,
+                  borderRadius: BorderRadius.circular(7),
                 ),
                 child: Text(
                   isMastered
@@ -481,54 +434,45 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: isMastered
-                        ? const Color(0xFF15803D)
+                        ? c.success
                         : isFamiliar
-                            ? const Color(0xFFB45309)
-                            : const Color(0xFF6B7280),
+                            ? c.warning
+                            : c.textMuted,
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
               IconButton(
                 icon: Icon(
-                  isSaved ? Icons.bookmark : Icons.bookmark_border,
-                  size: 20,
-                  color: isSaved
-                      ? const Color(0xFFC85F78)
-                      : const Color(0xFF9CA3AF),
+                  isSaved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                  size: 21,
+                  color: isSaved ? c.primaryAction : c.textSoft,
                 ),
                 onPressed: () => _handleSaveItem(item.id),
                 tooltip: isSaved ? 'Đã lưu' : 'Lưu vào sổ',
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
             item.meaning,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14.5,
               fontWeight: FontWeight.w600,
-              color: Color(0xFFC85F78),
+              color: c.accentStrong,
             ),
           ),
           if (item.exampleSentence != null &&
               item.exampleSentence!.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 5),
             Text(
               item.exampleSentence!,
-              style: const TextStyle(
-                fontSize: 13,
-                color: Color(0xFF374151),
-              ),
+              style: TextStyle(fontSize: 13, color: c.textPrimary, height: 1.4),
             ),
             if (item.exampleSentenceVi != null) ...[
               const SizedBox(height: 2),
               Text(
                 item.exampleSentenceVi!.replaceAll(RegExp(r'<[^>]*>'), ''),
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF9CA3AF),
-                ),
+                style: TextStyle(fontSize: 12, color: c.textMuted),
               ),
             ],
           ],

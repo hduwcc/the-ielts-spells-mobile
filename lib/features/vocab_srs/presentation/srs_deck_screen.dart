@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../../dictionary/presentation/widgets/quick_lookup_sheet.dart';
 import '../models/curated_vocab_models.dart';
 import 'curated_deck_detail_screen.dart';
@@ -154,8 +156,9 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
       return _buildPersonalStudyModeScreen();
     }
 
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xFFFBF8F9),
+      backgroundColor: c.canvas,
       body: SafeArea(
         child: Column(
           children: [
@@ -163,8 +166,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
             _buildTabNav(),
             Expanded(
               child: _isLoading
-                  ? const Center(
-                      child: CircularProgressIndicator(color: Color(0xFFC85F78)),
+                  ? Center(
+                      child: CircularProgressIndicator(color: c.accentStrong),
                     )
                   : _activeTab == 1
                       ? _buildCuratedVocabTab()
@@ -180,35 +183,36 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   // 1. HEADER & SUMMARY METRICS
   // ==========================================
   Widget _buildHeaderWithMetrics() {
+    final c = AppColors.of(context);
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      color: c.surface,
+      padding: const EdgeInsets.fromLTRB(12, 10, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               IconButton(
-                icon: const Icon(Icons.arrow_back, color: Color(0xFF292528)),
+                icon: Icon(Icons.arrow_back_rounded, color: c.textPrimary),
                 onPressed: () => Navigator.pop(context),
               ),
               Container(
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFDF2F4),
+                  color: c.accentSoft,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Center(
+                child: Center(
                   child: Icon(
-                    Icons.auto_stories,
+                    Icons.auto_stories_rounded,
                     size: 20,
-                    color: Color(0xFFC85F78),
+                    color: c.accentStrong,
                   ),
                 ),
               ),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -216,15 +220,15 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                       'Sổ từ vựng',
                       style: TextStyle(
                         fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF292528),
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
                       ),
                     ),
                     Text(
-                      'Lưu từ mới trong lúc luyện đề và ôn lại bằng flashcard.',
+                      'Lưu từ mới và ôn lại bằng flashcard SRS',
                       style: TextStyle(
                         fontSize: 11.5,
-                        color: Color(0xFF6B7280),
+                        color: c.textMuted,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -234,91 +238,37 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
               IconButton(
                 tooltip: 'Tra từ nhanh',
                 onPressed: () => QuickLookupSheet.show(context),
-                icon: const Icon(Icons.translate_rounded, color: Color(0xFFC85F78)),
+                icon: Icon(Icons.translate_rounded, color: c.accentStrong),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          // Metric badges row
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF9FAFB),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFF3F4F6)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildMetricDot(
-                  color: const Color(0xFFC85F78),
-                  label: 'Tổng số từ',
-                  count: _totalWordsCount,
-                ),
-                Container(width: 1, height: 24, color: const Color(0xFFE5E7EB)),
-                _buildMetricDot(
-                  color: const Color(0xFF6B7280),
-                  label: 'Chưa thuộc',
-                  count: _notLearnedCount,
-                ),
-                Container(width: 1, height: 24, color: const Color(0xFFE5E7EB)),
-                _buildMetricDot(
-                  color: const Color(0xFFF59E0B),
-                  label: 'Nhớ sơ sơ',
-                  count: _familiarCount,
-                ),
-                Container(width: 1, height: 24, color: const Color(0xFFE5E7EB)),
-                _buildMetricDot(
-                  color: const Color(0xFF10B981),
-                  label: 'Đã thuộc',
-                  count: _masteredCount,
-                ),
-              ],
-            ),
+          const SizedBox(height: 10),
+          AppStatStrip(
+            items: [
+              AppStatItem(
+                label: 'Tổng từ',
+                value: '$_totalWordsCount',
+                accent: c.accentStrong,
+              ),
+              AppStatItem(
+                label: 'Chưa thuộc',
+                value: '$_notLearnedCount',
+                accent: c.textMuted,
+              ),
+              AppStatItem(
+                label: 'Nhớ sơ',
+                value: '$_familiarCount',
+                accent: c.warning,
+              ),
+              AppStatItem(
+                label: 'Đã thuộc',
+                value: '$_masteredCount',
+                accent: c.success,
+              ),
+            ],
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildMetricDot({
-    required Color color,
-    required String label,
-    required int count,
-  }) {
-    return Row(
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 6),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 10,
-                color: Color(0xFF6B7280),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            Text(
-              '$count',
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF292528),
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 
@@ -326,149 +276,98 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   // 2. TAB NAVIGATOR (Sổ từ của tôi / Kho từ vựng)
   // ==========================================
   Widget _buildTabNav() {
+    final c = AppColors.of(context);
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      color: c.surface,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
       child: Row(
         children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: () {
-                HapticService.selection();
-                setState(() => _activeTab = 0);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: _activeTab == 0
-                      ? const Color(0xFFFDF2F4)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: _activeTab == 0
-                        ? const Color(0xFFC85F78).withOpacity(0.3)
-                        : Colors.transparent,
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.book_outlined,
-                      size: 16,
-                      color: _activeTab == 0
-                          ? const Color(0xFFC85F78)
-                          : const Color(0xFF6B7280),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Sổ từ của tôi',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: _activeTab == 0
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: _activeTab == 0
-                            ? const Color(0xFFC85F78)
-                            : const Color(0xFF6B7280),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: _activeTab == 0
-                            ? const Color(0xFFC85F78)
-                            : const Color(0xFFE5E7EB),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        '${_personalCards.length}',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: _activeTab == 0
-                              ? Colors.white
-                              : const Color(0xFF6B7280),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          _buildDeckTabPill(
+            c: c,
+            index: 0,
+            icon: Icons.book_outlined,
+            label: 'Sổ từ của tôi',
+            badge: '${_personalCards.length}',
           ),
           const SizedBox(width: 8),
-          Expanded(
-            child: GestureDetector(
-              onTap: () {
-                HapticService.selection();
-                setState(() => _activeTab = 1);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: _activeTab == 1
-                      ? const Color(0xFFFDF2F4)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: _activeTab == 1
-                        ? const Color(0xFFC85F78).withOpacity(0.3)
-                        : Colors.transparent,
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.dashboard_outlined,
-                      size: 16,
-                      color: _activeTab == 1
-                          ? const Color(0xFFC85F78)
-                          : const Color(0xFF6B7280),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Kho từ vựng',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: _activeTab == 1
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: _activeTab == 1
-                            ? const Color(0xFFC85F78)
-                            : const Color(0xFF6B7280),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: _activeTab == 1
-                            ? const Color(0xFFC85F78)
-                            : const Color(0xFFE5E7EB),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        '${_curatedDecks.length} bộ',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: _activeTab == 1
-                              ? Colors.white
-                              : const Color(0xFF6B7280),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          _buildDeckTabPill(
+            c: c,
+            index: 1,
+            icon: Icons.dashboard_outlined,
+            label: 'Kho từ vựng',
+            badge: '${_curatedDecks.length} bộ',
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDeckTabPill({
+    required AppSemanticColors c,
+    required int index,
+    required IconData icon,
+    required String label,
+    required String badge,
+  }) {
+    final active = _activeTab == index;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          HapticService.selection();
+          setState(() => _activeTab = index);
+        },
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 42),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: active ? c.accentSoft : c.surfaceMuted,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active ? c.borderHighlight : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: active ? c.accentStrong : c.textMuted,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    color: active ? c.accentStrong : c.textMuted,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: active ? c.primaryAction : c.borderSoft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  badge,
+                  style: AppTypography.tabularStyle(
+                    TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: active ? Colors.white : c.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -477,6 +376,7 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   // 3. TAB: KHO TỪ VỰNG TUYỂN CHỌN (CURATED HUB)
   // ==========================================
   Widget _buildCuratedVocabTab() {
+    final c = AppColors.of(context);
     final filteredDecks = _curatedDecks.where((deck) {
       final matchCat =
           _selectedCategory == 'ALL' || deck.category == _selectedCategory;
@@ -489,13 +389,11 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
 
     return Column(
       children: [
-        // Category Pills & Search
         Container(
-          color: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          color: c.surface,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
           child: Column(
             children: [
-              // Horizontal Filter Pills
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -511,48 +409,42 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              // Search Input
               TextField(
                 onChanged: (val) => setState(() => _curatedSearchQuery = val),
+                style: TextStyle(color: c.textPrimary),
                 decoration: InputDecoration(
                   hintText: 'Tìm theo chủ đề, từ khóa...',
-                  hintStyle:
-                      TextStyle(fontSize: 13, color: Colors.grey.shade400),
-                  prefixIcon: const Icon(Icons.search,
-                      size: 18, color: Color(0xFF9CA3AF)),
+                  hintStyle: TextStyle(fontSize: 13, color: c.textSoft),
+                  prefixIcon: Icon(Icons.search_rounded, size: 18, color: c.textSoft),
                   filled: true,
-                  fillColor: const Color(0xFFF9FAFB),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  fillColor: c.canvas,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: c.borderCard),
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: c.borderCard),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFC85F78)),
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: c.accentStrong, width: 1.5),
                   ),
                 ),
               ),
             ],
           ),
         ),
-
-        // Decks Grid / List
         Expanded(
           child: filteredDecks.isEmpty
-              ? const Center(
-                  child: Text(
-                    'Không tìm thấy bộ từ nào phù hợp.',
-                    style: TextStyle(color: Color(0xFF6B7280)),
-                  ),
+              ? const AppEmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'Không tìm thấy bộ từ phù hợp',
+                  subtitle: 'Thử đổi bộ lọc cấp độ hoặc từ khóa tìm kiếm.',
                 )
               : ListView.builder(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   itemCount: filteredDecks.length,
                   itemBuilder: (context, idx) =>
                       _buildCuratedDeckCard(filteredDecks[idx]),
@@ -563,6 +455,7 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   }
 
   Widget _buildCategoryPill(String categoryKey, String label) {
+    final c = AppColors.of(context);
     final isSelected = _selectedCategory == categoryKey;
     return GestureDetector(
       onTap: () {
@@ -570,17 +463,22 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
         setState(() => _selectedCategory = categoryKey);
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        constraints: const BoxConstraints(minHeight: 38),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFC85F78) : const Color(0xFFF3F4F6),
+          color: isSelected ? c.primaryAction : c.surfaceMuted,
           borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? c.primaryAction : c.borderCard,
+          ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 12.5,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            color: isSelected ? Colors.white : const Color(0xFF4B5563),
+            color: isSelected ? Colors.white : c.textMuted,
           ),
         ),
       ),
@@ -588,40 +486,33 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   }
 
   Widget _buildCuratedDeckCard(CuratedDeckSummary deck) {
+    final c = AppColors.of(context);
     final isDeckLoading = _loadingDeckId == deck.id;
     final pct = deck.masteredPercent;
+    final badgeAccent = deck.category == 'BASIC'
+        ? c.info
+        : deck.category == 'ADVANCED'
+            ? c.accentStrong
+            : c.gold;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFF3E8EC)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        color: c.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: c.borderCard),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Badges
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: deck.category == 'BASIC'
-                      ? const Color(0xFFEFF6FF)
-                      : deck.category == 'ADVANCED'
-                          ? const Color(0xFFFDF2F4)
-                          : const Color(0xFFFFFBEB),
+                  color: badgeAccent.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -629,20 +520,18 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    color: deck.category == 'BASIC'
-                        ? const Color(0xFF2563EB)
-                        : deck.category == 'ADVANCED'
-                            ? const Color(0xFFC85F78)
-                            : const Color(0xFFB45309),
+                    color: badgeAccent,
                   ),
                 ),
               ),
               Text(
                 '${deck.totalWords} từ',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF8C8288),
+                style: AppTypography.tabularStyle(
+                  TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: c.textSoft,
+                  ),
                 ),
               ),
             ],
@@ -650,24 +539,22 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
           const SizedBox(height: 8),
           Text(
             deck.name,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16.5,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF292528),
+              fontWeight: FontWeight.w700,
+              color: c.textPrimary,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             deck.description,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12.5,
-              color: Color(0xFF6B7280),
-              height: 1.3,
+              color: c.textMuted,
+              height: 1.35,
             ),
           ),
           const SizedBox(height: 14),
-
-          // Progress Block with Circular Ring
           Row(
             children: [
               Stack(
@@ -681,18 +568,18 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                           ? deck.masteredCount / deck.totalWords
                           : 0,
                       strokeWidth: 4,
-                      backgroundColor: const Color(0xFFE5E5EA),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        Color(0xFFC85F78),
-                      ),
+                      backgroundColor: c.borderSoft,
+                      valueColor: AlwaysStoppedAnimation<Color>(c.primaryAction),
                     ),
                   ),
                   Text(
                     '$pct%',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF292528),
+                    style: AppTypography.tabularStyle(
+                      TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: c.textPrimary,
+                      ),
                     ),
                   ),
                 ],
@@ -704,18 +591,22 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                   children: [
                     Text(
                       '${deck.masteredCount} / ${deck.totalWords} từ dùng được',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF1F2937),
+                      style: AppTypography.tabularStyle(
+                        TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       '${deck.familiarCount} từ cần xem lại • ${deck.notLearnedCount} từ mới',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF6B7280),
+                      style: AppTypography.tabularStyle(
+                        TextStyle(
+                          fontSize: 11.5,
+                          color: c.textMuted,
+                        ),
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -725,26 +616,24 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
               IconButton(
                 tooltip: 'Tra từ nhanh',
                 onPressed: () => QuickLookupSheet.show(context),
-                icon: const Icon(Icons.translate_rounded, color: Color(0xFFC85F78)),
+                icon: Icon(Icons.translate_rounded, color: c.accentStrong),
               ),
             ],
           ),
           const SizedBox(height: 14),
-
-          // Action Buttons: [Học tiếp 10 từ ->] and [Xem từ]
           Row(
             children: [
               Expanded(
                 flex: 3,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFC85F78),
+                    backgroundColor: c.primaryAction,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    minimumSize: const Size(double.infinity, 44),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    elevation: 0.5,
+                    elevation: 0,
                   ),
                   onPressed: isDeckLoading
                       ? null
@@ -758,7 +647,7 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                             color: Colors.white,
                           ),
                         )
-                      : const Icon(Icons.play_arrow, size: 16),
+                      : const Icon(Icons.play_arrow_rounded, size: 18),
                   label: const Text(
                     'Học tiếp 10 từ →',
                     style: TextStyle(
@@ -773,11 +662,11 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                 flex: 2,
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF374151),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    side: const BorderSide(color: Color(0xFFD1D5DB)),
+                    foregroundColor: c.textPrimary,
+                    minimumSize: const Size(double.infinity, 44),
+                    side: BorderSide(color: c.borderCard),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                   onPressed: isDeckLoading
@@ -803,21 +692,21 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   // 4. TAB: SỔ TỪ CỦA TÔI (PERSONAL NOTEBOOK)
   // ==========================================
   Widget _buildPersonalNotebookTab() {
-    final filtered = _personalCards.where((c) {
-      if (_activeTopicId != null && c['topicId'] != _activeTopicId) return false;
+    final c = AppColors.of(context);
+    final filtered = _personalCards.where((card) {
+      if (_activeTopicId != null && card['topicId'] != _activeTopicId) return false;
       final q = _personalSearchQuery.trim().toLowerCase();
       if (q.isEmpty) return true;
-      final term = (c['term'] ?? '').toString().toLowerCase();
-      final meaning = (c['meaning'] ?? '').toString().toLowerCase();
+      final term = (card['term'] ?? '').toString().toLowerCase();
+      final meaning = (card['meaning'] ?? '').toString().toLowerCase();
       return term.contains(q) || meaning.contains(q);
     }).toList();
 
     return Column(
       children: [
-        // Topic pills & Search
         Container(
-          color: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          color: c.surface,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
           child: Column(
             children: [
               if (_personalTopics.isNotEmpty) ...[
@@ -828,24 +717,19 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                       GestureDetector(
                         onTap: () => setState(() => _activeTopicId = null),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 6),
+                          constraints: const BoxConstraints(minHeight: 38),
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                           decoration: BoxDecoration(
-                            color: _activeTopicId == null
-                                ? const Color(0xFFC85F78)
-                                : const Color(0xFFF3F4F6),
+                            color: _activeTopicId == null ? c.primaryAction : c.surfaceMuted,
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
                             'Tất cả (${_personalCards.length})',
                             style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: _activeTopicId == null
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: _activeTopicId == null
-                                  ? Colors.white
-                                  : const Color(0xFF4B5563),
+                              fontSize: 12.5,
+                              fontWeight: _activeTopicId == null ? FontWeight.w700 : FontWeight.w500,
+                              color: _activeTopicId == null ? Colors.white : c.textMuted,
                             ),
                           ),
                         ),
@@ -855,26 +739,21 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(left: 8),
                           child: GestureDetector(
-                            onTap: () =>
-                                setState(() => _activeTopicId = top['id']),
+                            onTap: () => setState(() => _activeTopicId = top['id']),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 6),
+                              constraints: const BoxConstraints(minHeight: 38),
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                               decoration: BoxDecoration(
-                                color: isSel
-                                    ? const Color(0xFFC85F78)
-                                    : const Color(0xFFF3F4F6),
+                                color: isSel ? c.primaryAction : c.surfaceMuted,
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
                                 top['name'] ?? 'Chủ đề',
                                 style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight:
-                                      isSel ? FontWeight.w700 : FontWeight.w500,
-                                  color: isSel
-                                      ? Colors.white
-                                      : const Color(0xFF4B5563),
+                                  fontSize: 12.5,
+                                  fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
+                                  color: isSel ? Colors.white : c.textMuted,
                                 ),
                               ),
                             ),
@@ -887,50 +766,46 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                 const SizedBox(height: 8),
               ],
               TextField(
-                onChanged: (val) =>
-                    setState(() => _personalSearchQuery = val),
+                onChanged: (val) => setState(() => _personalSearchQuery = val),
+                style: TextStyle(color: c.textPrimary),
                 decoration: InputDecoration(
                   hintText: 'Tìm từ trong sổ cá nhân...',
-                  hintStyle:
-                      TextStyle(fontSize: 13, color: Colors.grey.shade400),
-                  prefixIcon: const Icon(Icons.search,
-                      size: 18, color: Color(0xFF9CA3AF)),
+                  hintStyle: TextStyle(fontSize: 13, color: c.textSoft),
+                  prefixIcon: Icon(Icons.search_rounded, size: 18, color: c.textSoft),
                   filled: true,
-                  fillColor: const Color(0xFFF9FAFB),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  fillColor: c.canvas,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: c.borderCard),
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: c.borderCard),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFFC85F78)),
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: c.accentStrong, width: 1.5),
                   ),
                 ),
               ),
             ],
           ),
         ),
-
-        // Action: Ôn tập Flashcard cá nhân & Nghe Podcast
         if (filtered.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
             child: Row(
               children: [
                 Expanded(
                   flex: 3,
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFC85F78),
+                      backgroundColor: c.primaryAction,
                       foregroundColor: Colors.white,
-                      minimumSize: const Size.fromHeight(44),
+                      minimumSize: const Size.fromHeight(46),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     onPressed: () {
@@ -941,11 +816,10 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                         _isStudyCardFlipped = false;
                       });
                     },
-                    icon: const Icon(Icons.style, size: 18),
+                    icon: const Icon(Icons.style_rounded, size: 18),
                     label: Text(
                       'Ôn tập ${filtered.length} từ →',
-                      style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -954,28 +828,26 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                   flex: 2,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFFC85F78),
-                      side: const BorderSide(color: Color(0xFFC85F78)),
-                      minimumSize: const Size.fromHeight(44),
+                      foregroundColor: c.accentStrong,
+                      side: BorderSide(color: c.borderHighlight),
+                      minimumSize: const Size.fromHeight(46),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     onPressed: () {
                       HapticService.selection();
                       final podcastItems = filtered
-                          .map((c) => CuratedVocabItem(
-                                id: c['id']?.toString() ?? '',
+                          .map((item) => CuratedVocabItem(
+                                id: item['id']?.toString() ?? '',
                                 deckId: 'personal',
-                                term: c['term']?.toString() ?? '',
-                                partOfSpeech: c['partOfSpeech']?.toString(),
-                                meaning: c['meaning']?.toString() ?? '',
-                                exampleSentence:
-                                    c['exampleSentence']?.toString(),
+                                term: item['term']?.toString() ?? '',
+                                partOfSpeech: item['partOfSpeech']?.toString(),
+                                meaning: item['meaning']?.toString() ?? '',
+                                exampleSentence: item['exampleSentence']?.toString(),
                                 collocations: const [],
                                 masteryStatus:
-                                    (c['masteryStatus'] ?? 'NOT_LEARNED')
-                                        .toString(),
+                                    (item['masteryStatus'] ?? 'NOT_LEARNED').toString(),
                                 savedInNotebook: true,
                               ))
                           .toList();
@@ -989,11 +861,10 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                         ),
                       );
                     },
-                    icon: const Icon(Icons.headphones, size: 18),
+                    icon: const Icon(Icons.headphones_rounded, size: 18),
                     label: const Text(
                       'Podcast',
-                      style:
-                          TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -1001,36 +872,15 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
             ),
           ),
         ],
-
-        // Cards List
         Expanded(
           child: filtered.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.menu_book,
-                          size: 48, color: Colors.grey.shade300),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Chưa có từ vựng nào trong Sổ cá nhân',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF6B7280),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Lưu từ khi đọc bài trên Web hoặc từ Kho từ vựng nhé!',
-                        style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
-                      ),
-                    ],
-                  ),
+              ? const AppEmptyState(
+                  icon: Icons.menu_book_rounded,
+                  title: 'Chưa có từ vựng nào trong Sổ cá nhân',
+                  subtitle: 'Lưu từ khi đọc truyện, tra từ điển hoặc từ Kho từ vựng nhé.',
                 )
               : ListView.builder(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   itemCount: filtered.length,
                   itemBuilder: (context, idx) =>
                       _buildPersonalCardItem(filtered[idx]),
@@ -1040,36 +890,42 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
     );
   }
 
-  Widget _buildPersonalCardItem(Map<String, dynamic> c) {
-    final term = c['term'] ?? '';
-    final meaning = c['meaning'] ?? '';
-    final pos = c['partOfSpeech'];
-    final status = (c['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
+  Widget _buildPersonalCardItem(Map<String, dynamic> card) {
+    final c = AppColors.of(context);
+    final term = card['term'] ?? '';
+    final meaning = card['meaning'] ?? '';
+    final pos = card['partOfSpeech'];
+    final status = (card['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
     final isMastered = status == 'MASTERED';
     final isFamiliar = status == 'FAMILIAR';
+    final statusColor = isMastered
+        ? c.success
+        : isFamiliar
+            ? c.warning
+            : c.textMuted;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFF3E8EC)),
+        color: c.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.borderCard),
       ),
       child: Row(
         children: [
           IconButton(
             style: IconButton.styleFrom(
-              backgroundColor: const Color(0xFFFDF2F4),
-              foregroundColor: const Color(0xFFC85F78),
+              backgroundColor: c.accentSoft,
+              foregroundColor: c.accentStrong,
               padding: EdgeInsets.zero,
-              minimumSize: const Size(36, 36),
+              minimumSize: const Size(40, 40),
             ),
             onPressed: () {
               HapticService.light();
               AudioService.speak(term);
             },
-            icon: const Icon(Icons.volume_up, size: 18),
+            icon: const Icon(Icons.volume_up_rounded, size: 18),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1078,21 +934,24 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
               children: [
                 Row(
                   children: [
-                    Text(
-                      term,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF292528),
+                    Flexible(
+                      child: Text(
+                        term,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     if (pos != null) ...[
                       const SizedBox(width: 6),
                       Text(
                         '[$pos]',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Color(0xFF6B7280),
+                          color: c.textMuted,
                           fontStyle: FontStyle.italic,
                         ),
                       ),
@@ -1102,9 +961,9 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                 const SizedBox(height: 2),
                 Text(
                   meaning,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
-                    color: Color(0xFFC85F78),
+                    color: c.accentStrong,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -1114,11 +973,7 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: isMastered
-                  ? const Color(0xFFDCFCE7)
-                  : isFamiliar
-                      ? const Color(0xFFFEF3C7)
-                      : const Color(0xFFF3F4F6),
+              color: statusColor.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
@@ -1130,11 +985,7 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: isMastered
-                    ? const Color(0xFF15803D)
-                    : isFamiliar
-                        ? const Color(0xFFB45309)
-                        : const Color(0xFF6B7280),
+                color: statusColor,
               ),
             ),
           ),
@@ -1147,33 +998,38 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   // 5. PERSONAL STUDY MODE (FLASHCARD SRS)
   // ==========================================
   Widget _buildPersonalStudyModeScreen() {
+    final c = AppColors.of(context);
     if (_personalCards.isEmpty || _studyIndex >= _personalCards.length) {
       return Scaffold(
+        backgroundColor: c.canvas,
         appBar: AppBar(title: const Text('Hoàn thành ôn tập')),
         body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.check_circle,
-                  color: Color(0xFF15803D), size: 64),
-              const SizedBox(height: 16),
-              const Text(
-                'Bạn đã ôn hết các từ trong sổ cá nhân!',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFC85F78),
-                  foregroundColor: Colors.white,
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.check_circle_rounded, color: c.success, size: 64),
+                const SizedBox(height: 16),
+                Text(
+                  'Bạn đã ôn hết các từ trong sổ cá nhân!',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary),
                 ),
-                onPressed: () {
-                  setState(() => _isPersonalStudyMode = false);
-                  _loadAllData();
-                },
-                child: const Text('Quay lại sổ từ'),
-              ),
-            ],
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: c.primaryAction,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () {
+                    setState(() => _isPersonalStudyMode = false);
+                    _loadAllData();
+                  },
+                  child: const Text('Quay lại sổ từ'),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -1186,195 +1042,185 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
     final pos = card['partOfSpeech'] ?? '';
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFBF8F9),
+      backgroundColor: c.canvas,
       appBar: AppBar(
         title: Text('Ôn tập ${_studyIndex + 1}/${_personalCards.length}'),
         leading: IconButton(
-          icon: const Icon(Icons.close),
+          icon: const Icon(Icons.close_rounded),
           onPressed: () => setState(() => _isPersonalStudyMode = false),
         ),
       ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    HapticService.selection();
-                    AudioService.playCardFlip();
-                    setState(() => _isStudyCardFlipped = !_isStudyCardFlipped);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFF3E8EC)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.04),
-                          blurRadius: 16,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (!_isStudyCardFlipped) ...[
+      body: Column(
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: GestureDetector(
+                onTap: () {
+                  HapticService.selection();
+                  AudioService.playCardFlip();
+                  setState(() => _isStudyCardFlipped = !_isStudyCardFlipped);
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: c.borderCard),
+                  ),
+                  child: Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (!_isStudyCardFlipped) ...[
+                          Text(
+                            term,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                          if (pos.isNotEmpty) ...[
+                            const SizedBox(height: 8),
                             Text(
-                              term,
-                              style: const TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF292528),
-                              ),
-                            ),
-                            if (pos.isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                '[$pos]',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  color: Color(0xFF6B7280),
-                                  fontStyle: FontStyle.italic,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 24),
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFFFDF2F4),
-                                foregroundColor: const Color(0xFFC85F78),
-                                elevation: 0,
-                              ),
-                              onPressed: () => AudioService.speak(term),
-                              icon: const Icon(Icons.volume_up, size: 20),
-                              label: const Text('Phát âm'),
-                            ),
-                            const SizedBox(height: 30),
-                            const Text(
-                              'Chạm để lật xem nghĩa',
+                              '[$pos]',
                               style: TextStyle(
-                                  fontSize: 13, color: Color(0xFF9CA3AF)),
-                            ),
-                          ] else ...[
-                            Text(
-                              term,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                color: Color(0xFF8C8288),
-                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: c.textMuted,
+                                fontStyle: FontStyle.italic,
                               ),
                             ),
-                            const SizedBox(height: 12),
-                            Text(
-                              meaning,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFFC85F78),
-                              ),
+                          ],
+                          const SizedBox(height: 24),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: c.accentSoft,
+                              foregroundColor: c.accentStrong,
+                              elevation: 0,
                             ),
-                            if (exampleEn.isNotEmpty) ...[
-                              const SizedBox(height: 20),
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF9FAFB),
-                                  borderRadius: BorderRadius.circular(10),
+                            onPressed: () => AudioService.speak(term),
+                            icon: const Icon(Icons.volume_up_rounded, size: 20),
+                            label: const Text('Phát âm'),
+                          ),
+                          const SizedBox(height: 30),
+                          Text(
+                            'Chạm để lật xem nghĩa',
+                            style: TextStyle(fontSize: 13, color: c.textSoft),
+                          ),
+                        ] else ...[
+                          Text(
+                            term,
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: c.textSoft,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            meaning,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w800,
+                              color: c.accentStrong,
+                            ),
+                          ),
+                          if (exampleEn.isNotEmpty) ...[
+                            const SizedBox(height: 20),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: c.canvas,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: c.borderCard),
+                              ),
+                              child: Text(
+                                exampleEn,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontStyle: FontStyle.italic,
+                                  color: c.textPrimary,
                                 ),
-                                child: Text(
-                                  exampleEn,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontStyle: FontStyle.italic,
-                                    color: Color(0xFF374151),
-                                  ),
-                                ),
                               ),
-                            ],
+                            ),
                           ],
                         ],
-                      ),
+                      ],
                     ),
                   ),
                 ),
               ),
-              const SizedBox(height: 20),
-              // Ratings Row
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        side: const BorderSide(color: Color(0xFFDC2626)),
-                        foregroundColor: const Color(0xFFDC2626),
-                      ),
-                      onPressed: () async {
-                        HapticService.selection();
-                        await ApiClient.updatePersonalVocabularyMastery(
-                          cardId: card['id'],
-                          masteryStatus: 'NOT_LEARNED',
-                        );
-                        _nextStudyCard();
-                      },
-                      child: const Text('Quên',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        side: const BorderSide(color: Color(0xFFF59E0B)),
-                        foregroundColor: const Color(0xFFD97706),
-                      ),
-                      onPressed: () async {
-                        HapticService.selection();
-                        await ApiClient.updatePersonalVocabularyMastery(
-                          cardId: card['id'],
-                          masteryStatus: 'FAMILIAR',
-                        );
-                        _nextStudyCard();
-                      },
-                      child: const Text('Nhớ sơ sơ',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        backgroundColor: const Color(0xFF15803D),
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () async {
-                        HapticService.selection();
-                        AudioService.playSuccess();
-                        await ApiClient.updatePersonalVocabularyMastery(
-                          cardId: card['id'],
-                          masteryStatus: 'MASTERED',
-                        );
-                        _nextStudyCard();
-                      },
-                      child: const Text('Đã thuộc',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
-        ),
+          AppBottomActionDock(
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: BorderSide(color: c.error),
+                      foregroundColor: c.error,
+                    ),
+                    onPressed: () async {
+                      HapticService.selection();
+                      await ApiClient.updatePersonalVocabularyMastery(
+                        cardId: card['id'],
+                        masteryStatus: 'NOT_LEARNED',
+                      );
+                      _nextStudyCard();
+                    },
+                    child: const Text('Quên', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: BorderSide(color: c.warning),
+                      foregroundColor: c.warning,
+                    ),
+                    onPressed: () async {
+                      HapticService.selection();
+                      await ApiClient.updatePersonalVocabularyMastery(
+                        cardId: card['id'],
+                        masteryStatus: 'FAMILIAR',
+                      );
+                      _nextStudyCard();
+                    },
+                    child: const Text('Nhớ sơ sơ', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      backgroundColor: c.success,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () async {
+                      HapticService.selection();
+                      AudioService.playSuccess();
+                      await ApiClient.updatePersonalVocabularyMastery(
+                        cardId: card['id'],
+                        masteryStatus: 'MASTERED',
+                      );
+                      _nextStudyCard();
+                    },
+                    child: const Text('Đã thuộc', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

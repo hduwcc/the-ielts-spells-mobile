@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../../personalization/models/mascot_models.dart';
 import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
 import '../../personalization/services/daily_routine_service.dart';
@@ -27,6 +28,7 @@ class GameResultDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     AudioService.playLevelUp();
     HapticService.heavy();
     DailyRoutineService.instance.markStepCompleted('GAME');
@@ -37,7 +39,7 @@ class GameResultDialog extends StatelessWidget {
       canPop: false,
       child: Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        backgroundColor: AppColors.surface,
+        backgroundColor: c.surface,
         child: Padding(
           padding: const EdgeInsets.all(26.0),
           child: Column(
@@ -48,34 +50,37 @@ class GameResultDialog extends StatelessWidget {
               Text(
                 'Hoàn thành $gameTitle!',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  color: c.textPrimary,
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Thói quen học tập của bạn đã được ghi nhận vào Streak!',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 12.5, color: c.textMuted),
               ),
               const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _buildStatItem('Điểm số', '$score', AppColors.primaryLight),
-                    _buildStatItem('Max Combo', '$maxCombo🔥', AppColors.flameOrange),
-                    _buildStatItem('Thưởng ngày', '+10 💎', const Color(0xFF2563EB)),
-                  ],
-                ),
+              AppStatStrip(
+                items: [
+                  AppStatItem(
+                    label: 'Điểm số',
+                    value: '$score',
+                    accent: c.accentStrong,
+                  ),
+                  AppStatItem(
+                    label: 'Max Combo',
+                    value: '${maxCombo}x',
+                    accent: c.warning,
+                  ),
+                  AppStatItem(
+                    label: 'Thưởng',
+                    value: '+10 💎',
+                    accent: c.info,
+                  ),
+                ],
               ),
               const SizedBox(height: 24),
               SizedBox(
@@ -98,26 +103,6 @@ class GameResultDialog extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildStatItem(String label, String value, Color color) {
-    return Column(
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: color,
-          ),
-        ),
-      ],
     );
   }
 }

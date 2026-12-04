@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../../gamification/presentation/daily_quests_widget.dart';
 import '../../mini_games/services/pvp_rank_service.dart';
+import '../../personalization/models/personalization_models.dart';
+import '../../personalization/services/daily_routine_service.dart';
+import '../../personalization/services/learner_profile_service.dart';
+import '../../personalization/services/learning_memory_service.dart';
 
 class AchievementsScreen extends StatefulWidget {
   const AchievementsScreen({super.key});
@@ -14,7 +20,10 @@ class AchievementsScreen extends StatefulWidget {
 class _AchievementsScreenState extends State<AchievementsScreen> {
   int _streakDays = 0;
   int _totalXp = 0;
+  int _todayXp = 0;
   int _rankPoints = 120;
+  SkillStats _skillStats = const SkillStats();
+  bool _speakCompletedToday = false;
   PvpRankTier _rankTier = PvpRankTier.bronze;
 
   @override
@@ -23,14 +32,28 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     final user = AuthService.currentUser;
     _streakDays = user?.streakDays ?? 0;
     _totalXp = user?.totalXp ?? 0;
-    _loadRank();
+    _loadMetrics();
   }
 
-  Future<void> _loadRank() async {
+  Future<void> _loadMetrics() async {
+    final prefs = await SharedPreferences.getInstance();
+    final todayStr = DateTime.now().toIso8601String().split('T')[0];
+    final savedTodayDate = prefs.getString('activity_today_date') ?? '';
+    final activityTodayXp = (savedTodayDate == todayStr) ? (prefs.getInt('activity_today_xp') ?? 0) : 0;
+    final legacyTodayXp = prefs.getInt('today_xp') ?? 0;
+
     final points = await PvpRankService.getRankPoints();
+    final stats = await LearningMemoryService.instance.getSkillStats();
+    final routineSteps = await DailyRoutineService.instance.getTodayRoutine(
+      LearnerProfileService.instance.current,
+    );
+    final speakDone = routineSteps.any((s) => s.stepKey == 'SPEAK' && s.completed);
     if (mounted) {
       setState(() {
+        _todayXp = activityTodayXp > legacyTodayXp ? activityTodayXp : legacyTodayXp;
         _rankPoints = points;
+        _skillStats = stats;
+        _speakCompletedToday = speakDone;
         _rankTier = PvpRankTier.fromPoints(points);
       });
     }
@@ -46,12 +69,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Real achievement conditions
+    // Domain-driven achievement conditions
     final bool streakUnlocked = _streakDays >= 7;
-    final bool vocabUnlocked = _totalXp >= 250;
-    final bool gameUnlocked = _totalXp >= 100;
-    final bool speakingUnlocked = _totalXp >= 300;
-    final bool rankUnlocked = _totalXp >= 500;
+    final bool vocabUnlocked = _skillStats.vocabCorrect >= 20;
+    final bool gameUnlocked = (_skillStats.vocabCorrect + _skillStats.collocationCorrect + _skillStats.grammarCorrect) >= 10;
+    final bool speakingUnlocked = _speakCompletedToday;
+    final bool rankUnlocked = _rankPoints >= 300; // Silver tier or above
 
     int unlockedCount = 0;
     if (streakUnlocked) unlockedCount++;
@@ -60,8 +83,9 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     if (speakingUnlocked) unlockedCount++;
     if (rankUnlocked) unlockedCount++;
 
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
         title: const Text('Thành tựu & Huy hiệu'),
         centerTitle: false,
@@ -70,17 +94,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            // Hero Banner with Mountain Artwork (Real dynamic Level & XP)
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFFFF4EB), Color(0xFFFFEAD5)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+                color: c.goldSoft,
                 borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: const Color(0xFFFDE4C3)),
+                border: Border.all(color: c.gold.withValues(alpha: 0.35)),
               ),
               child: Stack(
                 children: [
@@ -88,7 +107,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                     right: -10,
                     bottom: -15,
                     child: Opacity(
-                      opacity: 0.85,
+                      opacity: c.isDark ? 0.45 : 0.85,
                       child: Image.asset(
                         'assets/images/achievement-mountain-design.png',
                         height: 95,
@@ -103,20 +122,20 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFFF0D4),
+                          color: c.surface,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.emoji_events_rounded, size: 16, color: Color(0xFFD97706)),
+                            Icon(Icons.emoji_events_rounded, size: 16, color: c.gold),
                             const SizedBox(width: 4),
                             Text(
                               _levelTitle,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFFB45309),
+                                fontWeight: FontWeight.w700,
+                                color: c.gold,
                               ),
                             ),
                           ],
@@ -125,16 +144,16 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                       const SizedBox(height: 10),
                       Text(
                         'Đã mở khóa $unlockedCount / 5 huy hiệu',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF422006),
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'Chuỗi học: $_streakDays ngày • Hạng: ${_rankTier.label} ($_rankPoints RP)',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF78350F)),
+                        style: TextStyle(fontSize: 12, color: c.textMuted),
                       ),
                     ],
                   ),
@@ -142,46 +161,37 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
               ),
             ),
             const SizedBox(height: 16),
-
-            // Daily Quests entry tile in Achievements
             GestureDetector(
               onTap: () {
                 DailyQuestsWidget.showModal(
                   context,
-                  todayXp: _totalXp,
-                  onQuestsUpdated: () => setState(() {}),
+                  todayXp: _todayXp,
+                  onQuestsUpdated: () => _loadMetrics(),
                 );
               },
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: c.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFF3E8EC)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.02),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                  border: Border.all(color: c.borderCard),
                 ),
                 child: Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFEF3C7),
+                        color: c.goldSoft,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
-                        Icons.military_tech,
-                        color: Color(0xFFD97706),
+                      child: Icon(
+                        Icons.military_tech_rounded,
+                        color: c.gold,
                         size: 22,
                       ),
                     ),
                     const SizedBox(width: 14),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -189,105 +199,95 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                             'Nhiệm vụ hàng ngày & Rương thưởng',
                             style: TextStyle(
                               fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
                             ),
                           ),
-                          SizedBox(height: 2),
+                          const SizedBox(height: 2),
                           Text(
                             'Xem tiến độ & nhận Kim cương, Khiên Đóng Băng',
                             style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xFF6B7280),
+                              color: c.textMuted,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       Icons.arrow_forward_ios_rounded,
                       size: 15,
-                      color: Color(0xFF9CA3AF),
+                      color: c.textSoft,
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 20),
-
-            const Text(
-              '✦ Huy hiệu danh dự',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
-            ),
+            const SizedBox(height: 22),
+            const AppSectionHeader(title: 'Huy hiệu danh dự'),
             const SizedBox(height: 12),
-
-            // Badge 1: Ngọn lửa kiên định
             _buildBadgeCard(
+              c: c,
               title: 'Ngọn lửa kiên định',
               description: 'Duy trì chuỗi học tập liên tục trong 7 ngày không đứt mạch.',
               icon: Icons.local_fire_department_rounded,
-              iconColor: AppColors.flameOrange,
+              iconColor: c.warning,
               isUnlocked: streakUnlocked,
               progress: streakUnlocked ? 1.0 : (_streakDays / 7.0).clamp(0.0, 1.0),
               progressText: streakUnlocked ? 'Đã hoàn thành xuất sắc' : '$_streakDays / 7 ngày',
               rewardXp: 'Mốc 7 ngày',
             ),
             const SizedBox(height: 12),
-
-            // Badge 2: Bậc thầy từ vựng
             _buildBadgeCard(
+              c: c,
               title: 'Bậc thầy từ vựng',
               description: 'Chinh phục 50 từ vựng ở trạng thái Đã thuộc.',
               icon: Icons.auto_stories_rounded,
-              iconColor: AppColors.freezeBlue,
+              iconColor: c.info,
               isUnlocked: vocabUnlocked,
               progress: vocabUnlocked ? 1.0 : 0.0,
               progressText: vocabUnlocked ? 'Đã hoàn thành' : 'Chưa có từ thuộc',
               rewardXp: 'Mốc 50 từ',
             ),
             const SizedBox(height: 12),
-
-            // Badge 3: Chiến binh Đấu trường
             _buildBadgeCard(
+              c: c,
               title: 'Chiến binh Đấu trường',
               description: 'Đạt chuỗi Combo 10x liên tiếp trong Collocation Hunter.',
               icon: Icons.bolt_rounded,
-              iconColor: AppColors.gold,
+              iconColor: c.gold,
               isUnlocked: gameUnlocked,
               progress: gameUnlocked ? 1.0 : 0.0,
               progressText: gameUnlocked ? 'Đã mở khóa' : '0 / 10 combo',
               rewardXp: 'Combo 10x',
             ),
             const SizedBox(height: 12),
-
-            // Badge 4: Nhà hùng biện
             _buildBadgeCard(
+              c: c,
               title: 'Nhà hùng biện Tự tin',
               description: 'Thực hành nói 10 chủ đề liên tiếp.',
               icon: Icons.mic_rounded,
-              iconColor: AppColors.primary,
+              iconColor: c.speakingAccent,
               isUnlocked: speakingUnlocked,
               progress: speakingUnlocked ? 1.0 : 0.0,
               progressText: speakingUnlocked ? 'Đã mở khóa' : '0 / 10 bài nói',
               rewardXp: '10 bài nói',
             ),
             const SizedBox(height: 12),
-
-            // Badge 5: Đỉnh cao Lớp học
             _buildBadgeCard(
+              c: c,
               title: 'Đỉnh cao Lớp học',
               description: 'Lọt vào Top 3 bảng xếp hạng tuần của lớp học IELTS.',
               icon: Icons.military_tech_rounded,
-              iconColor: const Color(0xFFD97706),
+              iconColor: c.gold,
               isUnlocked: rankUnlocked,
               progress: 0.0,
               progressText: 'Cần tham gia lớp học',
               rewardXp: 'Top 3 Lớp',
             ),
             const SizedBox(height: 12),
-
-            // Badge 6: Bậc Rank Đấu Trường 1v1
             _buildBadgeCard(
+              c: c,
               title: 'Vinh Quang Đấu Trường: Bậc ${_rankTier.label}',
               description:
                   'Chinh phục Đấu trường 1v1 Thách Đấu. Bậc rank hiện tại: ${_rankTier.badge} ${_rankTier.label} ($_rankPoints RP).',
@@ -305,6 +305,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   }
 
   Widget _buildBadgeCard({
+    required AppSemanticColors c,
     required String title,
     required String description,
     required IconData icon,
@@ -317,19 +318,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: isUnlocked ? iconColor.withOpacity(0.3) : AppColors.borderCard,
+          color: isUnlocked ? iconColor.withValues(alpha: 0.35) : c.borderCard,
           width: 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: iconColor.withOpacity(0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -337,12 +331,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isUnlocked ? iconColor.withOpacity(0.12) : const Color(0xFFF3F4F6),
+              color: isUnlocked ? iconColor.withValues(alpha: 0.14) : c.surfaceMuted,
               borderRadius: BorderRadius.circular(16),
             ),
             child: Icon(
               icon,
-              color: isUnlocked ? iconColor : const Color(0xFF9CA3AF),
+              color: isUnlocked ? iconColor : c.textSoft,
               size: 28,
             ),
           ),
@@ -354,26 +348,29 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: isUnlocked ? AppColors.textPrimary : const Color(0xFF6B7280),
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: isUnlocked ? c.textPrimary : c.textMuted,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: isUnlocked ? AppColors.primarySubtle : const Color(0xFFF3F4F6),
+                        color: isUnlocked ? c.accentSoft : c.surfaceMuted,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
                         rewardXp,
                         style: TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: isUnlocked ? AppColors.primary : const Color(0xFF6B7280),
+                          fontWeight: FontWeight.w700,
+                          color: isUnlocked ? c.accentStrong : c.textMuted,
                         ),
                       ),
                     ),
@@ -382,17 +379,17 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                 const SizedBox(height: 4),
                 Text(
                   description,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.3),
+                  style: TextStyle(fontSize: 12, color: c.textMuted, height: 1.3),
                 ),
                 const SizedBox(height: 8),
                 if (isUnlocked)
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.check_circle_rounded, color: AppColors.success, size: 14),
-                      SizedBox(width: 4),
+                      Icon(Icons.check_circle_rounded, color: c.success, size: 14),
+                      const SizedBox(width: 4),
                       Text(
                         'Đã mở khóa',
-                        style: TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.w600),
+                        style: TextStyle(fontSize: 11, color: c.success, fontWeight: FontWeight.w600),
                       ),
                     ],
                   )
@@ -405,14 +402,14 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                         child: LinearProgressIndicator(
                           value: progress,
                           minHeight: 5,
-                          backgroundColor: const Color(0xFFF3E8EC),
+                          backgroundColor: c.borderSoft,
                           valueColor: AlwaysStoppedAnimation(iconColor),
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         progressText,
-                        style: const TextStyle(fontSize: 11, color: AppColors.textTertiary),
+                        style: TextStyle(fontSize: 11, color: c.textSoft),
                       ),
                     ],
                   ),

@@ -3,6 +3,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../../friends/models/friend_model.dart';
 import '../../friends/presentation/friends_screen.dart';
 import '../../friends/presentation/user_profile_modal.dart';
@@ -121,8 +122,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
         title: const Text('Bảng Xếp Hạng & Đấu Trường'),
         actions: [
@@ -140,20 +142,20 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         ],
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: AppColors.primary,
+          indicatorColor: c.accentStrong,
           indicatorWeight: 3,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textSecondary,
-          labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          labelColor: c.accentStrong,
+          unselectedLabelColor: c.textMuted,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
           tabs: const [
-            Tab(text: '⚔️ Đấu Trường 1v1'),
+            Tab(text: 'Đấu Trường 1v1'),
             Tab(text: 'Cùng Lớp Học'),
             Tab(text: 'Toàn Trung Tâm'),
           ],
         ),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+          ? Center(child: CircularProgressIndicator(color: c.accentStrong))
           : TabBarView(
               controller: _tabController,
               children: [
@@ -178,6 +180,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   // =========================================================================
 
   Widget _buildPvpRankTab() {
+    final c = AppColors.of(context);
     final nextTierIdx = (_myRankTier.index + 1).clamp(0, PvpRankTier.values.length - 1);
     final nextTier = PvpRankTier.values[nextTierIdx];
     final isMaxTier = _myRankTier == PvpRankTier.master;
@@ -185,12 +188,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     final pointsNeeded = isMaxTier ? 0 : (nextTier.minPoints - _myRankPoints);
 
     return RefreshIndicator(
-      color: AppColors.primary,
+      color: c.primaryAction,
       onRefresh: _loadData,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
-          // 1. HERO PERSONAL RANK CARD (Dễ nhìn thấy để tạo động lực luyện từ)
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -200,14 +202,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: _myRankTier.color.withOpacity(0.5), width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: _myRankTier.color.withOpacity(0.25),
-                  blurRadius: 14,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+              border: Border.all(color: _myRankTier.color.withValues(alpha: 0.5), width: 1.5),
             ),
             child: Column(
               children: [
@@ -233,7 +228,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 16.5,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -242,16 +237,16 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFE11D48).withOpacity(0.25),
+                                  color: c.primaryAction.withValues(alpha: 0.28),
                                   borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: const Color(0xFFE11D48), width: 0.8),
+                                  border: Border.all(color: c.primaryAction, width: 0.8),
                                 ),
                                 child: Text(
                                   'Hạng #$_myPvpPosition',
                                   style: const TextStyle(
                                     color: Color(0xFFFDA4AF),
                                     fontSize: 11,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
                               ),
@@ -263,7 +258,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                             style: TextStyle(
                               color: _myRankTier.color,
                               fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
@@ -272,23 +267,23 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                   ],
                 ),
                 const SizedBox(height: 14),
-
-                // Progress Bar to Next Tier
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       isMaxTier
-                          ? '🌟 Đã chạm mốc Thần Thoại (Cao Thủ)'
+                          ? 'Đã chạm mốc Thần Thoại (Cao Thủ)'
                           : 'Tiến trình lên ${nextTier.badge} Bậc ${nextTier.label}',
                       style: const TextStyle(color: Colors.white70, fontSize: 11.5),
                     ),
                     Text(
                       isMaxTier ? 'Max RP' : 'Còn $pointsNeeded RP',
-                      style: TextStyle(
-                        color: _myRankTier.color,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
+                      style: AppTypography.tabularStyle(
+                        TextStyle(
+                          color: _myRankTier.color,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
@@ -304,8 +299,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                   ),
                 ),
                 const SizedBox(height: 14),
-
-                // Stats and Action Row
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -318,12 +311,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                     ),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFE11D48),
+                        backgroundColor: c.primaryAction,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        minimumSize: const Size(124, 44),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                       onPressed: () {
                         HapticService.heavy();
@@ -332,10 +324,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                           MaterialPageRoute(builder: (_) => const GameHubScreen()),
                         ).then((_) => _loadData());
                       },
-                      icon: const Icon(Icons.flash_on_rounded, size: 16),
+                      icon: const Icon(Icons.flash_on_rounded, size: 17),
                       label: const Text(
                         'Đấu 1v1 Ngay',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                       ),
                     ),
                   ],
@@ -344,34 +336,32 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             ),
           ),
           const SizedBox(height: 20),
-
-          // 2. TOP THÁCH ĐẤU ĐẤU TRƯỜNG 1v1
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.military_tech_rounded, color: AppColors.primary, size: 20),
-                  SizedBox(width: 6),
+                  Icon(Icons.military_tech_rounded, color: c.accentStrong, size: 20),
+                  const SizedBox(width: 6),
                   Text(
                     'Bảng Xếp Hạng Đấu Sĩ 1v1',
                     style: TextStyle(
                       fontSize: 15.5,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      color: c.textPrimary,
                     ),
                   ),
                 ],
               ),
               Text(
                 '${_pvpRankList.length} Đấu sĩ',
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: AppTypography.tabularStyle(
+                  TextStyle(fontSize: 12, color: c.textMuted),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-
-          // List of ranked players
           ...List.generate(_pvpRankList.length, (index) {
             final user = _pvpRankList[index];
             final rankNum = index + 1;
@@ -381,10 +371,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             return Container(
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: isMe ? AppColors.primarySubtle : Colors.white,
+                color: isMe ? c.accentSoft : c.surface,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: isMe ? AppColors.primary : AppColors.borderCard,
+                  color: isMe ? c.accentStrong : c.borderCard,
                   width: isMe ? 1.5 : 1,
                 ),
               ),
@@ -408,10 +398,12 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                                     ? const Text('🥉', style: TextStyle(fontSize: 18))
                                     : Text(
                                         '#$rankNum',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13,
-                                          color: AppColors.textSecondary,
+                                        style: AppTypography.tabularStyle(
+                                          TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                            color: c.textMuted,
+                                          ),
                                         ),
                                       ),
                       ),
@@ -433,8 +425,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                         user.fullName,
                         style: TextStyle(
                           fontSize: 14,
-                          fontWeight: isMe ? FontWeight.w900 : FontWeight.bold,
-                          color: isMe ? AppColors.primary : AppColors.textPrimary,
+                          fontWeight: isMe ? FontWeight.w800 : FontWeight.w700,
+                          color: isMe ? c.accentStrong : c.textPrimary,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -444,12 +436,12 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                         decoration: BoxDecoration(
-                          color: AppColors.primary,
+                          color: c.primaryAction,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: const Text(
                           'Tôi',
-                          style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                          style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
                         ),
                       ),
                     ],
@@ -463,16 +455,16 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7),
+                          color: c.goldSoft,
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFFFCD34D)),
+                          border: Border.all(color: c.gold.withValues(alpha: 0.4)),
                         ),
                         child: Text(
                           user.equippedTitle!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF92400E),
+                            fontWeight: FontWeight.w700,
+                            color: c.gold,
                           ),
                         ),
                       ),
@@ -490,10 +482,12 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                 ),
                 trailing: Text(
                   '${user.rankPoints} RP',
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.textPrimary,
+                  style: AppTypography.tabularStyle(
+                    TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      color: c.textPrimary,
+                    ),
                   ),
                 ),
               ),
@@ -508,7 +502,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+        Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
         Text(label, style: const TextStyle(color: Colors.white54, fontSize: 10.5)),
       ],
     );
@@ -523,39 +517,21 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     required String headerSubtext,
     required bool isCourseTab,
   }) {
+    final c = AppColors.of(context);
     if (isCourseTab && !_hasEnrolledClass) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.school_outlined, size: 64, color: AppColors.textTertiary),
-              const SizedBox(height: 16),
-              const Text(
-                'Bạn chưa tham gia lớp học nào',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Hãy đăng ký các khóa học trên The IELTS Spells để cùng thi đua với các bạn học viên trong lớp!',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton(
-                onPressed: _loadData,
-                child: const Text('Làm mới dữ liệu'),
-              ),
-            ],
-          ),
-        ),
+      return AppEmptyState(
+        icon: Icons.school_outlined,
+        title: 'Bạn chưa tham gia lớp học nào',
+        subtitle: 'Hãy đăng ký các khóa học trên The IELTS Spells để cùng thi đua với các bạn học viên trong lớp!',
+        actionLabel: 'Làm mới dữ liệu',
+        onAction: _loadData,
       );
     }
 
     if (entries.isEmpty) {
-      return const Center(
-        child: Text('Chưa có dữ liệu bảng xếp hạng tuần này.'),
+      return const AppEmptyState(
+        icon: Icons.leaderboard_outlined,
+        title: 'Chưa có dữ liệu bảng xếp hạng tuần này.',
       );
     }
 
@@ -563,7 +539,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     final remaining = entries.skip(3).toList();
 
     return RefreshIndicator(
-      color: AppColors.primary,
+      color: c.primaryAction,
       onRefresh: _loadData,
       child: ListView(
         padding: const EdgeInsets.only(bottom: 24),
@@ -573,18 +549,18 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: c.borderCard),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.info_outline_rounded, color: AppColors.primaryLight, size: 18),
+                  Icon(Icons.info_outline_rounded, color: c.accentStrong, size: 18),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       headerSubtext,
-                      style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimary, fontWeight: FontWeight.w600),
+                      style: TextStyle(fontSize: 12.5, color: c.textPrimary, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
@@ -600,18 +576,18 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: AppColors.primarySubtle,
+                  color: c.accentSoft,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.primary.withOpacity(0.3)),
+                  border: Border.all(color: c.borderHighlight),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.workspace_premium_rounded, color: AppColors.primary, size: 28),
-                    SizedBox(width: 12),
+                    Icon(Icons.workspace_premium_rounded, color: c.accentStrong, size: 28),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         'Bạn đang tích cực dẫn đầu! Điểm xếp hạng các học viên khác sẽ tự động cập nhật khi hoàn thành lượt làm bài.',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.primary, fontWeight: FontWeight.w500),
+                        style: TextStyle(fontSize: 12.5, color: c.accentStrong, fontWeight: FontWeight.w500),
                       ),
                     ),
                   ],
@@ -628,14 +604,15 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   }
 
   Widget _buildRankTile(LeaderboardEntry entry) {
+    final c = AppColors.of(context);
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: entry.isMe ? AppColors.primary.withOpacity(0.12) : AppColors.surface,
+        color: entry.isMe ? c.accentSoft : c.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: entry.isMe ? AppColors.primaryLight : AppColors.border,
+          color: entry.isMe ? c.accentStrong : c.borderCard,
           width: entry.isMe ? 1.5 : 1,
         ),
       ),
@@ -645,20 +622,22 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             width: 32,
             child: Text(
               '#${entry.rank}',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 15,
-                color: entry.isMe ? AppColors.primaryLight : AppColors.textSecondary,
+              style: AppTypography.tabularStyle(
+                TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                  color: entry.isMe ? c.accentStrong : c.textMuted,
+                ),
               ),
             ),
           ),
           const SizedBox(width: 10),
           CircleAvatar(
             radius: 18,
-            backgroundColor: AppColors.surfaceElevated,
+            backgroundColor: c.surfaceMuted,
             child: Text(
               entry.name.isNotEmpty ? entry.name[0] : '?',
-              style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+              style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary),
             ),
           ),
           const SizedBox(width: 12),
@@ -670,8 +649,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                   entry.name,
                   style: TextStyle(
                     fontSize: 14,
-                    fontWeight: entry.isMe ? FontWeight.bold : FontWeight.w600,
-                    color: entry.isMe ? AppColors.primaryLight : AppColors.textPrimary,
+                    fontWeight: entry.isMe ? FontWeight.w700 : FontWeight.w600,
+                    color: entry.isMe ? c.accentStrong : c.textPrimary,
                   ),
                 ),
                 if ((entry.isMe
@@ -684,34 +663,36 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
+                      color: c.goldSoft,
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
                       entry.isMe
                           ? (entry.equippedTitle ?? EconomyService.instance.current.equippedTitle ?? '')
                           : (entry.equippedTitle ?? ''),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF92400E),
+                        color: c.gold,
                       ),
                     ),
                   ),
                 ],
                 Text(
                   '${entry.streak} ngày liên tiếp',
-                  style: const TextStyle(fontSize: 11.5, color: AppColors.textTertiary),
+                  style: TextStyle(fontSize: 11.5, color: c.textSoft),
                 ),
               ],
             ),
           ),
           Text(
             '${entry.xp} điểm',
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: AppColors.gold,
+            style: AppTypography.tabularStyle(
+              TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: c.gold,
+              ),
             ),
           ),
         ],

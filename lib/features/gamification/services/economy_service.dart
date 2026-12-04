@@ -124,6 +124,7 @@ class EconomyWallet {
   final int freezeShields;
   final int maxFreezeShields;
   final bool doubleGemActive;
+  final DateTime? doubleGemUntil;
   final int arenaHints;
   final String? equippedSkin;
   final String? equippedTitle;
@@ -136,11 +137,19 @@ class EconomyWallet {
   final List<String> claimedRoutineKeysToday;
   final List<ShopItem> catalog;
 
+  int get doubleGemRemainingMinutes {
+    if (!doubleGemActive) return 0;
+    if (doubleGemUntil == null) return 15;
+    final mins = doubleGemUntil!.difference(DateTime.now()).inMinutes;
+    return mins > 0 ? mins : 1;
+  }
+
   const EconomyWallet({
     this.gems = 30,
     this.freezeShields = 0,
     this.maxFreezeShields = 3,
     this.doubleGemActive = false,
+    this.doubleGemUntil,
     this.arenaHints = 0,
     this.equippedSkin,
     this.equippedTitle,
@@ -159,11 +168,17 @@ class EconomyWallet {
     final parsedCatalog = rawCatalog != null && rawCatalog.isNotEmpty
         ? rawCatalog.map((e) => ShopItem.fromJson(Map<String, dynamic>.from(e as Map))).toList()
         : defaultCatalog;
+    final parsedDoubleUntil = json['doubleGemUntil'] != null
+        ? DateTime.tryParse(json['doubleGemUntil'].toString())
+        : null;
+    final isDoubleStillActive = json['doubleGemActive'] == true &&
+        (parsedDoubleUntil == null || parsedDoubleUntil.isAfter(DateTime.now()));
     return EconomyWallet(
       gems: (json['gems'] as num?)?.toInt() ?? 30,
       freezeShields: (json['freezeShields'] as num?)?.toInt() ?? 0,
       maxFreezeShields: (json['maxFreezeShields'] as num?)?.toInt() ?? 3,
-      doubleGemActive: json['doubleGemActive'] == true,
+      doubleGemActive: isDoubleStillActive,
+      doubleGemUntil: parsedDoubleUntil,
       arenaHints: (json['arenaHints'] as num?)?.toInt() ?? 0,
       equippedSkin: json['equippedSkin']?.toString(),
       equippedTitle: json['equippedTitle']?.toString(),
@@ -184,6 +199,7 @@ class EconomyWallet {
         'freezeShields': freezeShields,
         'maxFreezeShields': maxFreezeShields,
         'doubleGemActive': doubleGemActive,
+        if (doubleGemUntil != null) 'doubleGemUntil': doubleGemUntil!.toIso8601String(),
         'arenaHints': arenaHints,
         'equippedSkin': equippedSkin,
         'equippedTitle': equippedTitle,
@@ -200,6 +216,7 @@ class EconomyWallet {
     int? gems,
     int? freezeShields,
     bool? doubleGemActive,
+    DateTime? doubleGemUntil,
     int? arenaHints,
     String? equippedSkin,
     bool clearSkin = false,
@@ -218,6 +235,7 @@ class EconomyWallet {
       freezeShields: freezeShields ?? this.freezeShields,
       maxFreezeShields: maxFreezeShields,
       doubleGemActive: doubleGemActive ?? this.doubleGemActive,
+      doubleGemUntil: doubleGemUntil ?? this.doubleGemUntil,
       arenaHints: arenaHints ?? this.arenaHints,
       equippedSkin: clearSkin ? null : (equippedSkin ?? this.equippedSkin),
       equippedTitle: clearTitle ? null : (equippedTitle ?? this.equippedTitle),
@@ -335,6 +353,7 @@ class EconomyService {
       await _saveLocal(current.copyWith(
         gems: current.gems - item.priceGems,
         doubleGemActive: true,
+        doubleGemUntil: DateTime.now().add(const Duration(minutes: 15)),
       ));
       return null;
     }
@@ -355,6 +374,22 @@ class EconomyService {
       equippedSkin: item.category == 'SKIN' ? item.id : null,
       equippedTitle: item.category == 'TITLE' ? item.name.replaceFirst('Danh hiệu: ', '') : null,
     ));
+    return null;
+  }
+
+  Future<String?> useArenaHint() async {
+    if (AuthService.isAuthenticated) {
+      final res = await ApiClient.useArenaHint();
+      if (res['wallet'] is Map) {
+        await _saveLocal(EconomyWallet.fromJson(Map<String, dynamic>.from(res['wallet'] as Map)));
+        return null;
+      }
+      return res['error']?.toString() ?? 'Không thể dùng Gợi ý 50/50 lúc này.';
+    }
+    if (current.arenaHints <= 0) {
+      return 'Bạn đã hết Gợi Ý Đấu Trường! Hãy ghé Cửa Hàng để mua thêm.';
+    }
+    await _saveLocal(current.copyWith(arenaHints: current.arenaHints - 1));
     return null;
   }
 
@@ -383,22 +418,39 @@ class EconomyService {
     }
   }
 
-  Future<void> recordPvpOutcome({required bool isVictory, required bool isRankedMatch}) async {
+  Future<void> recordPvpOutcome({
+    required bool isVictory,
+    required bool isRankedMatch,
+    bool isSurrender = false,
+    bool isDraw = false,
+    String? roomCode,
+    int? myScore,
+  }) async {
     if (AuthService.isAuthenticated) {
-      final remote = await ApiClient.recordPvpResult(isVictory: isVictory, isRankedMatch: isRankedMatch);
+      final remote = await ApiClient.recordPvpResult(
+        isVictory: isVictory,
+        isRankedMatch: isRankedMatch,
+        isSurrender: isSurrender,
+        isDraw: isDraw,
+        roomCode: roomCode,
+        myScore: myScore,
+      );
       if (remote != null) {
         await _saveLocal(EconomyWallet.fromJson(remote));
         return;
       }
     }
-    final deltaRp = isRankedMatch ? (isVictory ? 25 : -10) : 0;
-    final bonus = (isRankedMatch ? (isVictory ? 15 : 5) : (isVictory ? 5 : 2)) *
-        (current.doubleGemActive ? 2 : 1);
+    final effectiveVictory = !isSurrender && isVictory;
+    final deltaRp = isRankedMatch ? (effectiveVictory ? 25 : -10) : 0;
+    final bonus = isSurrender
+        ? 0
+        : (isRankedMatch ? (effectiveVictory ? 15 : 5) : (effectiveVictory ? 5 : 2)) *
+            (current.doubleGemActive ? 2 : 1);
     await _saveLocal(current.copyWith(
       gems: current.gems + bonus,
       pvpRankPoints: (current.pvpRankPoints + deltaRp).clamp(0, 999999),
-      pvpWins: current.pvpWins + ((isRankedMatch && isVictory) ? 1 : 0),
-      pvpLosses: current.pvpLosses + ((isRankedMatch && !isVictory) ? 1 : 0),
+      pvpWins: current.pvpWins + ((isRankedMatch && effectiveVictory) ? 1 : 0),
+      pvpLosses: current.pvpLosses + ((isRankedMatch && !effectiveVictory) ? 1 : 0),
     ));
   }
 

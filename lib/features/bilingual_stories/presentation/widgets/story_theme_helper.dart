@@ -35,36 +35,36 @@ class StoryThemeMeta {
     final c = category.toLowerCase();
     if (c.contains('ngụ ngôn') || c.contains('triết')) {
       return (
-        gradient: const [Color(0xFF065F46), Color(0xFF10B981)],
+        gradient: const [Color(0xFF1F4E3E), Color(0xFF2F7D63)],
         icon: Icons.auto_stories_rounded,
       );
     }
     if (c.contains('ẩm thực')) {
       return (
-        gradient: const [Color(0xFF9A3412), Color(0xFFF59E0B)],
+        gradient: const [Color(0xFF6B3A1E), Color(0xFFB45309)],
         icon: Icons.restaurant_rounded,
       );
     }
     if (c.contains('du lịch')) {
       return (
-        gradient: const [Color(0xFF1E3A8A), Color(0xFF3B82F6)],
+        gradient: const [Color(0xFF223659), Color(0xFF335C9E)],
         icon: Icons.explore_rounded,
       );
     }
     if (c.contains('văn hóa') || c.contains('xã hội')) {
       return (
-        gradient: const [Color(0xFF581C87), Color(0xFFA855F7)],
+        gradient: const [Color(0xFF432344), Color(0xFF7A3B7C)],
         icon: Icons.public_rounded,
       );
     }
     if (c.contains('học tập') || c.contains('công việc')) {
       return (
-        gradient: const [Color(0xFF0F766E), Color(0xFF14B8A6)],
+        gradient: const [Color(0xFF1E4947), Color(0xFF2B6F6C)],
         icon: Icons.work_outline_rounded,
       );
     }
     return (
-      gradient: const [Color(0xFF9D174D), Color(0xFFEC4899)],
+      gradient: const [Color(0xFF471C2D), Color(0xFF9E3A59)],
       icon: Icons.wb_sunny_rounded,
     );
   }

@@ -1,14 +1,15 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/services/session_scope.dart';
 import '../models/bilingual_story_models.dart';
 
 class BilingualStoryRepository {
   BilingualStoryRepository._();
   static final BilingualStoryRepository instance = BilingualStoryRepository._();
 
-  static const String _bookmarksKey = 'story_bookmarks_v1';
-  static const String _completedKey = 'story_completed_v1';
+  static String get _bookmarksKey => SessionScope.scopedKey('story_bookmarks_v1');
+  static String get _completedKey => SessionScope.scopedKey('story_completed_v1');
   static const String _fontScaleKey = 'story_font_scale_v1';
   static const String _showViKey = 'story_show_vi_v1';
 
@@ -84,5 +85,12 @@ class BilingualStoryRepository {
   Future<void> setShowTranslationDefault(bool show) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_showViKey, show);
+  }
+
+  /// Clears user story bookmarks and completion history on sign-out.
+  Future<void> clearUserProgress() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_bookmarksKey);
+    await prefs.remove(_completedKey);
   }
 }

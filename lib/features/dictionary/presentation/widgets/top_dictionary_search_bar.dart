@@ -84,30 +84,35 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
+            color: c.isDark ? c.surfaceRaised : c.surface,
+            borderRadius: BorderRadius.circular(28),
             border: Border.all(
-              color: _focusNode.hasFocus ? AppColors.primary : const Color(0xFFF3D5DE),
-              width: 1.3,
+              color: _focusNode.hasFocus
+                  ? c.primaryAction
+                  : (c.isDark ? c.borderSubtle : c.border),
+              width: _focusNode.hasFocus ? 1.4 : 1,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primary.withOpacity(0.06),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
+            boxShadow: c.isDark
+                ? null
+                : [
+                    BoxShadow(
+                      color: const Color(0xFF541C31).withOpacity(0.05),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
           ),
           child: Row(
             children: [
-              const SizedBox(width: 12),
-              const Icon(Icons.search_rounded, color: AppColors.primary, size: 21),
-              const SizedBox(width: 8),
+              const SizedBox(width: 14),
+              Icon(Icons.search_rounded, color: c.accentStrong, size: 20),
+              const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: _controller,
@@ -115,29 +120,32 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
                   onChanged: _onChanged,
                   onSubmitted: _submitQuery,
                   textInputAction: TextInputAction.search,
-                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
-                  decoration: const InputDecoration(
-                    hintText: 'Tra từ Anh - Việt hoặc gõ câu để dịch...',
-                    hintStyle: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 14, color: c.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: 'Tra từ hoặc gõ câu để dịch...',
+                    hintStyle: TextStyle(fontSize: 13.5, color: c.textMuted),
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                 ),
               ),
               if (_controller.text.isNotEmpty)
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textSecondary),
+                  icon: Icon(Icons.close_rounded, size: 18, color: c.textMuted),
                   onPressed: () {
                     _controller.clear();
                     setState(() => _suggestions = const []);
                   },
                 ),
               Padding(
-                padding: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.only(right: 5),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(11),
+                  borderRadius: BorderRadius.circular(22),
                   onTap: () {
                     HapticService.selection();
                     _focusNode.unfocus();
@@ -155,22 +163,22 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
                     );
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFE8EE),
-                      borderRadius: BorderRadius.circular(11),
+                      color: c.accentSoft,
+                      borderRadius: BorderRadius.circular(22),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.translate_rounded, size: 15, color: AppColors.primary),
-                        SizedBox(width: 4),
+                        Icon(Icons.translate_rounded, size: 14, color: c.accentStrong),
+                        const SizedBox(width: 4),
                         Text(
                           'Dịch',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.primary,
+                            color: c.accentStrong,
                           ),
                         ),
                       ],
@@ -185,12 +193,12 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
           Container(
             margin: const EdgeInsets.only(top: 6),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: c.surface,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFF3D5DE)),
+              border: Border.all(color: c.border),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
+                  color: Colors.black.withOpacity(c.isDark ? 0.35 : 0.08),
                   blurRadius: 14,
                   offset: const Offset(0, 6),
                 ),
@@ -201,7 +209,7 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
               physics: const NeverScrollableScrollPhysics(),
               padding: EdgeInsets.zero,
               itemCount: _suggestions.length,
-              separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFFF6ECF0)),
+              separatorBuilder: (_, __) => Divider(height: 1, color: c.borderSubtle),
               itemBuilder: (_, i) {
                 final item = _suggestions[i];
                 return InkWell(
@@ -218,7 +226,7 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     child: Row(
                       children: [
-                        const Icon(Icons.search_rounded, size: 16, color: AppColors.textSecondary),
+                        Icon(Icons.search_rounded, size: 16, color: c.textMuted),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
@@ -229,10 +237,10 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
                                   Flexible(
                                     child: Text(
                                       item.headword,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 13.5,
-                                        color: AppColors.textPrimary,
+                                        color: c.textPrimary,
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -241,9 +249,9 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
                                     const SizedBox(width: 6),
                                     Text(
                                       item.ipa!,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11.5,
-                                        color: AppColors.textSecondary,
+                                        color: c.textMuted,
                                       ),
                                     ),
                                   ],
@@ -254,15 +262,15 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
                                   item.summary!,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
-                                    color: AppColors.textSecondary,
+                                    color: c.textMuted,
                                   ),
                                 ),
                             ],
                           ),
                         ),
-                        const Icon(Icons.north_west_rounded, size: 15, color: AppColors.primary),
+                        Icon(Icons.north_west_rounded, size: 15, color: c.accentStrong),
                       ],
                     ),
                   ),

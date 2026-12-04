@@ -135,13 +135,14 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     return Container(
       height: MediaQuery.of(context).size.height * 0.84,
       padding: EdgeInsets.only(bottom: bottomInset),
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      decoration: BoxDecoration(
+        color: c.canvas,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         children: [
@@ -150,7 +151,7 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
             width: 42,
             height: 4,
             decoration: BoxDecoration(
-              color: Colors.grey.shade300,
+              color: c.borderSoft,
               borderRadius: BorderRadius.circular(4),
             ),
           ),
@@ -158,15 +159,15 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
             padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
             child: Row(
               children: [
-                const Icon(Icons.menu_book_rounded, color: AppColors.primary),
+                Icon(Icons.menu_book_rounded, color: c.accentStrong),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Tra từ nhanh (Anh - Việt)',
                     style: TextStyle(
                       fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      color: c.textPrimary,
                     ),
                   ),
                 ),
@@ -181,9 +182,10 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
               onChanged: _onQueryChanged,
               onSubmitted: _performLookup,
               textInputAction: TextInputAction.search,
+              style: TextStyle(color: c.textPrimary),
               decoration: InputDecoration(
                 hintText: 'Nhập từ tiếng Anh hoặc tiếng Việt...',
-                prefixIcon: const Icon(Icons.search_rounded, color: AppColors.primary),
+                prefixIcon: Icon(Icons.search_rounded, color: c.accentStrong),
                 suffixIcon: _controller.text.isNotEmpty
                     ? IconButton(
                         icon: const Icon(Icons.close_rounded, size: 18),
@@ -198,19 +200,19 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
                       )
                     : null,
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: c.surface,
                 contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppColors.border),
+                  borderSide: BorderSide(color: c.borderCard),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppColors.border),
+                  borderSide: BorderSide(color: c.borderCard),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                  borderSide: BorderSide(color: c.accentStrong, width: 1.5),
                 ),
               ),
             ),
@@ -218,12 +220,12 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
           const SizedBox(height: 10),
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+                ? Center(child: CircularProgressIndicator(color: c.accentStrong))
                 : _suggestions.isNotEmpty
                     ? ListView.separated(
                         padding: const EdgeInsets.symmetric(horizontal: 18),
                         itemCount: _suggestions.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        separatorBuilder: (_, __) => Divider(height: 1, color: c.borderSoft),
                         itemBuilder: (_, i) {
                           final item = _suggestions[i];
                           return ListTile(
@@ -233,7 +235,7 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
                                 Flexible(
                                   child: Text(
                                     item.headword,
-                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                                    style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -241,7 +243,7 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
                                   const SizedBox(width: 8),
                                   Text(
                                     item.ipa!,
-                                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                    style: TextStyle(fontSize: 12, color: c.textMuted),
                                   ),
                                 ],
                               ],
@@ -251,10 +253,10 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
                                     item.summary!,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12.5),
+                                    style: TextStyle(fontSize: 12.5, color: c.textMuted),
                                   )
                                 : null,
-                            trailing: const Icon(Icons.north_west_rounded, size: 16, color: AppColors.textSecondary),
+                            trailing: Icon(Icons.north_west_rounded, size: 16, color: c.textSoft),
                             onTap: () {
                               _controller.text = item.headword;
                               _performLookup(item.headword);
@@ -269,18 +271,18 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
                               Container(
                                 padding: const EdgeInsets.all(16),
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
+                                  color: c.surface,
                                   borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: const Color(0xFFF7CCD6)),
+                                  border: Border.all(color: c.borderHighlight),
                                 ),
                                 child: Column(
                                   children: [
-                                    const Icon(Icons.translate_rounded, color: AppColors.primary, size: 32),
+                                    Icon(Icons.translate_rounded, color: c.accentStrong, size: 32),
                                     const SizedBox(height: 8),
                                     Text(
                                       _error!,
                                       textAlign: TextAlign.center,
-                                      style: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
+                                      style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w600),
                                     ),
                                     const SizedBox(height: 12),
                                     ElevatedButton.icon(
@@ -299,11 +301,11 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
                                         );
                                       },
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppColors.primary,
+                                        backgroundColor: c.primaryAction,
                                         foregroundColor: Colors.white,
                                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                       ),
-                                      icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                                      icon: const Icon(Icons.translate_rounded, size: 18),
                                       label: const Text('Dịch câu & Phân tích AI ngay'),
                                     ),
                                   ],
@@ -311,9 +313,9 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
                               ),
                               if (_relatedWords.isNotEmpty) ...[
                                 const SizedBox(height: 16),
-                                const Text(
-                                  '✦ Từ gợi ý liên quan trong từ điển',
-                                  style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                                Text(
+                                  'Từ gợi ý liên quan trong từ điển',
+                                  style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary),
                                 ),
                                 const SizedBox(height: 8),
                                 Wrap(
@@ -321,13 +323,13 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
                                   runSpacing: 8,
                                   children: _relatedWords.map((rw) {
                                     return ActionChip(
-                                      backgroundColor: Colors.white,
-                                      side: const BorderSide(color: AppColors.border),
+                                      backgroundColor: c.surface,
+                                      side: BorderSide(color: c.borderCard),
                                       label: Text(
                                         rw.summary != null && rw.summary!.isNotEmpty
                                             ? '${rw.headword} — ${rw.summary}'
                                             : rw.headword,
-                                        style: const TextStyle(fontSize: 12.5),
+                                        style: TextStyle(fontSize: 12.5, color: c.textPrimary),
                                       ),
                                       onPressed: () {
                                         _controller.text = rw.headword;
@@ -349,10 +351,10 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
                                   _performLookup(w);
                                 },
                               )
-                            : const Center(
+                            : Center(
                                 child: Text(
                                   'Gõ từ tiếng Anh hoặc tiếng Việt để tra cứu nhanh.',
-                                  style: TextStyle(color: AppColors.textSecondary),
+                                  style: TextStyle(color: c.textMuted),
                                 ),
                               ),
           ),
@@ -362,6 +364,7 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
   }
 
   Widget _buildDirectionChip() {
+    final c = AppColors.of(context);
     String label = 'Tự động';
     if (_direction == DictionaryDirection.enVi) label = 'Anh ➔ Việt';
     if (_direction == DictionaryDirection.viEn) label = 'Việt ➔ Anh';
@@ -382,18 +385,18 @@ class _QuickLookupSheetState extends State<QuickLookupSheet> {
         }
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
-          color: const Color(0xFFFFE8EE),
+          color: c.accentSoft,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFF7CCD6)),
+          border: Border.all(color: c.borderHighlight),
         ),
         child: Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
-            color: AppColors.primary,
+            color: c.accentStrong,
           ),
         ),
       ),
@@ -417,15 +420,16 @@ class DictionaryEntryDetailCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
       children: [
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: c.surface,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: c.borderCard),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -444,34 +448,32 @@ class DictionaryEntryDetailCard extends StatelessWidget {
                           children: [
                             Text(
                               result.headword,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 24,
                                 fontWeight: FontWeight.w800,
-                                color: AppColors.textPrimary,
+                                color: c.textPrimary,
                               ),
                             ),
                             if (result.cefrLevel != null && result.cefrLevel!.isNotEmpty)
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFFEF3C7),
+                                  color: c.warning.withValues(alpha: 0.14),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
                                   result.cefrLevel!,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
-                                    color: Color(0xFFB45309),
+                                    color: c.warning,
                                   ),
                                 ),
                               ),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
-                                color: result.isOffline
-                                    ? const Color(0xFFECFDF5)
-                                    : const Color(0xFFEFF6FF),
+                                color: (result.isOffline ? c.success : c.info).withValues(alpha: 0.14),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
@@ -479,9 +481,7 @@ class DictionaryEntryDetailCard extends StatelessWidget {
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: result.isOffline
-                                      ? AppColors.success
-                                      : const Color(0xFF2563EB),
+                                  color: result.isOffline ? c.success : c.info,
                                 ),
                               ),
                             ),
@@ -494,13 +494,13 @@ class DictionaryEntryDetailCard extends StatelessWidget {
                             children: [
                               if (result.phoneticUk != null && result.phoneticUk!.isNotEmpty)
                                 Text('UK ${result.phoneticUk}',
-                                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5))
+                                    style: TextStyle(color: c.textMuted, fontSize: 13.5))
                               else if (result.ipa != null && result.ipa!.isNotEmpty)
                                 Text(result.ipa!,
-                                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5)),
+                                    style: TextStyle(color: c.textMuted, fontSize: 13.5)),
                               if (result.phoneticUs != null && result.phoneticUs!.isNotEmpty)
                                 Text('US ${result.phoneticUs}',
-                                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 13.5)),
+                                    style: TextStyle(color: c.textMuted, fontSize: 13.5)),
                             ],
                           ),
                       ],
@@ -512,8 +512,8 @@ class DictionaryEntryDetailCard extends StatelessWidget {
                       AudioService.speak(result.headword);
                     },
                     style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xFFFFE8EE),
-                      foregroundColor: AppColors.primary,
+                      backgroundColor: c.accentSoft,
+                      foregroundColor: c.accentStrong,
                     ),
                     icon: const Icon(Icons.volume_up_rounded),
                   ),
@@ -523,10 +523,10 @@ class DictionaryEntryDetailCard extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(
                   result.summary!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.primaryDark,
+                    color: c.accentStrong,
                   ),
                 ),
               ],
@@ -536,12 +536,12 @@ class DictionaryEntryDetailCard extends StatelessWidget {
                 child: ElevatedButton.icon(
                   onPressed: result.savedInNotebook || isSaving ? null : onSaveToNotebook,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: result.savedInNotebook ? AppColors.success : AppColors.primary,
+                    backgroundColor: result.savedInNotebook ? c.success : c.primaryAction,
                     foregroundColor: Colors.white,
-                    disabledBackgroundColor: result.savedInNotebook ? AppColors.success : Colors.grey.shade300,
+                    disabledBackgroundColor: result.savedInNotebook ? c.success : c.borderSoft,
                     disabledForegroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    minimumSize: const Size(double.infinity, 44),
                   ),
                   icon: Icon(
                     result.savedInNotebook ? Icons.bookmark_added_rounded : Icons.bookmark_add_outlined,
@@ -560,9 +560,9 @@ class DictionaryEntryDetailCard extends StatelessWidget {
         ),
         if (result.ieltsDefinitions.isNotEmpty) ...[
           const SizedBox(height: 14),
-          const Text(
-            '✦ Nghĩa học thuật IELTS',
-            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+          Text(
+            'Nghĩa học thuật IELTS',
+            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: c.textPrimary),
           ),
           const SizedBox(height: 8),
           ...result.ieltsDefinitions.map(
@@ -570,9 +570,9 @@ class DictionaryEntryDetailCard extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFF7CCD6)),
+                border: Border.all(color: c.borderHighlight),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -580,36 +580,37 @@ class DictionaryEntryDetailCard extends StatelessWidget {
                   if (def.partOfSpeech.isNotEmpty)
                     Text(
                       def.partOfSpeech.toUpperCase(),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
-                        color: AppColors.primary,
+                        color: c.accentStrong,
                         letterSpacing: 0.6,
                       ),
                     ),
                   const SizedBox(height: 4),
-                  Text(def.definitionVi, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                  Text(def.definitionVi,
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: c.textPrimary)),
                   if (def.definitionEn.isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    Text(def.definitionEn, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                    Text(def.definitionEn, style: TextStyle(fontSize: 13, color: c.textMuted)),
                   ],
                   if (def.exampleEn.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppColors.background,
+                        color: c.canvas,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('“${def.exampleEn}”',
-                              style: const TextStyle(fontStyle: FontStyle.italic, fontSize: 13)),
+                              style: TextStyle(fontStyle: FontStyle.italic, fontSize: 13, color: c.textPrimary)),
                           if (def.exampleVi.isNotEmpty) ...[
                             const SizedBox(height: 3),
                             Text(def.exampleVi,
-                                style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                                style: TextStyle(fontSize: 12.5, color: c.textMuted)),
                           ],
                         ],
                       ),
@@ -621,18 +622,18 @@ class DictionaryEntryDetailCard extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        const Text('Đồng nghĩa:',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+                        Text('Đồng nghĩa:',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textMuted)),
                         ...def.synonyms.take(5).map(
                               (s) => InkWell(
                                 onTap: onTapRelatedWord != null ? () => onTapRelatedWord!(s) : null,
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFF3F4F6),
+                                    color: c.surfaceMuted,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: Text(s, style: const TextStyle(fontSize: 12, color: AppColors.primaryDark)),
+                                  child: Text(s, style: TextStyle(fontSize: 12, color: c.accentStrong)),
                                 ),
                               ),
                             ),
@@ -647,8 +648,8 @@ class DictionaryEntryDetailCard extends StatelessWidget {
         if (result.meanings.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(
-            result.direction == 'VI_EN' ? '✦ Nghĩa Việt ➔ Anh' : '✦ Từ điển chi tiết Anh ➔ Việt',
-            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+            result.direction == 'VI_EN' ? 'Nghĩa Việt ➔ Anh' : 'Từ điển chi tiết Anh ➔ Việt',
+            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: c.textPrimary),
           ),
           const SizedBox(height: 8),
           ...result.meanings.map(
@@ -656,19 +657,19 @@ class DictionaryEntryDetailCard extends StatelessWidget {
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: c.borderCard),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     group.partOfSpeech,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w800,
-                      color: AppColors.primary,
+                      color: c.accentStrong,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -678,16 +679,16 @@ class DictionaryEntryDetailCard extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('• ${it.meaning}', style: const TextStyle(fontSize: 14)),
+                          Text('• ${it.meaning}', style: TextStyle(fontSize: 14, color: c.textPrimary)),
                           ...it.examples.map(
                             (ex) => Padding(
                               padding: const EdgeInsets.only(left: 12, top: 3),
                               child: Text(
                                 ex.translation.isNotEmpty ? '${ex.text} — ${ex.translation}' : ex.text,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12.5,
                                   fontStyle: FontStyle.italic,
-                                  color: AppColors.textSecondary,
+                                  color: c.textMuted,
                                 ),
                               ),
                             ),
@@ -703,9 +704,9 @@ class DictionaryEntryDetailCard extends StatelessWidget {
         ],
         if (result.wordFamily.isNotEmpty) ...[
           const SizedBox(height: 8),
-          const Text(
-            '✦ Họ từ vựng (Word Family)',
-            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+          Text(
+            'Họ từ vựng (Word Family)',
+            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: c.textPrimary),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -713,9 +714,10 @@ class DictionaryEntryDetailCard extends StatelessWidget {
             runSpacing: 8,
             children: result.wordFamily.map((wf) {
               return ActionChip(
-                backgroundColor: Colors.white,
-                side: const BorderSide(color: AppColors.border),
-                label: Text('${wf.word} (${wf.pos}): ${wf.meaningVi}', style: const TextStyle(fontSize: 12)),
+                backgroundColor: c.surface,
+                side: BorderSide(color: c.borderCard),
+                label: Text('${wf.word} (${wf.pos}): ${wf.meaningVi}',
+                    style: TextStyle(fontSize: 12, color: c.textPrimary)),
                 onPressed: onTapRelatedWord != null ? () => onTapRelatedWord!(wf.word) : null,
               );
             }).toList(),
@@ -726,12 +728,12 @@ class DictionaryEntryDetailCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFFDF2F8),
+              color: c.accentSoft.withValues(alpha: 0.55),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
               'Nguồn gốc từ: ${result.etymology!}',
-              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 12.5, color: c.textMuted),
             ),
           ),
         ],

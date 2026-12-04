@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/services/haptic_service.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../personalization/models/personalization_models.dart';
 import '../../../personalization/presentation/widgets/spellie_mascot_widget.dart';
 import '../../../personalization/services/learner_profile_service.dart';
@@ -16,6 +17,7 @@ class AiMentorFloatingButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return ValueListenableBuilder<LearnerProfile>(
       valueListenable: LearnerProfileService.instance.profileNotifier,
       builder: (context, profile, _) {
@@ -41,14 +43,14 @@ class AiMentorFloatingButton extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: LinearGradient(
-                      colors: [mentor.accentColor, mentor.accentColor.withOpacity(0.82)],
+                      colors: [mentor.accentColor, mentor.accentColor.withValues(alpha: 0.85)],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
-                    border: Border.all(color: Colors.white, width: 2.5),
+                    border: Border.all(color: c.surface, width: 2.5),
                     boxShadow: [
                       BoxShadow(
-                        color: mentor.accentColor.withOpacity(0.35),
+                        color: mentor.accentColor.withValues(alpha: 0.35),
                         blurRadius: 12,
                         offset: const Offset(0, 4),
                       ),
@@ -70,9 +72,9 @@ class AiMentorFloatingButton extends StatelessWidget {
                     width: 14,
                     height: 14,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981),
+                      color: c.success,
                       shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
+                      border: Border.all(color: c.surface, width: 2),
                     ),
                   ),
                 ),

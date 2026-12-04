@@ -1,31 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/config/app_config.dart';
-import 'core/network/api_client.dart';
+import 'core/services/app_navigation.dart';
 import 'core/services/audio_service.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/theme_service.dart';
 import 'features/app_version/presentation/splash_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Set system UI navigation and status bar style (Dark icons for light theme)
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-      systemNavigationBarColor: Colors.transparent,
-      systemNavigationBarIconBrightness: Brightness.dark,
-    ),
+  await ThemeService.instance.init();
+  ThemeService.applySystemOverlay(
+    WidgetsBinding.instance.platformDispatcher.platformBrightness,
   );
 
   // Initialize Audio & Sound effects
   await AudioService.init();
-
-  // Sync any offline cached progress
-  ApiClient.syncPendingOfflineProgress();
 
   // Initialize Supabase Auth for Google OAuth and session management
   try {
@@ -49,11 +40,25 @@ class IeltsSpellsMobileApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'The IELTS Spells',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      home: const SplashScreen(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: ThemeService.instance.themeModeNotifier,
+      builder: (context, themeMode, _) {
+        final platformBrightness = MediaQuery.platformBrightnessOf(context);
+        final resolvedBrightness = themeMode == ThemeMode.system
+            ? platformBrightness
+            : (themeMode == ThemeMode.dark ? Brightness.dark : Brightness.light);
+        ThemeService.applySystemOverlay(resolvedBrightness);
+
+        return MaterialApp(
+          navigatorKey: AppNavigation.navigatorKey,
+          title: 'The IELTS Spells',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: themeMode,
+          home: const SplashScreen(),
+        );
+      },
     );
   }
 }

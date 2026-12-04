@@ -1,13 +1,21 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/services/app_navigation.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/theme_picker_sheet.dart';
+import '../../../core/theme/theme_service.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_ui_kit.dart';
 import '../../ai_mentor/presentation/ai_mentor_screen.dart';
 import '../../analytics/presentation/analytics_screen.dart';
 import '../../bilingual_stories/presentation/story_library_screen.dart';
+import '../../dictionary/presentation/dictionary_screen.dart';
 import '../../dictionary/presentation/widgets/top_dictionary_search_bar.dart';
 import '../../friends/presentation/friends_screen.dart';
+import '../../friends/services/challenge_invite_watcher.dart';
 import '../../habit_streak/models/streak_model.dart';
 import '../../habit_streak/presentation/streak_calendar_modal.dart';
 import '../../leaderboard/presentation/leaderboard_screen.dart';
@@ -48,29 +56,85 @@ class _HomeScreenState extends State<HomeScreen> {
   int _unreadNotifications = 0;
   bool _isLoading = true;
   int _weakWordsCount = 0;
+  Future<List<DailyRoutineStep>>? _routineFuture;
 
   @override
   void initState() {
     super.initState();
+    AppNavigation.homeTabRequest.addListener(_handleTabRequest);
+    DailyRoutineService.instance.revisionNotifier.addListener(_refreshRoutineFuture);
+    LearnerProfileService.instance.profileNotifier.addListener(_refreshRoutineFuture);
     _initAppAndLoadData();
+  }
+
+  @override
+  void dispose() {
+    ChallengeInviteWatcher.instance.stop();
+    AppNavigation.homeTabRequest.removeListener(_handleTabRequest);
+    DailyRoutineService.instance.revisionNotifier.removeListener(_refreshRoutineFuture);
+    LearnerProfileService.instance.profileNotifier.removeListener(_refreshRoutineFuture);
+    super.dispose();
+  }
+
+  void _refreshRoutineFuture() {
+    if (!mounted) return;
+    setState(() {
+      _routineFuture = DailyRoutineService.instance.getTodayRoutine(
+        LearnerProfileService.instance.current,
+        weakWordsCount: _weakWordsCount,
+      );
+    });
+  }
+
+  void _handleTabRequest() {
+    final requested = AppNavigation.homeTabRequest.value;
+    if (requested == null || !mounted) return;
+    AppNavigation.homeTabRequest.value = null;
+    setState(() {
+      _visitedTabs.add(requested);
+      _currentTabIndex = requested;
+    });
+    if (requested == 0) {
+      unawaited(_loadDashboardData());
+    }
   }
 
   Future<void> _initAppAndLoadData() async {
     setState(() => _isLoading = true);
     await AuthService.init();
-    await LearnerProfileService.instance.loadProfile();
-    await EconomyService.instance.loadWallet();
-    await _loadDashboardData();
+    if (AuthService.isAuthenticated) {
+      ChallengeInviteWatcher.instance.start();
+    }
+    await Future.wait<void>([
+      LearnerProfileService.instance.loadProfile(),
+      _loadDashboardData(),
+    ]);
   }
 
   Future<void> _loadDashboardData() async {
-    final data = await ApiClient.getDashboard();
-    final streak = data['streak'] != null
+    final results = await Future.wait<dynamic>([
+      EconomyService.instance.loadWallet(),
+      ApiClient.getDashboard(),
+      LearningMemoryService.instance.getActiveWeakWords(limit: 50),
+      NotificationCenterService.instance.refreshUnreadCount(),
+    ]);
+    final wallet = EconomyService.instance.current;
+    final data = results[1] as Map<String, dynamic>;
+    final parsedStreak = data['streak'] != null
         ? StreakModel.fromJson(data['streak'] as Map<String, dynamic>)
         : null;
-    final weakWords = await LearningMemoryService.instance.getActiveWeakWords(limit: 50);
-    await EconomyService.instance.loadWallet();
-    final unreadCount = await NotificationCenterService.instance.refreshUnreadCount();
+    final streak = parsedStreak?.copyWith(
+      currentStreak: wallet.streakDays > parsedStreak.currentStreak
+          ? wallet.streakDays
+          : parsedStreak.currentStreak,
+      longestStreak: wallet.longestStreak > parsedStreak.longestStreak
+          ? wallet.longestStreak
+          : parsedStreak.longestStreak,
+      freezeShields: wallet.freezeShields,
+      maxFreezeShields: wallet.maxFreezeShields,
+    );
+    final weakWords = results[2] as List<WeakWordEntry>;
+    final unreadCount = results[3] as int;
 
     if (mounted) {
       setState(() {
@@ -78,6 +142,10 @@ class _HomeScreenState extends State<HomeScreen> {
         _enrolledCourseCode = data['enrolledCourseCode']; // null nếu học viên chưa vào lớp
         _weakWordsCount = weakWords.length;
         _unreadNotifications = unreadCount;
+        _routineFuture = DailyRoutineService.instance.getTodayRoutine(
+          LearnerProfileService.instance.current,
+          weakWordsCount: weakWords.length,
+        );
         _isLoading = false;
       });
     }
@@ -99,163 +167,168 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Scaffold(
-        backgroundColor: AppColors.background,
-        body: Center(
-          child: CircularProgressIndicator(color: AppColors.primary),
-        ),
-      );
-    }
-
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
-      body: IndexedStack(
-        index: _currentTabIndex,
-        children: [
-          _buildHomeFeedTab(),
-          _visitedTabs.contains(1) ? const StoryLibraryScreen() : const SizedBox.shrink(),
-          _visitedTabs.contains(2) ? const AiMentorScreen() : const SizedBox.shrink(),
-          _visitedTabs.contains(3) ? const AnalyticsScreen() : const SizedBox.shrink(),
-          _visitedTabs.contains(4) ? const ProfileScreen() : const SizedBox.shrink(),
-        ],
-      ),
+      backgroundColor: c.canvas,
+      body: _isLoading
+          ? const HomeDashboardSkeleton()
+          : IndexedStack(
+              index: _currentTabIndex,
+              children: [
+                _buildHomeFeedTab(),
+                _visitedTabs.contains(1) ? const StoryLibraryScreen() : const SizedBox.shrink(),
+                _visitedTabs.contains(2) ? const AiMentorScreen() : const SizedBox.shrink(),
+                _visitedTabs.contains(3) ? const AnalyticsScreen() : const SizedBox.shrink(),
+                _visitedTabs.contains(4) ? const ProfileScreen() : const SizedBox.shrink(),
+              ],
+            ),
       bottomNavigationBar: _buildBottomNav(),
     );
   }
 
   Widget _buildHomeFeedTab() {
+    final c = AppColors.of(context);
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
-        color: AppColors.primary,
+        color: c.primaryAction,
         onRefresh: _loadDashboardData,
         child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
           children: [
-            // 1. App Header: Logo + Title + Quests Pill + Notifications + Streak Pill
+            // 1. Mobile Utility App Bar (with quick Light/Dark toggle)
             _buildTopAppBar(),
             const SizedBox(height: 12),
 
-            // 1b. Thanh tìm kiếm tra từ & dịch nhanh ngay đầu trang
+            // 1b. Spotlight Dictionary Search Pill
             const TopDictionarySearchBar(),
             const SizedBox(height: 16),
 
-            // 2. Unified Card: Kế hoạch hôm nay cùng Linh vật
+            // 2. Signature Single-Surface Focus Hero (zero nested cards)
             _buildDailyRoutineCard(),
-            const SizedBox(height: 12),
-
-            // 2b. Thanh truy cập nhanh: Cửa hàng, Bạn bè, Xếp hạng
-            _buildQuickUtilityRow(),
             const SizedBox(height: 18),
 
-            // 3. Quick Play Mini-Games Section: Cho phép học viên chơi game ngay khi vào app!
+            // 2b. Borderless Quick Utility Dock
+            _buildQuickUtilityRow(),
+            const SizedBox(height: 22),
+
+            // 3. Quick Play Mini-Games Section
             _buildQuickPlayGamesSection(),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
 
-            // 4. Section Heading: "✦ Không gian học tập & Ôn luyện"
-            const Row(
-              children: [
-                Text(
-                  '✦',
-                  style: TextStyle(
-                    color: AppColors.primary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Không gian học tập & Ôn luyện',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
+            // 4. Section Heading
+            const AppSectionHeader(
+              title: 'Không gian học tập & Ôn luyện',
+              subtitle: 'Chọn một kỹ năng để bắt đầu phiên học 5–10 phút',
+              padding: EdgeInsets.only(bottom: 10),
             ),
-            const SizedBox(height: 14),
 
-            // 5. Feature Cards (3-column row on wide screens, vertical stack on mobile)
+            // 5. Learning Pillars (Grouped Editorial List on Mobile, 3 Columns on Wide Tablet/Desktop)
             LayoutBuilder(
               builder: (context, constraints) {
-                final srsCard = _buildActionFeatureCard(
-                  iconWidget: const Icon(Icons.style_rounded, color: AppColors.primary, size: 26),
-                  iconBgColor: const Color(0xFFFFE8EE),
-                  pillText: '5 – 10 Phút',
-                  pillBgColor: const Color(0xFFEFF6FF),
-                  pillTextColor: const Color(0xFF2563EB),
-                  title: 'Sổ từ vựng cá nhân',
-                  subtitle: 'Ôn luyện từ vựng theo chu kỳ lặp lại ngắt quãng giúp ghi nhớ sâu và bền vững.',
-                  onTap: () {
-                    HapticService.selection();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const SrsDeckScreen()),
-                    ).then((_) => _loadDashboardData());
-                  },
-                );
+                void openSrs() {
+                  HapticService.selection();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SrsDeckScreen()),
+                  ).then((_) => _loadDashboardData());
+                }
 
-                final storyCard = _buildActionFeatureCard(
-                  iconWidget: const Icon(Icons.menu_book_rounded, color: Color(0xFF047857), size: 26),
-                  iconBgColor: const Color(0xFFD1FAE5),
-                  pillText: 'A1 – C2 • Song ngữ',
-                  pillBgColor: const Color(0xFFECFDF5),
-                  pillTextColor: const Color(0xFF047857),
-                  title: 'Đọc truyện Song ngữ (Anh - Việt)',
-                  subtitle: 'Luyện đọc truyện ngắn theo trình độ CEFR, chạm từng từ để tra nghĩa và lưu ôn tập.',
-                  onTap: () {
-                    HapticService.selection();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const StoryLibraryScreen()),
-                    ).then((_) => _loadDashboardData());
-                  },
-                );
+                void openStories() {
+                  HapticService.selection();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const StoryLibraryScreen()),
+                  ).then((_) => _loadDashboardData());
+                }
 
-                final speakingCard = _buildActionFeatureCard(
-                  iconWidget: const Icon(Icons.mic_rounded, color: AppColors.primary, size: 26),
-                  iconBgColor: const Color(0xFFFFE8EE),
-                  pillText: 'Phản xạ nói',
-                  pillBgColor: const Color(0xFFFDF2F8),
-                  pillTextColor: const Color(0xFFDB2777),
-                  title: 'Luyện Nói Phản Xạ',
-                  subtitle: 'Thực hành nói tiếng Anh theo chủ đề, nhận góp ý phát âm và cách diễn đạt tự nhiên.',
-                  onTap: () {
-                    HapticService.selection();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const QuickSpeakingScreen()),
-                    ).then((_) => _loadDashboardData());
-                  },
-                );
+                void openSpeaking() {
+                  HapticService.selection();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const QuickSpeakingScreen()),
+                  ).then((_) => _loadDashboardData());
+                }
 
                 if (constraints.maxWidth >= 720) {
                   return IntrinsicHeight(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(child: storyCard),
+                        Expanded(
+                          child: _buildActionFeatureCard(
+                            iconWidget: Icon(Icons.menu_book_rounded, color: c.readingAccent, size: 22),
+                            iconBgColor: c.readingSoft,
+                            pillText: 'A1 – C2 • Song ngữ',
+                            pillBgColor: c.readingSoft,
+                            pillTextColor: c.readingAccent,
+                            title: 'Đọc truyện Song ngữ (Anh - Việt)',
+                            subtitle: 'Chạm từng từ để tra nghĩa và lưu vào Sổ từ vựng.',
+                            onTap: openStories,
+                          ),
+                        ),
                         const SizedBox(width: 12),
-                        Expanded(child: srsCard),
+                        Expanded(
+                          child: _buildActionFeatureCard(
+                            iconWidget: Icon(Icons.style_rounded, color: c.listeningAccent, size: 22),
+                            iconBgColor: c.listeningSoft,
+                            pillText: '5 – 10 Phút',
+                            pillBgColor: c.listeningSoft,
+                            pillTextColor: c.listeningAccent,
+                            title: 'Sổ từ vựng cá nhân',
+                            subtitle: 'Ôn theo chu kỳ lặp lại ngắt quãng SRS ghi nhớ sâu.',
+                            onTap: openSrs,
+                          ),
+                        ),
                         const SizedBox(width: 12),
-                        Expanded(child: speakingCard),
+                        Expanded(
+                          child: _buildActionFeatureCard(
+                            iconWidget: Icon(Icons.mic_rounded, color: c.speakingAccent, size: 22),
+                            iconBgColor: c.speakingSoft,
+                            pillText: 'Phản xạ nói',
+                            pillBgColor: c.speakingSoft,
+                            pillTextColor: c.speakingAccent,
+                            title: 'Luyện Nói Phản Xạ',
+                            subtitle: 'Thực hành nói theo chủ đề và nhận góp ý phát âm.',
+                            onTap: openSpeaking,
+                          ),
+                        ),
                       ],
                     ),
                   );
                 }
 
-                return Column(
+                return AppGroupedSection(
+                  borderRadius: 20,
+                  dividerIndent: 70,
                   children: [
-                    storyCard,
-                    const SizedBox(height: 14),
-                    srsCard,
-                    const SizedBox(height: 14),
-                    speakingCard,
+                    _buildStudyModuleRow(
+                      c: c,
+                      icon: Icons.menu_book_rounded,
+                      accentColor: c.readingAccent,
+                      softColor: c.readingSoft,
+                      title: 'Đọc truyện Song ngữ (Anh - Việt)',
+                      subtitle: 'Chạm từng từ tra nghĩa, nghe đọc chuẩn và lưu ôn tập',
+                      onTap: openStories,
+                    ),
+                    _buildStudyModuleRow(
+                      c: c,
+                      icon: Icons.style_rounded,
+                      accentColor: c.listeningAccent,
+                      softColor: c.listeningSoft,
+                      title: 'Sổ từ vựng cá nhân',
+                      subtitle: 'Ôn theo chu kỳ lặp lại ngắt quãng SRS ghi nhớ sâu',
+                      onTap: openSrs,
+                    ),
+                    _buildStudyModuleRow(
+                      c: c,
+                      icon: Icons.mic_rounded,
+                      accentColor: c.speakingAccent,
+                      softColor: c.speakingSoft,
+                      title: 'Luyện Nói Phản Xạ',
+                      subtitle: 'Ghi âm theo chủ đề và nhận góp ý phát âm AI',
+                      onTap: openSpeaking,
+                    ),
                   ],
                 );
               },
@@ -272,10 +345,11 @@ class _HomeScreenState extends State<HomeScreen> {
             // 8. Bottom Mountain Decoration Artwork
             Center(
               child: Opacity(
-                opacity: 0.35,
+                opacity: c.isDark ? 0.22 : 0.35,
                 child: Image.asset(
                   'assets/images/achievement-mountain-design.png',
                   height: 60,
+                  cacheHeight: 120,
                   fit: BoxFit.contain,
                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
@@ -288,8 +362,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // --- Top App Bar matching Screenshot ---
+  // --- Top App Bar aligned with Web Header Concept ---
   Widget _buildTopAppBar() {
+    final c = AppColors.of(context);
     final wallet = EconomyService.instance.current;
     final backendStreak = _streak?.currentStreak ?? 0;
     final streakDays = wallet.streakDays > backendStreak ? wallet.streakDays : backendStreak;
@@ -298,50 +373,52 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         // Official Web Logo Circular Avatar
         Container(
-          width: 44,
-          height: 44,
+          width: 38,
+          height: 38,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFF7CCD6), width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primary.withOpacity(0.08),
-                blurRadius: 8,
-              ),
-            ],
+            color: c.surface,
+            border: Border.all(
+              color: c.isDark ? c.borderSubtle : c.border,
+              width: 1,
+            ),
           ),
           child: ClipOval(
             child: Image.asset(
               'assets/images/logo.jpg',
+              width: 38,
+              height: 38,
+              cacheWidth: 96,
+              cacheHeight: 96,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const Center(
+              errorBuilder: (_, __, ___) => Center(
                 child: Text(
                   'S',
-                  style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+                  style: TextStyle(fontWeight: FontWeight.bold, color: c.primaryAction),
                 ),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 9),
 
-        // Title and Learning workspace subtitle + compact CEFR / Test 90s pill
+        // Title and compact CEFR / Test 90s trigger
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'The IELTS Spells',
                 style: TextStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                  letterSpacing: -0.2,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: c.textPrimary,
+                  letterSpacing: -0.25,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1),
               GestureDetector(
                 onTap: () {
                   HapticService.selection();
@@ -360,19 +437,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       Flexible(
                         child: Text(
                           profile.onboardingCompleted
-                              ? 'Trình độ ${profile.cefrLevel.code} • Đổi lộ trình'
-                              : 'Chưa test đầu vào • Test 90s',
-                          style: const TextStyle(
-                            fontSize: 12,
+                              ? '${profile.cefrLevel.code} · Đổi lộ trình'
+                              : 'Chưa test · 90s',
+                          style: TextStyle(
+                            fontSize: 11.5,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.primary,
+                            color: c.accentStrong,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: 2),
-                      const Icon(Icons.chevron_right_rounded, size: 15, color: AppColors.primary),
+                      Icon(Icons.chevron_right_rounded, size: 14, color: c.accentStrong),
                     ],
                   ),
                 ),
@@ -381,34 +457,36 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
 
-        // Gems Wallet Pill (Tap to see how to earn Diamonds)
+        // Gems Wallet Pill (compact, borderless tint)
         ValueListenableBuilder<EconomyWallet>(
           valueListenable: EconomyService.instance.walletNotifier,
           builder: (_, wallet, __) => Tooltip(
             message: 'Xem cách kiếm Kim cương',
-            child: GestureDetector(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
               onTap: () {
                 HapticService.selection();
                 _showHowToEarnGemsSheet(wallet.gems);
               },
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                height: 34,
+                padding: const EdgeInsets.symmetric(horizontal: 9),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF93C5FD), width: 1.2),
+                  color: c.infoSoft,
+                  borderRadius: BorderRadius.circular(18),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.diamond_rounded, size: 15, color: Color(0xFF2563EB)),
+                    Icon(Icons.diamond_rounded, size: 14, color: c.info),
                     const SizedBox(width: 4),
                     Text(
                       '${wallet.gems}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF1D4ED8),
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: AppTypography.tabular,
+                        color: c.isDark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8),
                       ),
                     ),
                   ],
@@ -417,14 +495,78 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 5),
 
-        // Notification Bell Icon (Live unread badge + full Notification Center)
+        // Streak Flame Pill (compact, borderless tint)
+        InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: _openStreakDetail,
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: c.warningSoft,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.local_fire_department_rounded, size: 15, color: c.warning),
+                const SizedBox(width: 2),
+                Text(
+                  '$streakDays',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: AppTypography.tabular,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 5),
+
+        // Quick Light / Dark Theme Toggle (long-press opens full picker)
+        Tooltip(
+          message: c.isDark ? 'Chuyển giao diện Sáng' : 'Chuyển giao diện Tối',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              HapticService.selection();
+              ThemeService.instance.setThemeMode(
+                c.isDark ? ThemeMode.light : ThemeMode.dark,
+              );
+            },
+            onLongPress: () {
+              HapticService.medium();
+              ThemePickerSheet.show(context);
+            },
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: c.isDark ? c.surfaceRaised : c.surfaceSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                c.isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                size: 18,
+                color: c.isDark ? AppColors.gold : c.accentStrong,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 5),
+
+        // Notification Bell Icon
         ValueListenableBuilder<int>(
           valueListenable: NotificationCenterService.instance.unreadCountNotifier,
           builder: (_, unread, __) {
             final badgeCount = unread > _unreadNotifications ? unread : _unreadNotifications;
-            return GestureDetector(
+            return InkWell(
+              borderRadius: BorderRadius.circular(12),
               onTap: () {
                 HapticService.selection();
                 Navigator.push(
@@ -436,26 +578,26 @@ class _HomeScreenState extends State<HomeScreen> {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFDEFF2),
+                  color: c.isDark ? c.surfaceRaised : c.surfaceSoft,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.notifications_none_rounded,
-                      color: Color(0xFF2B1F24),
-                      size: 20,
+                      color: c.textPrimary,
+                      size: 19,
                     ),
                     if (badgeCount > 0)
                       Positioned(
-                        top: 5,
-                        right: 5,
+                        top: 4,
+                        right: 4,
                         child: Container(
                           width: 14,
                           height: 14,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFE03E5D),
+                          decoration: BoxDecoration(
+                            color: c.primaryAction,
                             shape: BoxShape.circle,
                           ),
                           child: Center(
@@ -476,124 +618,45 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           },
         ),
-        const SizedBox(width: 6),
-
-        // Streak Flame Pill Badge
-        GestureDetector(
-          onTap: _openStreakDetail,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFF45B69), Color(0xFFFCA385)],
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-              ),
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFF45B69).withOpacity(0.28),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('🔥', style: TextStyle(fontSize: 13)),
-                const SizedBox(width: 3),
-                Text(
-                  '$streakDays',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ],
     );
   }
 
-  // --- Quick Play Mini-Games Section (Chơi ngay khi vào app) ---
+  // --- Quick Play Mini-Games Section ---
   Widget _buildQuickPlayGamesSection() {
+    final c = AppColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Expanded(
-              child: Row(
-                children: [
-                  Text('🎮', style: TextStyle(fontSize: 18)),
-                  SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      'Đấu trường Mini-Games',
-                      style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: () {
-                HapticService.selection();
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const GameHubScreen()),
-                ).then((_) => _loadDashboardData());
-              },
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Xem tất cả',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                  SizedBox(width: 2),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: AppColors.primary,
-                  ),
-                ],
-              ),
-            ),
-          ],
+        AppSectionHeader(
+          title: 'Đấu trường Mini-Games',
+          actionLabel: 'Xem tất cả',
+          onAction: () {
+            HapticService.selection();
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const GameHubScreen()),
+            ).then((_) => _loadDashboardData());
+          },
+          padding: const EdgeInsets.only(bottom: 10),
         ),
-        const SizedBox(height: 12),
 
-        // 4 Quick Game Cards (Horizontal Carousel)
+        // Quick Game Cards (Horizontal Carousel)
         SizedBox(
-          height: 145,
+          height: 148,
           child: ListView(
             scrollDirection: Axis.horizontal,
             clipBehavior: Clip.none,
             children: [
-              // 1. 1v1 PvP Arena
+              // 1. 1v1 PvP Arena (Featured Signature Card)
               _buildQuickGameCard(
                 title: 'Đấu Trường 1v1',
-                badgeText: '⚔️ THỜI GIAN THỰC',
+                badgeText: 'THỜI GIAN THỰC',
                 subtitle: 'So tài 45s cùng bạn học',
-                actionText: 'Vào đấu ⚡',
-                gradient: const [Color(0xFF2B0E1B), Color(0xFFC84062)],
-                icon: Icons.flash_on,
+                actionText: 'Vào đấu',
+                accentColor: c.primaryAction,
+                isFeatured: true,
+                icon: Icons.flash_on_rounded,
                 onTap: () {
                   HapticService.heavy();
                   final cefr = LearnerProfileService.instance.current.cefrLevel;
@@ -610,10 +673,10 @@ class _HomeScreenState extends State<HomeScreen> {
               // 1b. Smart Review (Weak Words Vault)
               _buildQuickGameCard(
                 title: 'Ôn Từ Yếu',
-                badgeText: _weakWordsCount > 0 ? '🎯 $_weakWordsCount TỪ CẦN NHỚ' : '🎯 CÁ NHÂN HÓA',
+                badgeText: _weakWordsCount > 0 ? '$_weakWordsCount TỪ CẦN NHỚ' : 'CÁ NHÂN HÓA',
                 subtitle: 'Luyện đúng từ bạn hay sai',
-                actionText: 'Ôn ngay ▶',
-                gradient: const [Color(0xFF7C2D12), Color(0xFFEA580C)],
+                actionText: 'Ôn ngay',
+                accentColor: const Color(0xFFD97706),
                 icon: Icons.psychology_alt_rounded,
                 onTap: () {
                   HapticService.selection();
@@ -628,10 +691,10 @@ class _HomeScreenState extends State<HomeScreen> {
               // 2. Speed Vocab
               _buildQuickGameCard(
                 title: 'Speed Vocab',
-                badgeText: '⏱ 15S/TỪ • ${LearnerProfileService.instance.current.cefrLevel.code}',
+                badgeText: '15S/TỪ • ${LearnerProfileService.instance.current.cefrLevel.code}',
                 subtitle: 'Chọn nhanh nghĩa từ vựng',
-                actionText: 'Chơi ngay ▶',
-                gradient: const [Color(0xFF78350F), Color(0xFFD97706)],
+                actionText: 'Chơi ngay',
+                accentColor: c.primaryAction,
                 icon: Icons.bolt_rounded,
                 onTap: () {
                   HapticService.selection();
@@ -652,10 +715,10 @@ class _HomeScreenState extends State<HomeScreen> {
               // 3. Collocation Hunter
               _buildQuickGameCard(
                 title: 'Collocation',
-                badgeText: '🎯 30S • ${LearnerProfileService.instance.current.cefrLevel.code}',
+                badgeText: '30S • ${LearnerProfileService.instance.current.cefrLevel.code}',
                 subtitle: 'Ghép cụm từ học thuật',
-                actionText: 'Chơi ngay ▶',
-                gradient: const [Color(0xFF064E3B), Color(0xFF0D9488)],
+                actionText: 'Chơi ngay',
+                accentColor: c.success,
                 icon: Icons.link_rounded,
                 onTap: () {
                   HapticService.selection();
@@ -676,10 +739,10 @@ class _HomeScreenState extends State<HomeScreen> {
               // 4. Grammar Detective
               _buildQuickGameCard(
                 title: 'Grammar Detective',
-                badgeText: '🔍 SĂN LỖI • ${LearnerProfileService.instance.current.cefrLevel.code}',
+                badgeText: 'SĂN LỖI • ${LearnerProfileService.instance.current.cefrLevel.code}',
                 subtitle: 'Vạch trần bẫy ngữ pháp',
-                actionText: 'Chơi ngay ▶',
-                gradient: const [Color(0xFF1E1B4B), Color(0xFF4F46E5)],
+                actionText: 'Chơi ngay',
+                accentColor: c.info,
                 icon: Icons.search_rounded,
                 onTap: () {
                   HapticService.selection();
@@ -707,29 +770,52 @@ class _HomeScreenState extends State<HomeScreen> {
     required String badgeText,
     required String subtitle,
     required String actionText,
-    required List<Color> gradient,
+    required Color accentColor,
     required IconData icon,
     required VoidCallback onTap,
+    bool isFeatured = false,
   }) {
+    final c = AppColors.of(context);
+    final badgeBg = isFeatured
+        ? Colors.white.withOpacity(0.18)
+        : accentColor.withOpacity(c.isDark ? 0.20 : 0.10);
+    final badgeFg = isFeatured ? Colors.white : accentColor;
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 220,
+        width: isFeatured ? 214 : 188,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: gradient,
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: gradient.last.withOpacity(0.32),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          color: isFeatured ? null : c.surface,
+          gradient: isFeatured
+              ? LinearGradient(
+                  colors: [c.brandStart, c.brandEnd],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                )
+              : null,
+          borderRadius: BorderRadius.circular(20),
+          border: isFeatured
+              ? null
+              : Border.all(color: c.isDark ? c.borderSubtle : c.border),
+          boxShadow: isFeatured
+              ? [
+                  BoxShadow(
+                    color: c.brandEnd.withOpacity(c.isDark ? 0.28 : 0.20),
+                    blurRadius: 12,
+                    offset: const Offset(0, 5),
+                  ),
+                ]
+              : (c.isDark
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.03),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -740,17 +826,17 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Flexible(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
+                      color: badgeBg,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       badgeText,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 9.5,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        color: badgeFg,
                         letterSpacing: 0.3,
                       ),
                       maxLines: 1,
@@ -758,8 +844,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
-                Icon(icon, color: Colors.white.withOpacity(0.85), size: 18),
+                const SizedBox(width: 6),
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, color: badgeFg, size: 16),
+                ),
               ],
             ),
             Column(
@@ -767,10 +861,10 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    fontSize: 15.5,
+                  style: TextStyle(
+                    fontSize: 15,
                     fontWeight: FontWeight.w800,
-                    color: Colors.white,
+                    color: isFeatured ? Colors.white : c.textPrimary,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -779,8 +873,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 Text(
                   subtitle,
                   style: TextStyle(
-                    fontSize: 11,
-                    color: Colors.white.withOpacity(0.85),
+                    fontSize: 11.5,
+                    color: isFeatured ? Colors.white.withOpacity(0.84) : c.textMuted,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -790,16 +884,29 @@ class _HomeScreenState extends State<HomeScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: isFeatured
+                    ? Colors.white
+                    : accentColor.withOpacity(c.isDark ? 0.18 : 0.10),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Text(
-                actionText,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: gradient.first,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    actionText,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: isFeatured ? c.brandEnd : accentColor,
+                    ),
+                  ),
+                  const SizedBox(width: 3),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 13,
+                    color: isFeatured ? c.brandEnd : accentColor,
+                  ),
+                ],
               ),
             ),
           ],
@@ -809,6 +916,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildDailyRoutineCard() {
+    final c = AppColors.of(context);
     return ValueListenableBuilder<LearnerProfile>(
       valueListenable: LearnerProfileService.instance.profileNotifier,
       builder: (context, profile, _) {
@@ -816,254 +924,281 @@ class _HomeScreenState extends State<HomeScreen> {
         return ValueListenableBuilder<EconomyWallet>(
           valueListenable: EconomyService.instance.walletNotifier,
           builder: (context, wallet, _) {
-            return ValueListenableBuilder<int>(
-              valueListenable: DailyRoutineService.instance.revisionNotifier,
-              builder: (context, _, __) {
-                return FutureBuilder<List<DailyRoutineStep>>(
-                  future: DailyRoutineService.instance.getTodayRoutine(
+            return FutureBuilder<List<DailyRoutineStep>>(
+              future: _routineFuture ??
+                  DailyRoutineService.instance.getTodayRoutine(
                     profile,
                     weakWordsCount: _weakWordsCount,
                   ),
-                  builder: (context, snapshot) {
-                    final steps = snapshot.data ?? const <DailyRoutineStep>[];
-                    final doneCount = steps.where((s) => s.completed).length;
-                    final totalSteps = steps.isEmpty ? 3 : steps.length;
-                    final allDone = steps.isNotEmpty && doneCount == steps.length;
-                    final chestClaimed = wallet.claimedRoutineKeysToday.contains('CHEST');
-                    final progress = (doneCount / totalSteps).clamp(0.0, 1.0);
+              builder: (context, snapshot) {
+                final steps = snapshot.data ?? const <DailyRoutineStep>[];
+                final doneCount = steps.where((s) => s.completed).length;
+                final totalSteps = steps.isEmpty ? 3 : steps.length;
+                final allDone = steps.isNotEmpty && doneCount == steps.length;
+                final chestClaimed = wallet.claimedRoutineKeysToday.contains('CHEST');
+                final progress = (doneCount / totalSteps).clamp(0.0, 1.0);
+                final nextStep = steps.isEmpty
+                    ? null
+                    : steps.firstWhere((s) => !s.completed, orElse: () => steps.first);
 
-                    return Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            profile.mascotKind.subtleBg,
-                            Colors.white,
+                String shortStepLabel(DailyRoutineStep s) {
+                  switch (s.stepKey) {
+                    case 'GAME':
+                      return _weakWordsCount >= 4 ? 'Ôn từ yếu' : 'Mini-game';
+                    case 'STORY':
+                      return 'Đọc 1 truyện';
+                    case 'SPEAK':
+                    default:
+                      return 'Luyện nói';
+                  }
+                }
+
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: c.isDark
+                          ? const [Color(0xFF3A1624), Color(0xFF6B2842)]
+                          : const [Color(0xFF541C31), Color(0xFF913654)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: c.isDark
+                        ? null
+                        : [
+                            BoxShadow(
+                              color: const Color(0xFF541C31).withOpacity(0.20),
+                              blurRadius: 18,
+                              offset: const Offset(0, 8),
+                            ),
                           ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: mentor.accentColor.withOpacity(0.32),
-                          width: 1.3,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: mentor.accentColor.withOpacity(0.08),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Single-plane top header (Mascot + Active Step Headline + 0/3 Pill)
+                      Row(
+                        children: [
+                          Container(
+                            width: 54,
+                            height: 54,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.12),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Center(
+                              child: SpellieMascotWidget(
+                                kind: profile.mascotKind,
+                                pose: allDone ? MascotPose.celebration : MascotPose.encouraging,
+                                size: 48,
+                                animateFloat: false,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        'Lộ trình hôm nay · ${mentor.name}',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white.withOpacity(0.82),
+                                          letterSpacing: 0.2,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(0.18),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        '$doneCount/$totalSteps',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          fontFeatures: AppTypography.tabular,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  allDone
+                                      ? 'Hoàn thành xuất sắc mục tiêu ngày!'
+                                      : (nextStep?.title ??
+                                          '${profile.goal.shortLabel} · ${profile.cefrLevel.code}'),
+                                  style: const TextStyle(
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                    height: 1.2,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 8),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: LinearProgressIndicator(
+                                    value: progress,
+                                    minHeight: 4,
+                                    backgroundColor: Colors.white.withOpacity(0.20),
+                                    valueColor: const AlwaysStoppedAnimation(Colors.white),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 62,
-                                height: 62,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(color: mentor.accentColor.withOpacity(0.22)),
-                                ),
-                                child: Center(
-                                  child: SpellieMascotWidget(
-                                    kind: profile.mascotKind,
-                                    pose: allDone ? MascotPose.celebration : MascotPose.encouraging,
-                                    size: 56,
-                                    animateFloat: false,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
+
+                      if (steps.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        // Compact Interactive 3-Step Segmented Strip (NO nested bordered boxes)
+                        Row(
+                          children: [
+                            for (int i = 0; i < steps.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 6),
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () => _openRoutineStep(steps[i], profile),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: steps[i].completed
+                                          ? const Color(0xFF318867).withOpacity(0.45)
+                                          : (nextStep == steps[i]
+                                              ? Colors.white.withOpacity(0.22)
+                                              : Colors.white.withOpacity(0.10)),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
                                       children: [
+                                        Icon(
+                                          steps[i].completed
+                                              ? Icons.check_circle_rounded
+                                              : Icons.play_circle_fill_rounded,
+                                          size: 14,
+                                          color: steps[i].completed
+                                              ? const Color(0xFF6EE7B7)
+                                              : Colors.white,
+                                        ),
+                                        const SizedBox(width: 4),
                                         Flexible(
                                           child: Text(
-                                            'Lộ trình hôm nay • ${mentor.name}',
-                                            style: const TextStyle(
-                                              fontSize: 15.5,
-                                              fontWeight: FontWeight.w900,
-                                              color: AppColors.textPrimary,
-                                            ),
+                                            shortStepLabel(steps[i]),
+                                            maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: mentor.accentColor.withOpacity(0.14),
-                                            borderRadius: BorderRadius.circular(8),
-                                          ),
-                                          child: Text(
-                                            '${mentor.accentLabel} • $doneCount/$totalSteps',
                                             style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.bold,
-                                              color: mentor.accentColor,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                              decoration: steps[i].completed
+                                                  ? TextDecoration.lineThrough
+                                                  : null,
                                             ),
                                           ),
                                         ),
                                       ],
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      allDone
-                                          ? 'Tuyệt vời! Bạn đã xong toàn bộ mục tiêu hôm nay.'
-                                          : '${profile.goal.shortLabel} • Trình độ ${profile.cefrLevel.code}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: LinearProgressIndicator(
-                                        value: progress,
-                                        minHeight: 7,
-                                        backgroundColor: mentor.accentColor.withOpacity(0.14),
-                                        valueColor: AlwaysStoppedAnimation(mentor.accentColor),
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             ],
-                          ),
-                          if (steps.isNotEmpty) ...[
-                            const SizedBox(height: 14),
-                            ...steps.map((step) {
-                              return InkWell(
-                                borderRadius: BorderRadius.circular(14),
-                                onTap: () => _openRoutineStep(step, profile),
-                                child: Container(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: step.completed ? const Color(0xFFECFDF5) : Colors.white,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: step.completed
-                                          ? const Color(0xFFA7F3D0)
-                                          : AppColors.borderCard,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        step.completed
-                                            ? Icons.check_circle_rounded
-                                            : Icons.radio_button_unchecked_rounded,
-                                        color: step.completed
-                                            ? const Color(0xFF059669)
-                                            : mentor.accentColor,
-                                        size: 20,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              step.title,
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w700,
-                                                color: step.completed
-                                                    ? const Color(0xFF065F46)
-                                                    : AppColors.textPrimary,
-                                                decoration: step.completed
-                                                    ? TextDecoration.lineThrough
-                                                    : null,
-                                              ),
-                                            ),
-                                            Text(
-                                              step.subtitle,
-                                              style: const TextStyle(
-                                                fontSize: 11.5,
-                                                color: AppColors.textSecondary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: step.completed
-                                              ? const Color(0xFFD1FAE5)
-                                              : mentor.accentColor.withOpacity(0.12),
-                                          borderRadius: BorderRadius.circular(8),
-                                        ),
-                                        child: Text(
-                                          step.completed ? 'Đã xong' : '+10 Kim cương',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: step.completed
-                                                ? const Color(0xFF047857)
-                                                : mentor.accentColor,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            }),
                           ],
-                          if (allDone) ...[
-                            const SizedBox(height: 6),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: chestClaimed
-                                      ? const Color(0xFFD1FAE5)
-                                      : const Color(0xFFF59E0B),
-                                  foregroundColor: chestClaimed
-                                      ? const Color(0xFF065F46)
-                                      : Colors.white,
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                ),
-                                onPressed: chestClaimed
-                                    ? null
-                                    : () async {
-                                        final gems = await EconomyService.instance.claimRoutineReward('CHEST');
-                                        if (mounted && gems > 0) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                              content: Text('Đã mở rương thưởng ngày: +$gems Kim cương!'),
-                                              backgroundColor: const Color(0xFF059669),
-                                            ),
-                                          );
-                                        }
-                                      },
-                                icon: Icon(chestClaimed ? Icons.verified_rounded : Icons.card_giftcard_rounded, size: 18),
-                                label: Text(
-                                  chestClaimed
-                                      ? 'Đã nhận Rương thưởng ngày (+25 Kim cương)'
-                                      : 'Mở Rương thưởng ngày (+25 Kim cương)',
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                        ),
+                        const SizedBox(height: 12),
+                        if (!allDone)
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: const Color(0xFF541C31),
+                                minimumSize: const Size(0, 44),
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
+                              onPressed: () {
+                                if (nextStep != null) {
+                                  _openRoutineStep(nextStep, profile);
+                                }
+                              },
+                              icon: const Icon(Icons.play_arrow_rounded, size: 19),
+                              label: Text(
+                                'Tiếp tục: ${nextStep?.title ?? 'Bắt đầu ngay'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                              ),
                             ),
-                          ],
-                        ],
-                      ),
-                    );
-                  },
+                          )
+                        else
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: chestClaimed
+                                    ? Colors.white.withOpacity(0.18)
+                                    : AppColors.gold,
+                                foregroundColor: chestClaimed
+                                    ? Colors.white
+                                    : const Color(0xFF1E1B18),
+                                minimumSize: const Size(0, 44),
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              onPressed: chestClaimed
+                                  ? null
+                                  : () async {
+                                      final gems = await EconomyService.instance.claimRoutineReward('CHEST');
+                                      if (mounted && gems > 0) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text('Đã mở rương thưởng ngày: +$gems Kim cương!'),
+                                            backgroundColor: const Color(0xFF318867),
+                                          ),
+                                        );
+                                      }
+                                    },
+                              icon: Icon(
+                                chestClaimed ? Icons.verified_rounded : Icons.card_giftcard_rounded,
+                                size: 18,
+                              ),
+                              label: Text(
+                                chestClaimed
+                                    ? 'Đã nhận Rương thưởng ngày (+25 Kim cương)'
+                                    : 'Mở Rương thưởng ngày (+25 Kim cương)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
                 );
               },
             );
@@ -1074,13 +1209,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildQuickUtilityRow() {
+    final c = AppColors.of(context);
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: _buildUtilityShortcut(
             icon: Icons.storefront_rounded,
-            color: const Color(0xFF2563EB),
-            bgColor: const Color(0xFFEFF6FF),
+            color: c.info,
+            bgColor: c.infoSoft,
             label: 'Cửa hàng',
             onTap: () => Navigator.push(
               context,
@@ -1088,12 +1225,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ).then((_) => _loadDashboardData()),
           ),
         ),
-        const SizedBox(width: 10),
         Expanded(
           child: _buildUtilityShortcut(
             icon: Icons.group_rounded,
-            color: const Color(0xFF059669),
-            bgColor: const Color(0xFFECFDF5),
+            color: c.success,
+            bgColor: c.successSoft,
             label: 'Bạn bè',
             onTap: () => Navigator.push(
               context,
@@ -1101,16 +1237,27 @@ class _HomeScreenState extends State<HomeScreen> {
             ).then((_) => _loadDashboardData()),
           ),
         ),
-        const SizedBox(width: 10),
         Expanded(
           child: _buildUtilityShortcut(
             icon: Icons.leaderboard_rounded,
-            color: const Color(0xFFD97706),
-            bgColor: const Color(0xFFFFFBEB),
+            color: c.warning,
+            bgColor: c.warningSoft,
             label: 'Xếp hạng',
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const LeaderboardScreen()),
+            ).then((_) => _loadDashboardData()),
+          ),
+        ),
+        Expanded(
+          child: _buildUtilityShortcut(
+            icon: Icons.translate_rounded,
+            color: c.accentStrong,
+            bgColor: c.accentSoft,
+            label: 'Từ điển',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DictionaryScreen()),
             ).then((_) => _loadDashboardData()),
           ),
         ),
@@ -1125,36 +1272,109 @@ class _HomeScreenState extends State<HomeScreen> {
     required String label,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () {
-        HapticService.selection();
-        onTap();
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.borderCard),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(color: bgColor, borderRadius: BorderRadius.circular(9)),
-              child: Icon(icon, size: 17, color: color),
-            ),
-            const SizedBox(width: 7),
-            Flexible(
-              child: Text(
-                label,
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-                overflow: TextOverflow.ellipsis,
+    final c = AppColors.of(context);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          HapticService.selection();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(icon, size: 22, color: color),
               ),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: c.textPrimary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStudyModuleRow({
+    required AppSemanticColors c,
+    required IconData icon,
+    required Color accentColor,
+    required Color softColor,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 72),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: softColor,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(icon, color: accentColor, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: c.textMuted,
+                          height: 1.3,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.chevron_right_rounded, size: 20, color: c.textSoft),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1213,7 +1433,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // --- Feature Card Item matching screenshot ---
+  // --- Feature Card Item matching Web concept ---
   Widget _buildActionFeatureCard({
     required Widget iconWidget,
     required Color iconBgColor,
@@ -1224,101 +1444,89 @@ class _HomeScreenState extends State<HomeScreen> {
     required String subtitle,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFF1E6E8), width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withOpacity(0.03),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Left Icon Box
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: iconBgColor,
-                borderRadius: BorderRadius.circular(16),
+    final c = AppColors.of(context);
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: c.border, width: 1),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: iconBgColor,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Center(child: iconWidget),
               ),
-              child: Center(child: iconWidget),
-            ),
-            const SizedBox(width: 14),
-
-            // Content
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Pill Tag
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: pillBgColor,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      pillText,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: pillTextColor,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: pillBgColor,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        pillText,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: pillTextColor,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-
-                  // Title
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                    const SizedBox(height: 6),
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: c.textPrimary,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-
-                  // Subtitle
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF7D6E74),
-                      height: 1.35,
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: c.textMuted,
+                        height: 1.35,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-
-            // Right Chevron
-            const Padding(
-              padding: EdgeInsets.only(top: 14.0),
-              child: Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: 14,
-                color: Color(0xFF9D8C92),
+              Padding(
+                padding: const EdgeInsets.only(top: 14.0),
+                child: Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 14,
+                  color: c.textSoft,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  // --- Leaderboard Gold Card matching screenshot ---
+  // --- Leaderboard Class Card ---
   Widget _buildLeaderboardGoldCard() {
+    final c = AppColors.of(context);
     return GestureDetector(
       onTap: () {
         HapticService.selection();
@@ -1330,61 +1538,53 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFFFFF8E7), Color(0xFFFFEBD0)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+          color: c.goldSoft,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: c.isDark ? const Color(0xFFF4C430).withOpacity(0.35) : const Color(0xFFF3E8C4),
           ),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFFFDE4C3), width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFFD97706).withOpacity(0.06),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
         ),
         child: Row(
           children: [
-            // Left Trophy Icon
-            const Text(
-              '🏆',
-              style: TextStyle(fontSize: 34),
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(Icons.emoji_events_rounded, color: Color(0xFFD97706), size: 24),
             ),
             const SizedBox(width: 12),
-
-            // Center Content
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Bảng xếp hạng Lớp $_enrolledCourseCode',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF422006),
+                      fontWeight: FontWeight.w800,
+                      color: c.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 3),
-                  const Text(
+                  Text(
                     'Rèn luyện cùng bạn bè, chinh phục đỉnh cao!',
                     style: TextStyle(
                       fontSize: 11.5,
-                      color: Color(0xFF78350F),
+                      color: c.textMuted,
                     ),
                   ),
                 ],
               ),
             ),
-
-            // Mountain Flag Artwork + Pink Chevron Circle
             Row(
               children: [
                 Image.asset(
                   'assets/images/achievement-mountain-design.png',
-                  height: 38,
+                  height: 36,
+                  cacheHeight: 80,
                   fit: BoxFit.contain,
                   errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                 ),
@@ -1392,15 +1592,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 Container(
                   width: 26,
                   height: 26,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF8B4C0),
+                  decoration: BoxDecoration(
+                    color: c.accentSoft,
                     shape: BoxShape.circle,
                   ),
-                  child: const Center(
+                  child: Center(
                     child: Icon(
                       Icons.arrow_forward_ios_rounded,
                       size: 11,
-                      color: Color(0xFFC84062),
+                      color: c.primaryAction,
                     ),
                   ),
                 ),
@@ -1412,34 +1612,31 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // --- Bottom Navigation Bar with Raised Center AI Mentor Button ---
+  // --- Bottom Navigation Bar (Thumb-friendly 64dp baseline aligned) ---
   Widget _buildBottomNav() {
+    final c = AppColors.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: c.surface,
         border: Border(
-          top: BorderSide(color: AppColors.borderCard.withOpacity(0.8), width: 1),
+          top: BorderSide(color: c.isDark ? c.borderSubtle : c.border, width: 1),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 14,
-            offset: const Offset(0, -3),
-          ),
-        ],
       ),
       child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              _buildNavItem(0, Icons.home_rounded, 'Trang chủ'),
-              _buildNavItem(1, Icons.menu_book_rounded, 'Đọc truyện'),
-              _buildCenterMentorNavItem(2),
-              _buildNavItem(3, Icons.bar_chart_rounded, 'Thống kê'),
-              _buildNavItem(4, Icons.person_rounded, 'Cá nhân'),
-            ],
+        top: false,
+        child: SizedBox(
+          height: 64,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                _buildNavItem(0, Icons.home_rounded, 'Trang chủ'),
+                _buildNavItem(1, Icons.menu_book_rounded, 'Đọc truyện'),
+                _buildCenterMentorNavItem(2),
+                _buildNavItem(3, Icons.bar_chart_rounded, 'Thống kê'),
+                _buildNavItem(4, Icons.person_rounded, 'Cá nhân'),
+              ],
+            ),
           ),
         ),
       ),
@@ -1447,90 +1644,78 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildCenterMentorNavItem(int index) {
+    final c = AppColors.of(context);
     final isSelected = _currentTabIndex == index;
     return Expanded(
       child: ValueListenableBuilder<LearnerProfile>(
         valueListenable: LearnerProfileService.instance.profileNotifier,
         builder: (_, profile, __) {
           final mentor = profile.mentor;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              HapticService.medium();
-              setState(() {
-                _currentTabIndex = index;
-                _visitedTabs.add(index);
-              });
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.translate(
-                  offset: const Offset(0, -10),
-                  child: Stack(
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                HapticService.medium();
+                setState(() {
+                  _currentTabIndex = index;
+                  _visitedTabs.add(index);
+                });
+              },
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Stack(
                     clipBehavior: Clip.none,
                     children: [
                       Container(
-                        width: 46,
-                        height: 46,
+                        width: 34,
+                        height: 34,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            colors: isSelected
-                                ? [mentor.accentColor, AppColors.primary]
-                                : [mentor.accentColor.withOpacity(0.9), mentor.accentColor.withOpacity(0.75)],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
+                          color: isSelected ? c.primaryAction : c.accentSoft,
                           border: Border.all(
-                            color: isSelected ? AppColors.primarySubtle : Colors.white,
-                            width: 2.5,
+                            color: isSelected ? c.primaryAction : c.border,
+                            width: 1.4,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: mentor.accentColor.withOpacity(0.32),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
                         ),
-                        child: SpellieMascotWidget(
-                          kind: mentor.mascotKind,
-                          pose: isSelected ? MascotPose.greeting : MascotPose.idle,
-                          size: 38,
-                          animateFloat: false,
+                        child: Center(
+                          child: SpellieMascotWidget(
+                            kind: mentor.mascotKind,
+                            pose: isSelected ? MascotPose.greeting : MascotPose.idle,
+                            size: 28,
+                            animateFloat: false,
+                          ),
                         ),
                       ),
                       Positioned(
-                        right: 0,
-                        bottom: 0,
+                        right: -1,
+                        bottom: -1,
                         child: Container(
-                          width: 12,
-                          height: 12,
+                          width: 9,
+                          height: 9,
                           decoration: BoxDecoration(
-                            color: const Color(0xFF10B981),
+                            color: c.success,
                             shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 1.8),
+                            border: Border.all(color: c.surface, width: 1.5),
                           ),
                         ),
                       ),
                     ],
                   ),
-                ),
-                Transform.translate(
-                  offset: const Offset(0, -6),
-                  child: Text(
+                  const SizedBox(height: 3),
+                  Text(
                     mentor.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
-                      color: isSelected ? mentor.accentColor : AppColors.textPrimary,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                      color: isSelected ? c.primaryAction : c.textMuted,
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         },
@@ -1539,70 +1724,65 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildNavItem(int index, IconData icon, String label) {
+    final c = AppColors.of(context);
     final isSelected = _currentTabIndex == index;
 
     return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          HapticService.selection();
-          if (index == 0 && _currentTabIndex != 0) {
-            _loadDashboardData();
-          }
-          setState(() {
-            _currentTabIndex = index;
-            _visitedTabs.add(index);
-          });
-        },
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Icon Container (Pill background for active tab)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: isSelected ? AppColors.primary : Colors.transparent,
-                borderRadius: BorderRadius.circular(16),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () {
+            HapticService.selection();
+            if (index == 0 && _currentTabIndex != 0) {
+              _loadDashboardData();
+            }
+            setState(() {
+              _currentTabIndex = index;
+              _visitedTabs.add(index);
+            });
+          },
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isSelected ? c.accentSoft : Colors.transparent,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  icon,
+                  size: 21,
+                  color: isSelected ? c.primaryAction : c.textSoft,
+                ),
               ),
-              child: Icon(
-                icon,
-                size: 21,
-                color: isSelected ? Colors.white : const Color(0xFF9CA3AF),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? c.primaryAction : c.textMuted,
+                ),
               ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                color: isSelected ? AppColors.primary : const Color(0xFF6B7280),
-              ),
-            ),
-            const SizedBox(height: 2),
-            // Rose active underline bar
-            Container(
-              width: 24,
-              height: 2.5,
-              decoration: BoxDecoration(
-                color: isSelected ? AppColors.primary : Colors.transparent,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
   void _showHowToEarnGemsSheet(int currentGems) {
+    final c = AppColors.of(context);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: c.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -1618,7 +1798,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
+                    color: c.border,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -1629,26 +1809,30 @@ class _HomeScreenState extends State<HomeScreen> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
+                      color: c.infoSoft,
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Icon(Icons.diamond_rounded, color: Color(0xFF2563EB), size: 26),
+                    child: const Icon(Icons.diamond_rounded, color: Color(0xFF3B82F6), size: 26),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           'Cách kiếm Kim cương',
-                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: c.textPrimary,
+                          ),
                         ),
                         Text(
                           'Hiện có: $currentGems Kim cương',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF2563EB),
+                            color: Color(0xFF3B82F6),
                           ),
                         ),
                       ],
@@ -1659,13 +1843,13 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 16),
               _gemEarnRow(
                 Icons.route_rounded,
-                const Color(0xFF047857),
+                const Color(0xFF318867),
                 'Hoàn thành từng chặng Lộ trình hôm nay',
                 '+10 đến +25 Kim cương mỗi ngày',
               ),
               _gemEarnRow(
                 Icons.menu_book_rounded,
-                const Color(0xFF2563EB),
+                const Color(0xFF3B82F6),
                 'Đọc trọn vẹn Truyện Song ngữ',
                 '+15 Kim cương cho mỗi truyện mới',
               ),
@@ -1684,7 +1868,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 14),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
+                  backgroundColor: c.primaryAction,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -1710,6 +1894,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _gemEarnRow(IconData icon, Color color, String title, String subtitle) {
+    final c = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -1717,7 +1902,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
+              color: color.withOpacity(0.12),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(icon, color: color, size: 18),
@@ -1727,8 +1912,18 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-                Text(subtitle, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: TextStyle(fontSize: 12, color: c.textMuted),
+                ),
               ],
             ),
           ),

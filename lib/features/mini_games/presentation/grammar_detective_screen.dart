@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/mode_help_sheet.dart';
+import '../../gamification/services/economy_service.dart';
 import '../../personalization/services/learning_memory_service.dart';
 import '../data/mini_games_dataset.dart';
 import '../models/game_models.dart';
@@ -37,6 +40,8 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
 
   bool _isAnswered = false;
   int? _selectedTokenIndex;
+  final Set<int> _eliminatedIndices = <int>{};
+  bool _isUsingHint = false;
   bool _isCorrectChoice = false;
 
   @override
@@ -59,6 +64,7 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
     _secondsRemaining = _secondsPerQuestion;
     _isAnswered = false;
     _selectedTokenIndex = null;
+    _eliminatedIndices.clear();
     _countdownTimer?.cancel();
 
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -147,6 +153,55 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
     }
   }
 
+  Future<void> _useHint() async {
+    if (_isAnswered || _isUsingHint || _eliminatedIndices.isNotEmpty || _items.isEmpty) return;
+    setState(() => _isUsingHint = true);
+    final err = await EconomyService.instance.useArenaHint();
+    if (!mounted) return;
+    setState(() => _isUsingHint = false);
+    if (err != null) {
+      AudioService.playError();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: AppColors.error),
+      );
+      return;
+    }
+    final current = _items[_currentIndex];
+    final wrongIdx = <int>[
+      for (int i = 0; i < current.tokens.length; i++)
+        if (i != current.errorIndex) i,
+    ]..shuffle(Random());
+    final eliminateCount = min(max(2, wrongIdx.length ~/ 2), wrongIdx.length);
+    HapticService.medium();
+    AudioService.playCardFlip();
+    setState(() => _eliminatedIndices.addAll(wrongIdx.take(eliminateCount)));
+  }
+
+  void _showHelpSheet() {
+    ModeHelpSheet.show(
+      context,
+      title: 'Hướng dẫn Grammar Detective',
+      subtitle: 'Thám tử tìm lỗi sai ngữ pháp • Cấp độ ${_activeCefr.code}',
+      sections: const [
+        ModeHelpSection(
+          emoji: '🕵️',
+          title: 'Cách chơi (10 giây / câu)',
+          body: 'Đọc câu tiếng Anh và chạm trực tiếp vào từ bị sai ngữ pháp trước khi hết giờ.',
+        ),
+        ModeHelpSection(
+          emoji: '💯',
+          title: 'Tính điểm & Combo',
+          body: 'Tìm đúng lỗi nhận điểm cộng + chuỗi Combo; chọn nhầm hoặc hết giờ sẽ ngắt Combo và ghi từ vào Ôn Từ Yếu.',
+        ),
+        ModeHelpSection(
+          emoji: '🔍',
+          title: 'Gợi ý 50/50 từ Cửa hàng',
+          body: 'Bấm 🔍 50/50 để loại bỏ các từ đúng trong câu, thu hẹp phạm vi nghi vấn.',
+        ),
+      ],
+    );
+  }
+
   Future<void> _endGame() async {
     _countdownTimer?.cancel();
     final result = await ApiClient.submitGameResult(
@@ -187,8 +242,9 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
   Widget build(BuildContext context) {
     final currentItem = _items[_currentIndex];
 
+    final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: c.canvas,
       appBar: AppBar(
         title: Row(
           mainAxisSize: MainAxisSize.min,
@@ -198,28 +254,33 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
+                color: c.warning.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 _activeCefr.code,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFFB45309)),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.warning),
               ),
             ),
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Hướng dẫn & Tính điểm',
+            icon: const Icon(Icons.help_outline_rounded),
+            onPressed: _showHelpSheet,
+          ),
           Container(
             margin: const EdgeInsets.only(right: 16),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: c.surface,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: c.borderCard),
             ),
             child: Text(
               'Câu ${_currentIndex + 1}/${_items.length}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
+              style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary),
             ),
           ),
         ],
@@ -230,76 +291,123 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Timer & Score header
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('ĐIỂM SỐ', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                      Text('ĐIỂM SỐ', style: TextStyle(fontSize: 11, color: c.textMuted)),
                       Text(
                         '$_score',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primaryLight,
+                          fontWeight: FontWeight.w700,
+                          color: c.accentStrong,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
                   ),
-                  // Circular Countdown Indicator
-                  Stack(
-                    alignment: Alignment.center,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      SizedBox(
-                        width: 50,
-                        height: 50,
-                        child: CircularProgressIndicator(
-                          value: _secondsRemaining / _secondsPerQuestion,
-                          strokeWidth: 4,
-                          backgroundColor: AppColors.border,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            _secondsRemaining <= 3 ? AppColors.error : AppColors.primary,
-                          ),
-                        ),
+                      ValueListenableBuilder<EconomyWallet>(
+                        valueListenable: EconomyService.instance.walletNotifier,
+                        builder: (context, wallet, _) {
+                          final canUse = wallet.arenaHints > 0 &&
+                              !_isAnswered &&
+                              _eliminatedIndices.isEmpty &&
+                              !_isUsingHint;
+                          return GestureDetector(
+                            onTap: _useHint,
+                            child: Container(
+                              margin: const EdgeInsets.only(right: 10),
+                              constraints: const BoxConstraints(minHeight: 38),
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: canUse ? c.info.withValues(alpha: 0.14) : c.surfaceMuted,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: canUse ? c.info : c.borderSoft,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.search_rounded,
+                                    size: 15,
+                                    color: canUse ? c.info : c.textSoft,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '50/50 (${wallet.arenaHints})',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: canUse ? c.info : c.textSoft,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                      Text(
-                        '$_secondsRemaining',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 17,
-                          color: _secondsRemaining <= 3 ? AppColors.error : AppColors.textPrimary,
-                        ),
+                      Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          SizedBox(
+                            width: 50,
+                            height: 50,
+                            child: CircularProgressIndicator(
+                              value: _secondsRemaining / _secondsPerQuestion,
+                              strokeWidth: 4,
+                              backgroundColor: c.borderSoft,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                _secondsRemaining <= 3 ? c.error : c.primaryAction,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '$_secondsRemaining',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 17,
+                              color: _secondsRemaining <= 3 ? c.error : c.textPrimary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ],
               ),
               const SizedBox(height: 24),
-              // Category Badge
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.primarySubtle.withOpacity(0.12),
+                  color: c.accentSoft,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   currentItem.category,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.primaryLight,
+                    color: c.accentStrong,
                   ),
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Chạm trực tiếp vào từ bị lỗi ngữ pháp trong câu sau:',
-                style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 14, color: c.textMuted),
               ),
               const SizedBox(height: 24),
-              // Sentence Action Chips
               Wrap(
                 spacing: 8,
                 runSpacing: 12,
@@ -307,24 +415,25 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                   final token = currentItem.tokens[index];
                   final isErrorToken = index == currentItem.errorIndex;
                   final isSelected = index == _selectedTokenIndex;
+                  final isEliminated = _eliminatedIndices.contains(index);
 
-                  Color chipColor = AppColors.surface;
-                  Color borderColor = AppColors.border;
-                  Color textColor = AppColors.textPrimary;
+                  Color chipColor = isEliminated ? c.surfaceMuted : c.surface;
+                  Color borderColor = isEliminated ? c.borderSoft : c.borderCard;
+                  Color textColor = isEliminated ? c.textSoft : c.textPrimary;
 
-                  if (_isAnswered) {
+                  if (_isAnswered && !isEliminated) {
                     if (isErrorToken) {
-                      chipColor = AppColors.error.withOpacity(0.2);
-                      borderColor = AppColors.error;
-                      textColor = AppColors.error;
+                      chipColor = c.error.withValues(alpha: 0.16);
+                      borderColor = c.error;
+                      textColor = c.error;
                     } else if (isSelected && !isErrorToken) {
-                      chipColor = AppColors.border;
-                      borderColor = AppColors.borderLight;
+                      chipColor = c.borderSoft;
+                      borderColor = c.borderCard;
                     }
                   }
 
                   return GestureDetector(
-                    onTap: () => _onTokenSelected(index),
+                    onTap: isEliminated ? null : () => _onTokenSelected(index),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       decoration: BoxDecoration(
@@ -338,6 +447,7 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
                           color: textColor,
+                          decoration: isEliminated ? TextDecoration.lineThrough : TextDecoration.none,
                         ),
                       ),
                     ),
@@ -345,18 +455,15 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                 }),
               ),
               const Spacer(),
-              // Instant Explanation Drawer
               if (_isAnswered) ...[
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: _isCorrectChoice
-                        ? AppColors.success.withOpacity(0.12)
-                        : AppColors.error.withOpacity(0.12),
+                    color: (_isCorrectChoice ? c.success : c.error).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                      color: _isCorrectChoice ? AppColors.success : AppColors.error,
+                      color: _isCorrectChoice ? c.success : c.error,
                       width: 1.5,
                     ),
                   ),
@@ -367,7 +474,7 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                         children: [
                           Icon(
                             _isCorrectChoice ? Icons.check_circle_rounded : Icons.cancel_rounded,
-                            color: _isCorrectChoice ? AppColors.success : AppColors.error,
+                            color: _isCorrectChoice ? c.success : c.error,
                             size: 22,
                           ),
                           const SizedBox(width: 8),
@@ -375,8 +482,8 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                             _isCorrectChoice ? 'Chính xác!' : 'Chưa đúng!',
                             style: TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: _isCorrectChoice ? AppColors.success : AppColors.error,
+                              fontWeight: FontWeight.w700,
+                              color: _isCorrectChoice ? c.success : c.error,
                             ),
                           ),
                         ],
@@ -384,16 +491,16 @@ class _GrammarDetectiveScreenState extends State<GrammarDetectiveScreen> {
                       const SizedBox(height: 8),
                       Text(
                         'Sửa đúng: "${currentItem.correctedToken.isEmpty ? '[Bỏ từ này]' : currentItem.correctedToken}"',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
                           fontSize: 14,
-                          color: AppColors.textPrimary,
+                          color: c.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         currentItem.explanationVi,
-                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+                        style: TextStyle(fontSize: 13, color: c.textMuted, height: 1.4),
                       ),
                     ],
                   ),

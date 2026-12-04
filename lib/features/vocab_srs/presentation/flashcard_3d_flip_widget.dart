@@ -91,17 +91,18 @@ class _Flashcard3DFlipWidgetState extends State<Flashcard3DFlipWidget>
   }
 
   Widget _buildFrontCard() {
+    final c = AppColors.of(context);
     return Container(
       width: double.infinity,
       height: 380,
       padding: const EdgeInsets.all(26),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: c.surface,
         borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: AppColors.border, width: 1.5),
+        border: Border.all(color: c.borderCard, width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.35),
+            color: Colors.black.withValues(alpha: c.isDark ? 0.35 : 0.06),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -113,8 +114,8 @@ class _Flashcard3DFlipWidgetState extends State<Flashcard3DFlipWidget>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _buildBandBadge(widget.card.targetBand),
-              _buildErrorSourceBadge(widget.card.errorSource),
+              _buildBandBadge(c, widget.card.targetBand),
+              _buildErrorSourceBadge(c, widget.card.errorSource),
             ],
           ),
           const Spacer(),
@@ -124,19 +125,19 @@ class _Flashcard3DFlipWidgetState extends State<Flashcard3DFlipWidget>
                 Text(
                   widget.card.word,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 34,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
                     letterSpacing: -0.5,
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   '${widget.card.phonetic} • (${widget.card.pos})',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
-                    color: AppColors.primaryLight,
+                    color: c.accentStrong,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -144,15 +145,15 @@ class _Flashcard3DFlipWidgetState extends State<Flashcard3DFlipWidget>
             ),
           ),
           const Spacer(),
-          const Center(
+          Center(
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.touch_app_outlined, size: 16, color: AppColors.textTertiary),
-                SizedBox(width: 6),
+                Icon(Icons.touch_app_outlined, size: 16, color: c.textSoft),
+                const SizedBox(width: 6),
                 Text(
                   'Chạm để lật mặt sau',
-                  style: TextStyle(fontSize: 13, color: AppColors.textTertiary),
+                  style: TextStyle(fontSize: 13, color: c.textSoft),
                 ),
               ],
             ),
@@ -163,17 +164,18 @@ class _Flashcard3DFlipWidgetState extends State<Flashcard3DFlipWidget>
   }
 
   Widget _buildBackCard() {
+    final c = AppColors.of(context);
     return Container(
       width: double.infinity,
       height: 380,
       padding: const EdgeInsets.all(26),
       decoration: BoxDecoration(
-        color: AppColors.surfaceElevated,
+        color: c.surfaceAlt,
         borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: AppColors.primary.withOpacity(0.5), width: 1.5),
+        border: Border.all(color: c.borderHighlight, width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.15),
+            color: c.accentStrong.withValues(alpha: c.isDark ? 0.16 : 0.08),
             blurRadius: 22,
             offset: const Offset(0, 8),
           ),
@@ -187,59 +189,59 @@ class _Flashcard3DFlipWidgetState extends State<Flashcard3DFlipWidget>
             children: [
               Text(
                 widget.card.word,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primaryLight,
+                  fontWeight: FontWeight.w700,
+                  color: c.accentStrong,
                 ),
               ),
-              _buildSrsStageBadge(widget.card.srsStage),
+              _buildSrsStageBadge(c, widget.card.srsStage),
             ],
           ),
           const SizedBox(height: 16),
           Text(
             widget.card.meaningVi,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
+              fontWeight: FontWeight.w700,
+              color: c.textPrimary,
             ),
           ),
           const SizedBox(height: 20),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppColors.background,
+              color: c.canvas,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: c.borderCard),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Ngữ cảnh IELTS Band 7.0+:',
                   style: TextStyle(
                     fontSize: 11.5,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.gold,
+                    fontWeight: FontWeight.w700,
+                    color: c.gold,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   widget.card.exampleEn,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     fontStyle: FontStyle.italic,
-                    color: AppColors.textPrimary,
+                    color: c.textPrimary,
                     height: 1.4,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   widget.card.exampleVi,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
-                    color: AppColors.textSecondary,
+                    color: c.textMuted,
                   ),
                 ),
               ],
@@ -247,9 +249,9 @@ class _Flashcard3DFlipWidgetState extends State<Flashcard3DFlipWidget>
           ),
           if (widget.card.synonyms.isNotEmpty) ...[
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'Từ đồng nghĩa:',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 12, color: c.textMuted),
             ),
             const SizedBox(height: 6),
             Wrap(
@@ -259,23 +261,23 @@ class _Flashcard3DFlipWidgetState extends State<Flashcard3DFlipWidget>
                 return Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
+                    color: c.surface,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: c.borderCard),
                   ),
                   child: Text(
                     s,
-                    style: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
+                    style: TextStyle(fontSize: 12, color: c.textPrimary),
                   ),
                 );
               }).toList(),
             ),
           ],
           const Spacer(),
-          const Center(
+          Center(
             child: Text(
               'Đánh giá mức độ nhớ của bạn ở bên dưới:',
-              style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+              style: TextStyle(fontSize: 12, color: c.textSoft),
             ),
           ),
         ],
@@ -283,43 +285,43 @@ class _Flashcard3DFlipWidgetState extends State<Flashcard3DFlipWidget>
     );
   }
 
-  Widget _buildBandBadge(String band) {
+  Widget _buildBandBadge(AppSemanticColors c, String band) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.primary.withOpacity(0.18),
+        color: c.accentSoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.primaryLight.withOpacity(0.5)),
+        border: Border.all(color: c.borderHighlight),
       ),
       child: Text(
         'Band $band+',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12,
-          fontWeight: FontWeight.bold,
-          color: AppColors.primaryLight,
+          fontWeight: FontWeight.w700,
+          color: c.accentStrong,
         ),
       ),
     );
   }
 
-  Widget _buildErrorSourceBadge(ErrorSource source) {
+  Widget _buildErrorSourceBadge(AppSemanticColors c, ErrorSource source) {
     if (source == ErrorSource.none) return const SizedBox();
 
     String label = 'Lỗi từ Web';
-    Color color = AppColors.flameOrange;
+    Color color = c.warning;
     if (source == ErrorSource.webReading) {
       label = 'Lỗi Reading';
     } else if (source == ErrorSource.webWriting) {
       label = 'Lỗi Writing AI';
-      color = AppColors.primaryLight;
+      color = c.accentStrong;
     }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.15),
+        color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withOpacity(0.4)),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -328,46 +330,46 @@ class _Flashcard3DFlipWidgetState extends State<Flashcard3DFlipWidget>
           const SizedBox(width: 4),
           Text(
             label,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color),
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSrsStageBadge(SrsStage stage) {
+  Widget _buildSrsStageBadge(AppSemanticColors c, SrsStage stage) {
     String label = 'Mới học';
-    Color color = AppColors.textTertiary;
+    Color color = c.textSoft;
 
     switch (stage) {
       case SrsStage.newWord:
         label = 'MỚI HỌC';
-        color = AppColors.textSecondary;
+        color = c.textMuted;
         break;
       case SrsStage.learning:
         label = 'ĐANG ÔN';
-        color = AppColors.flameOrange;
+        color = c.warning;
         break;
       case SrsStage.reviewing:
         label = 'GẦN NHỚ';
-        color = AppColors.freezeBlue;
+        color = c.info;
         break;
       case SrsStage.mastered:
         label = 'ĐÃ THUỘC';
-        color = AppColors.success;
+        color = c.success;
         break;
     }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.18),
+        color: color.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withOpacity(0.5)),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
       ),
       child: Text(
         label,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
       ),
     );
   }

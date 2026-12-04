@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/app_version_info.dart';
 
@@ -16,11 +17,12 @@ class ForceUpdateDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppColors.of(context);
     return PopScope(
       canPop: !isMandatory,
       child: Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        backgroundColor: AppColors.surface,
+        backgroundColor: c.surface,
         child: Padding(
           padding: const EdgeInsets.all(24.0),
           child: Column(
@@ -30,30 +32,30 @@ class ForceUpdateDialog extends StatelessWidget {
                 width: 64,
                 height: 64,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.15),
+                  color: c.primaryAction.withValues(alpha: 0.14),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.system_update_rounded,
-                  color: AppColors.primary,
+                  color: c.primaryAction,
                   size: 36,
                 ),
               ),
               const SizedBox(height: 20),
               Text(
                 isMandatory ? 'Yêu cầu cập nhật' : 'Có phiên bản mới!',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  color: c.textPrimary,
                 ),
               ),
               const SizedBox(height: 8),
               Text(
                 'Phiên bản hiện tại: v${versionInfo.currentVersion} • Mới nhất: v${versionInfo.latestVersion}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
-                  color: AppColors.textSecondary,
+                  color: c.textMuted,
                 ),
               ),
               const SizedBox(height: 16),
@@ -62,28 +64,28 @@ class ForceUpdateDialog extends StatelessWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.background,
+                    color: c.canvas,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: c.borderCard),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Nội dung cập nhật:',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
+                          color: c.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         versionInfo.releaseNotes,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           height: 1.4,
-                          color: AppColors.textSecondary,
+                          color: c.textMuted,
                         ),
                       ),
                     ],
@@ -94,14 +96,24 @@ class ForceUpdateDialog extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: () {
-                    // In real device: launchUrl(Uri.parse(versionInfo.storeUrl))
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Đang mở ${versionInfo.storeUrl}...'),
-                        backgroundColor: AppColors.primary,
-                      ),
-                    );
+                  onPressed: () async {
+                    final uri = Uri.tryParse(versionInfo.storeUrl);
+                    bool launched = false;
+                    if (uri != null && (uri.isScheme('http') || uri.isScheme('https'))) {
+                      try {
+                        launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      } catch (_) {
+                        launched = false;
+                      }
+                    }
+                    if (!launched && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Không thể mở liên kết cập nhật: ${versionInfo.storeUrl}'),
+                          backgroundColor: c.error,
+                        ),
+                      );
+                    }
                   },
                   child: const Text('Cập nhật ngay'),
                 ),
@@ -112,9 +124,9 @@ class ForceUpdateDialog extends StatelessWidget {
                   width: double.infinity,
                   child: TextButton(
                     onPressed: onContinue,
-                    child: const Text(
+                    child: Text(
                       'Để sau',
-                      style: TextStyle(color: AppColors.textSecondary),
+                      style: TextStyle(color: c.textMuted),
                     ),
                   ),
                 ),

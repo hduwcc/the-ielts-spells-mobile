@@ -4,8 +4,13 @@ import '../../../core/theme/app_colors.dart';
 
 class LiveWaveformWidget extends StatefulWidget {
   final bool isRecording;
+  final double amplitudeLevel; // Normalized 0.0 (silence) .. 1.0 (loud speech)
 
-  const LiveWaveformWidget({super.key, required this.isRecording});
+  const LiveWaveformWidget({
+    super.key,
+    required this.isRecording,
+    this.amplitudeLevel = 0.0,
+  });
 
   @override
   State<LiveWaveformWidget> createState() => _LiveWaveformWidgetState();
@@ -21,7 +26,20 @@ class _LiveWaveformWidgetState extends State<LiveWaveformWidget>
     _waveController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
-    )..repeat();
+    );
+    if (widget.isRecording) {
+      _waveController.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant LiveWaveformWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isRecording && !_waveController.isAnimating) {
+      _waveController.repeat();
+    } else if (!widget.isRecording && _waveController.isAnimating) {
+      _waveController.stop();
+    }
   }
 
   @override
@@ -40,6 +58,7 @@ class _LiveWaveformWidgetState extends State<LiveWaveformWidget>
           painter: _WaveformPainter(
             animationValue: _waveController.value,
             isRecording: widget.isRecording,
+            amplitudeLevel: widget.amplitudeLevel,
           ),
         );
       },
@@ -50,8 +69,13 @@ class _LiveWaveformWidgetState extends State<LiveWaveformWidget>
 class _WaveformPainter extends CustomPainter {
   final double animationValue;
   final bool isRecording;
+  final double amplitudeLevel;
 
-  _WaveformPainter({required this.animationValue, required this.isRecording});
+  _WaveformPainter({
+    required this.animationValue,
+    required this.isRecording,
+    required this.amplitudeLevel,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -69,10 +93,10 @@ class _WaveformPainter extends CustomPainter {
       double height = 6.0;
 
       if (isRecording) {
-        // Generate pseudo-random organic audio waves based on sine and animation
         final double phase = (i / barCount) * 2 * pi + (animationValue * 2 * pi);
-        final double wave = (sin(phase) + cos(phase * 1.5)).abs();
-        height = (wave * (size.height * 0.42)).clamp(8.0, size.height * 0.85);
+        final double wave = (sin(phase) + cos(phase * 1.5)).abs() / 2.0;
+        final double scale = 0.18 + (amplitudeLevel.clamp(0.0, 1.0) * 0.82);
+        height = (wave * scale * size.height * 0.85).clamp(8.0, size.height * 0.88);
       }
 
       canvas.drawLine(
@@ -86,6 +110,7 @@ class _WaveformPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _WaveformPainter oldDelegate) {
     return oldDelegate.animationValue != animationValue ||
-        oldDelegate.isRecording != isRecording;
+        oldDelegate.isRecording != isRecording ||
+        oldDelegate.amplitudeLevel != amplitudeLevel;
   }
 }
