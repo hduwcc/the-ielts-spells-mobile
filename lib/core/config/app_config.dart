@@ -12,12 +12,31 @@ class AppConfig {
 
   // Backend API Base URL
   static String get apiBaseUrl {
+    const configuredUrl = String.fromEnvironment('API_BASE_URL');
+    if (configuredUrl.trim().isNotEmpty) {
+      final url = Uri.parse(configuredUrl.trim());
+      if (!url.hasAuthority ||
+          (url.scheme != 'http' && url.scheme != 'https') ||
+          url.hasQuery ||
+          url.hasFragment ||
+          url.userInfo.isNotEmpty) {
+        throw ArgumentError(
+            'API_BASE_URL must be an absolute HTTP(S) base URL.');
+      }
+      return url.toString().replaceFirst(RegExp(r'/+$'), '');
+    }
     if (kIsWeb) {
       return 'http://localhost:8081/api/v1';
     }
-    // Default Android emulator loopback
-    return 'http://10.0.2.2:8081/api/v1';
+    return defaultTargetPlatform == TargetPlatform.android
+        ? 'http://10.0.2.2:8081/api/v1'
+        : 'http://localhost:8081/api/v1';
   }
+
+  static String get versionCheckPlatform =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+          ? 'IOS'
+          : 'ANDROID';
 
   // Gamification Constants
   static const int defaultDailyGoalXp = 100;

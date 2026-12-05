@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/personalization/services/learning_memory_service.dart';
 import '../config/app_config.dart';
 import '../services/auth_service.dart';
+import '../services/session_scope.dart';
 import 'mock_data.dart';
 import 'offline_cache_manager.dart';
 
@@ -15,6 +18,43 @@ class ApiClient {
   static Future<String?> Function()? onRefreshToken;
 
   static final Dio _dio = _createDio();
+  static final Map<int, Future<String?>> _refreshFlights = {};
+  static Future<String?> _refreshSession() {
+    final generation = SessionScope.generation;
+    return _refreshFlights.putIfAbsent(
+        generation,
+        () => onRefreshToken!().whenComplete(() {
+              _refreshFlights.remove(generation);
+            }));
+  }
+
+  @visibleForTesting
+  static Dio get testingDio => _dio;
+
+  static Future<Map<String, dynamic>> joinPvpMatch(String difficulty,
+          {String? challengeId}) async =>
+      Map<String, dynamic>.from((await _dio.post('/student/pvp/matches', data: {
+        'difficulty': difficulty,
+        if (challengeId != null) 'challengeId': challengeId,
+      }))
+          .data as Map);
+  static Future<Map<String, dynamic>> getPvpMatch(String id) async =>
+      Map<String, dynamic>.from(
+          (await _dio.get('/student/pvp/matches/$id')).data as Map);
+  static Future<Map<String, dynamic>> answerPvpMatch(
+          String id, int index, String option) async =>
+      Map<String, dynamic>.from((await _dio.post(
+              '/student/pvp/matches/$id/answers',
+              data: {'index': index, 'option': option}))
+          .data as Map);
+  static Future<Map<String, dynamic>> leavePvpMatch(String id,
+          {bool cancelWaiting = false}) async =>
+      Map<String, dynamic>.from((await _dio.delete('/student/pvp/matches/$id',
+              queryParameters: {'cancelWaiting': cancelWaiting}))
+          .data as Map);
+  static Future<Map<String, dynamic>> hintPvpMatch(String id) async =>
+      Map<String, dynamic>.from(
+          (await _dio.post('/student/pvp/matches/$id/hint')).data as Map);
 
   static Dio _createDio() {
     final dio = Dio(BaseOptions(
@@ -28,25 +68,65 @@ class ApiClient {
     ));
     dio.interceptors.add(
       InterceptorsWrapper(
+        onRequest: (options, handler) {
+          options.extra
+              .putIfAbsent('sessionGeneration', () => SessionScope.generation);
+          if (options.extra['sessionGeneration'] != SessionScope.generation) {
+            handler.reject(DioException(
+                requestOptions: options, type: DioExceptionType.cancel));
+            return;
+          }
+          handler.next(options);
+        },
+        onResponse: (response, handler) {
+          if (response.requestOptions.extra['sessionGeneration'] !=
+              SessionScope.generation) {
+            handler.reject(DioException(
+                requestOptions: response.requestOptions,
+                type: DioExceptionType.cancel));
+            return;
+          }
+          handler.next(response);
+        },
         onError: (DioException error, ErrorInterceptorHandler handler) async {
           final status = error.response?.statusCode;
-          final hadAuth = error.requestOptions.headers.containsKey('Authorization');
-          final alreadyRetried = error.requestOptions.extra['retriedAuth'] == true;
-          if (status == 401 && hadAuth) {
+          final hadAuth =
+              error.requestOptions.headers.containsKey('Authorization');
+          final alreadyRetried =
+              error.requestOptions.extra['retriedAuth'] == true;
+          if (status == 401 &&
+              hadAuth &&
+              error.requestOptions.extra['sessionGeneration'] ==
+                  SessionScope.generation) {
+            // A late 401 for an older token must not revoke a refreshed session.
             if (!alreadyRetried && onRefreshToken != null) {
+              String? freshToken;
               try {
-                final freshToken = await onRefreshToken!();
-                if (freshToken != null && freshToken.isNotEmpty) {
+                freshToken = error.requestOptions.headers['Authorization'] !=
+                        dio.options.headers['Authorization']
+                    ? dio.options.headers['Authorization']
+                        ?.toString()
+                        .replaceFirst('Bearer ', '')
+                    : await _refreshSession();
+              } catch (_) {}
+              if (freshToken != null && freshToken.isNotEmpty) {
+                try {
                   final opts = error.requestOptions;
                   opts.headers['Authorization'] = 'Bearer $freshToken';
                   opts.extra['retriedAuth'] = true;
                   final retryResp = await dio.fetch(opts);
                   handler.resolve(retryResp);
                   return;
+                } on DioException catch (retryError) {
+                  handler.reject(retryError);
+                  return;
                 }
-              } catch (_) {}
+              }
             }
-            onUnauthorized?.call();
+            if (error.requestOptions.extra['sessionGeneration'] ==
+                SessionScope.generation) {
+              onUnauthorized?.call();
+            }
           }
           handler.next(error);
         },
@@ -66,8 +146,9 @@ class ApiClient {
   // 1. Version Check
   static Future<Map<String, dynamic>> checkAppVersion() async {
     try {
-      final response = await _dio.get('/public/mobile/version-check', queryParameters: {
-        'platform': 'ANDROID',
+      final response =
+          await _dio.get('/public/mobile/version-check', queryParameters: {
+        'platform': AppConfig.versionCheckPlatform,
         'currentVersion': AppConfig.appVersion,
         'buildNumber': AppConfig.buildNumber,
       });
@@ -79,17 +160,22 @@ class ApiClient {
 
   // 2. Student Onboarding & Portal Overview (Auto-provisions Google/Email users on Backend + Supabase)
   static Future<bool> completeStudentOnboarding({String? fullName}) async {
-    return (await completeStudentOnboardingWithError(fullName: fullName)) == null;
+    return (await completeStudentOnboardingWithError(fullName: fullName)) ==
+        null;
   }
 
   /// Calls `/auth/student/onboarding`; allows staff/teacher roles (409) to access
   /// learning features on Mobile without mutating their staff role, and returns an
   /// error message only when the account itself is disabled/forbidden (403).
-  static Future<String?> completeStudentOnboardingWithError({String? fullName}) async {
+  static Future<String?> completeStudentOnboardingWithError(
+      {String? fullName}) async {
     try {
       final response = await _dio.post(
         '/auth/student/onboarding',
-        data: {'fullName': fullName?.trim().isNotEmpty == true ? fullName!.trim() : null},
+        data: {
+          'fullName':
+              fullName?.trim().isNotEmpty == true ? fullName!.trim() : null
+        },
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
         return null;
@@ -103,7 +189,9 @@ class ApiClient {
         serverMsg = data['message'].toString().trim();
       }
       final lower = (serverMsg ?? '').toLowerCase();
-      if (status == 403 || lower.contains('vô hiệu hóa') || lower.contains('banned')) {
+      if (status == 403 ||
+          lower.contains('vô hiệu hóa') ||
+          lower.contains('banned')) {
         if (serverMsg != null && serverMsg.isNotEmpty) {
           return serverMsg;
         }
@@ -126,21 +214,26 @@ class ApiClient {
   }
 
   // 3. Dashboard / Habit & Streak (Real Data 100% - No fake numbers)
-  static Future<Map<String, dynamic>> getDashboard() async {
+  static Future<Map<String, dynamic>> getDashboard(
+      {bool localOnly = false}) async {
+    if (!localOnly) await refreshMobileActivitySummary();
     final prefs = await SharedPreferences.getInstance();
     final todayStr = DateTime.now().toIso8601String().split('T')[0];
     final savedTodayDate = prefs.getString('activity_today_date') ?? '';
-    final localTodayXp = (savedTodayDate == todayStr) ? (prefs.getInt('activity_today_xp') ?? 0) : 0;
+    final localTodayXp = (savedTodayDate == todayStr)
+        ? (prefs.getInt('activity_today_xp') ?? 0)
+        : 0;
     final localTotalXp = prefs.getInt('student_total_xp') ?? 0;
     final localStreak = prefs.getInt('student_streak_days') ?? 0;
 
     try {
-      final overview = await getStudentPortalOverview();
+      final overview = localOnly ? null : await getStudentPortalOverview();
       if (overview != null) {
         final metrics = overview['metrics'] as Map<String, dynamic>?;
         final profile = overview['profile'] as Map<String, dynamic>?;
         final enrollments = overview['enrollments'] as List<dynamic>?;
-        final recentAttempts = overview['recentAttempts'] as List<dynamic>? ?? [];
+        final recentAttempts =
+            overview['recentAttempts'] as List<dynamic>? ?? [];
 
         // Real enrolled course from database
         String? courseCode;
@@ -161,11 +254,13 @@ class ApiClient {
         }
 
         final int backendStreak = metrics?['currentStreakDays'] ?? 0;
-        final int streakDays = backendStreak > localStreak ? backendStreak : localStreak;
+        final int streakDays =
+            backendStreak > localStreak ? backendStreak : localStreak;
 
         final int backendCompletedAttempts = metrics?['completedAttempts'] ?? 0;
         final int baseTotalXp = backendCompletedAttempts * 30;
-        final int totalXp = baseTotalXp > localTotalXp ? baseTotalXp : localTotalXp;
+        final int totalXp =
+            baseTotalXp > localTotalXp ? baseTotalXp : localTotalXp;
 
         return {
           'streak': {
@@ -181,11 +276,16 @@ class ApiClient {
             'todayXp': todayXp,
             'isCompletedToday': todayXp >= 100,
           },
-          'enrolledCourseCode': courseCode, // null if student has not enrolled in any class
+          'enrolledCourseCode':
+              courseCode, // null if student has not enrolled in any class
           'enrolledCourseName': courseName,
-          'studentName': profile?['fullName'] ?? AuthService.currentUser?.fullName ?? 'Học viên',
-          'studentCode': profile?['studentCode'] ?? AuthService.currentUser?.studentCode,
-          'targetBand': (profile?['targetBand'] as num?)?.toDouble() ?? AuthService.currentUser?.targetBand,
+          'studentName': profile?['fullName'] ??
+              AuthService.currentUser?.fullName ??
+              'Học viên',
+          'studentCode':
+              profile?['studentCode'] ?? AuthService.currentUser?.studentCode,
+          'targetBand': (profile?['targetBand'] as num?)?.toDouble() ??
+              AuthService.currentUser?.targetBand,
           'unreadNotificationsCount': 0,
           'dueSrsCount': 0,
         };
@@ -194,8 +294,12 @@ class ApiClient {
 
     // Fallback when backend is not running: use logged-in student's real local profile
     final currentUser = AuthService.currentUser;
-    final fallbackTotalXp = localTotalXp > (currentUser?.totalXp ?? 0) ? localTotalXp : (currentUser?.totalXp ?? 0);
-    final fallbackStreak = localStreak > (currentUser?.streakDays ?? 0) ? localStreak : (currentUser?.streakDays ?? 0);
+    final fallbackTotalXp = localTotalXp > (currentUser?.totalXp ?? 0)
+        ? localTotalXp
+        : (currentUser?.totalXp ?? 0);
+    final fallbackStreak = localStreak > (currentUser?.streakDays ?? 0)
+        ? localStreak
+        : (currentUser?.streakDays ?? 0);
 
     return {
       'streak': {
@@ -239,9 +343,11 @@ class ApiClient {
   }
 
   // 5. Curated Deck Study Session (With Offline Cache)
-  static Future<Map<String, dynamic>> getCuratedDeckSession(String deckId) async {
+  static Future<Map<String, dynamic>> getCuratedDeckSession(
+      String deckId) async {
     try {
-      final response = await _dio.get('/student/curated-vocabulary/decks/$deckId/session');
+      final response =
+          await _dio.get('/student/curated-vocabulary/decks/$deckId/session');
       final map = Map<String, dynamic>.from(response.data as Map);
       await OfflineCacheManager.cacheSession(deckId, map);
       return map;
@@ -259,9 +365,11 @@ class ApiClient {
   }
 
   // 5b. Curated Deck Detail (With Offline Cache)
-  static Future<Map<String, dynamic>> getCuratedDeckDetail(String deckId) async {
+  static Future<Map<String, dynamic>> getCuratedDeckDetail(
+      String deckId) async {
     try {
-      final response = await _dio.get('/student/curated-vocabulary/decks/$deckId');
+      final response =
+          await _dio.get('/student/curated-vocabulary/decks/$deckId');
       if (response.statusCode == 200 && response.data is Map) {
         final map = Map<String, dynamic>.from(response.data as Map);
         await OfflineCacheManager.cacheDeckDetail(deckId, map);
@@ -288,10 +396,11 @@ class ApiClient {
   // 5c. Save Curated Item to Personal Notebook
   static Future<bool> saveCuratedItemToNotebook(String itemId) async {
     try {
-      final response = await _dio.post('/student/curated-vocabulary/items/$itemId/save-to-notebook');
+      final response = await _dio
+          .post('/student/curated-vocabulary/items/$itemId/save-to-notebook');
       return response.statusCode == 200;
     } catch (_) {
-      return true;
+      return false;
     }
   }
 
@@ -301,49 +410,112 @@ class ApiClient {
     required String itemId,
     required String masteryStatus,
   }) async {
+    final uid = SessionScope.currentUserId;
+    final generation = SessionScope.generation;
+    if ((await OfflineCacheManager.getPendingQueue(userId: uid)).isNotEmpty) {
+      if (generation != SessionScope.generation) return false;
+      await OfflineCacheManager.queueProgressUpdate(
+          deckId: deckId,
+          itemId: itemId,
+          masteryStatus: masteryStatus,
+          userId: uid);
+      await syncPendingOfflineProgress();
+      return generation == SessionScope.generation;
+    }
     try {
       final response = await _dio.patch(
         '/student/curated-vocabulary/decks/$deckId/items/$itemId/progress',
         data: {'masteryStatus': masteryStatus},
       );
       return response.statusCode == 200;
-    } catch (_) {
+    } on DioException catch (error) {
+      if (generation != SessionScope.generation || !_canRetryOffline(error)) {
+        return false;
+      }
       // Enqueue update to sync later when online
       await OfflineCacheManager.queueProgressUpdate(
         deckId: deckId,
         itemId: itemId,
         masteryStatus: masteryStatus,
+        userId: uid,
       );
       return true;
     }
   }
 
   // 6b. Sync Pending Offline Progress Updates
-  static Future<void> syncPendingOfflineProgress() async {
+  static final Map<int, Future<void>> _progressFlights = {};
+  static final Map<String, Completer<Map<String, dynamic>>> _activityWaiters =
+      {};
+  static Future<void> syncPendingOfflineProgress() {
+    final generation = SessionScope.generation;
+    return _progressFlights.putIfAbsent(
+        generation,
+        () => _syncPendingOfflineProgress().whenComplete(() {
+              _progressFlights.remove(generation);
+            }));
+  }
+
+  static bool _canRetryOffline(DioException e) =>
+      e.type != DioExceptionType.cancel &&
+      (e.response == null ||
+          e.response!.statusCode == 408 ||
+          e.response!.statusCode == 429 ||
+          (e.response!.statusCode ?? 0) >= 500);
+
+  static Future<void> _syncPendingOfflineProgress() async {
+    final uid = SessionScope.currentUserId;
+    final generation = SessionScope.generation;
     final authHeader = _dio.options.headers['Authorization'];
-    if (authHeader is! String || authHeader.trim().isEmpty) {
+    if (uid == 'guest' || authHeader is! String || authHeader.trim().isEmpty) {
       return;
     }
 
-    final queue = await OfflineCacheManager.getPendingQueue();
-    if (queue.isEmpty) return;
-
-    final remaining = <Map<String, dynamic>>[];
-    for (final item in queue) {
-      try {
-        final response = await _dio.patch(
-          '/student/curated-vocabulary/decks/${item['deckId']}/items/${item['itemId']}/progress',
-          data: {'masteryStatus': item['masteryStatus']},
-        );
-        final code = response.statusCode ?? 0;
-        if (code < 200 || code >= 300) {
-          remaining.add(item);
+    while (generation == SessionScope.generation) {
+      final queue = await OfflineCacheManager.getPendingQueue(userId: uid);
+      if (queue.isEmpty) return;
+      for (final item in queue) {
+        if (generation != SessionScope.generation) return;
+        try {
+          final isActivity = item['type'] == 'ACTIVITY';
+          final options = Options(
+              headers: {'Authorization': authHeader},
+              extra: {'sessionGeneration': generation});
+          final response = isActivity
+              ? await _dio.post('/student/portal/activity',
+                  data: item['payload'], options: options)
+              : await _dio.patch(
+                  '/student/curated-vocabulary/decks/${item['deckId']}/items/${item['itemId']}/progress',
+                  data: {'masteryStatus': item['masteryStatus']},
+                  options: options);
+          final code = response.statusCode ?? 0;
+          if (code >= 200 && code < 300) {
+            Map<String, dynamic>? receipt;
+            if (isActivity) {
+              receipt = Map<String, dynamic>.from(response.data as Map);
+              if (receipt['success'] != true ||
+                  receipt['eventId'] != item['id'] ||
+                  receipt['summary'] is! Map) {
+                return;
+              }
+              await AuthService.applyVerifiedActivitySummary(
+                  Map<String, dynamic>.from(receipt['summary'] as Map),
+                  generation: generation);
+            }
+            await OfflineCacheManager.acknowledgeProgress(
+                {item['id'].toString()},
+                userId: uid);
+            final waiter = _activityWaiters[item['id']];
+            if (receipt != null && waiter != null && !waiter.isCompleted) {
+              waiter.complete(receipt);
+            }
+          }
+        } catch (_) {
+          // Keep the failed item and its successors ordered for the next attempt.
+          return;
         }
-      } catch (_) {
-        remaining.add(item);
       }
     }
-    await OfflineCacheManager.replacePendingQueue(remaining);
   }
 
   // 7. Personal Vocabulary Notebook (With Offline Cache)
@@ -396,27 +568,56 @@ class ApiClient {
     required int timeSpentSeconds,
     List<String>? mistakeWordIds,
   }) async {
-    final int xpEarned = AppConfig.xpPerMiniGame + (maxCombo * 2);
+    final generation = SessionScope.generation;
+    final uid = SessionScope.currentUserId;
+    if (uid == 'guest') {
+      return {'success': false, 'queued': false, 'xpEarned': 0};
+    }
+    final bytes = List<int>.generate(16, (_) => Random.secure().nextInt(256));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final eventId =
+        '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+    final waiter = Completer<Map<String, dynamic>>();
+    _activityWaiters[eventId] = waiter;
     try {
-      await _dio.post('/student/portal/activity', data: {
+      await OfflineCacheManager.queueGameActivity({
+        'eventId': eventId,
         'gameType': gameType,
         'score': score,
         'maxCombo': maxCombo,
         'timeSpentSeconds': timeSpentSeconds,
-        'xpEarned': xpEarned,
-        'mistakeWordIds': mistakeWordIds ?? [],
-      });
-    } catch (_) {}
+      }, userId: uid);
+      if (generation != SessionScope.generation) {
+        return {'success': false, 'queued': true, 'xpEarned': 0};
+      }
+      await LearningMemoryService.instance
+          .recordStudyDurationSeconds(timeSpentSeconds);
+      await syncPendingOfflineProgress();
+      if (generation != SessionScope.generation) {
+        return {'success': false, 'queued': true, 'xpEarned': 0};
+      }
+      return waiter.isCompleted
+          ? await waiter.future
+          : {'success': false, 'queued': true, 'xpEarned': 0};
+    } finally {
+      _activityWaiters.remove(eventId);
+    }
+  }
 
-    // Persist real XP, study duration, and maintain streak in local storage & active UserModel
-    await LearningMemoryService.instance.recordStudyDurationSeconds(timeSpentSeconds);
-    await AuthService.addEarnedXpAndRecordStreak(xpEarned);
-
-    return {
-      'success': true,
-      'xpEarned': xpEarned,
-      'isStreakUpdated': true,
-    };
+  static Future<void> refreshMobileActivitySummary() async {
+    final generation = SessionScope.generation;
+    if (SessionScope.currentUserId == 'guest') return;
+    try {
+      final response =
+          await _dio.get('/student/portal/mobile-activity-summary');
+      await AuthService.applyVerifiedActivitySummary(
+          Map<String, dynamic>.from(response.data as Map),
+          generation: generation);
+    } catch (_) {
+      // Keep the last confirmed summary while offline; never invent earned XP.
+    }
   }
 
   // 9. Quick Speaking Prompt & Backend-Proxied Evaluation
@@ -450,7 +651,8 @@ class ApiClient {
     final trimmedSpeech = speechText?.trim() ?? '';
     final hasAudio = audioBase64 != null && audioBase64.isNotEmpty;
     if (!hasAudio && trimmedSpeech.isEmpty) {
-      throw Exception('Chưa thu được âm thanh từ micro. Vui lòng nói vào micro hoặc nhập nội dung bài nói.');
+      throw Exception(
+          'Chưa thu được âm thanh từ micro. Vui lòng nói vào micro hoặc nhập nội dung bài nói.');
     }
 
     try {
@@ -461,7 +663,8 @@ class ApiClient {
           'speechText': trimmedSpeech,
           'durationSeconds': durationSeconds,
           if (hasAudio) 'audioBase64': audioBase64,
-          if (hasAudio && audioMimeType != null && audioMimeType.isNotEmpty) 'audioMimeType': audioMimeType,
+          if (hasAudio && audioMimeType != null && audioMimeType.isNotEmpty)
+            'audioMimeType': audioMimeType,
         },
         options: Options(
           sendTimeout: const Duration(seconds: 30),
@@ -472,16 +675,20 @@ class ApiClient {
         final parsed = Map<String, dynamic>.from(response.data as Map);
         final transcript = parsed['transcript']?.toString().trim() ?? '';
         if (transcript.isEmpty) {
-          throw Exception('Máy chủ AI không nhận diện được giọng nói trong bản ghi âm.');
+          throw Exception(
+              'Máy chủ AI không nhận diện được giọng nói trong bản ghi âm.');
         }
         await LearningMemoryService.instance.recordStudyDurationSeconds(
           durationSeconds > 0 ? durationSeconds : 15,
         );
-        await AuthService.addEarnedXpAndRecordStreak(AppConfig.xpPerSpeakingAttempt);
+        await AuthService.addEarnedXpAndRecordStreak(
+            AppConfig.xpPerSpeakingAttempt);
         try {
           await _dio.post('/student/portal/activity', data: {
             'gameType': 'QUICK_SPEAKING',
-            'score': (((parsed['overallScore'] as num?)?.toDouble() ?? 0.0) * 10).round(),
+            'score':
+                (((parsed['overallScore'] as num?)?.toDouble() ?? 0.0) * 10)
+                    .round(),
             'maxCombo': 0,
             'timeSpentSeconds': durationSeconds,
             'xpEarned': AppConfig.xpPerSpeakingAttempt,
@@ -498,12 +705,14 @@ class ApiClient {
         serverMsg = data['message'].toString().trim();
       }
       if (status == 401) {
-        throw Exception('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để chấm điểm Speaking.');
+        throw Exception(
+            'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để chấm điểm Speaking.');
       }
       if (e.type == DioExceptionType.receiveTimeout ||
           e.type == DioExceptionType.sendTimeout ||
           e.type == DioExceptionType.connectionTimeout) {
-        throw Exception('Máy chủ AI xử lý quá lâu (hết thời gian chờ). Vui lòng thử lại.');
+        throw Exception(
+            'Máy chủ AI xử lý quá lâu (hết thời gian chờ). Vui lòng thử lại.');
       }
       throw Exception(
         (serverMsg != null && serverMsg.isNotEmpty)
@@ -514,7 +723,8 @@ class ApiClient {
   }
 
   // 10. Leaderboard (Multi-student Real Backend Query with Offline Fallback)
-  static Future<Map<String, dynamic>> getLeaderboard({required String scope, String? courseId}) async {
+  static Future<Map<String, dynamic>> getLeaderboard(
+      {required String scope, String? courseId}) async {
     try {
       final response = await _dio.get(
         '/student/friends/xp-leaderboard',
@@ -546,8 +756,10 @@ class ApiClient {
 
     final currentUser = AuthService.currentUser;
     final prefs = await SharedPreferences.getInstance();
-    final realXp = prefs.getInt('student_total_xp') ?? currentUser?.totalXp ?? 0;
-    final realStreak = prefs.getInt('student_streak_days') ?? currentUser?.streakDays ?? 0;
+    final realXp =
+        prefs.getInt('student_total_xp') ?? currentUser?.totalXp ?? 0;
+    final realStreak =
+        prefs.getInt('student_streak_days') ?? currentUser?.streakDays ?? 0;
     final realName = currentUser?.fullName ?? 'Bạn (Học viên)';
 
     final myEntry = {
@@ -562,7 +774,10 @@ class ApiClient {
     if (scope == 'COURSE') {
       return {
         'courseId': courseCode ?? 'enrolled_class',
-        'courseName': courseName ?? (courseCode != null ? 'Lớp $courseCode' : 'Chưa tham gia lớp học nào'),
+        'courseName': courseName ??
+            (courseCode != null
+                ? 'Lớp $courseCode'
+                : 'Chưa tham gia lớp học nào'),
         'hasEnrolledClass': courseName != null || courseCode != null,
         'weekStartDate': DateTime.now().toIso8601String().split('T')[0],
         'myRank': 1,
@@ -590,7 +805,8 @@ class ApiClient {
       );
       if (response.data is List) {
         return List<Map<String, dynamic>>.from(
-          (response.data as List).map((e) => Map<String, dynamic>.from(e as Map)),
+          (response.data as List)
+              .map((e) => Map<String, dynamic>.from(e as Map)),
         );
       }
     } catch (_) {}
@@ -700,9 +916,11 @@ class ApiClient {
     return null;
   }
 
-  static Future<Map<String, dynamic>?> saveCompanionProfile(Map<String, dynamic> payload) async {
+  static Future<Map<String, dynamic>?> saveCompanionProfile(
+      Map<String, dynamic> payload) async {
     try {
-      final response = await _dio.put('/student/companion-profile', data: payload);
+      final response =
+          await _dio.put('/student/companion-profile', data: payload);
       if (response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
       }
@@ -748,7 +966,8 @@ class ApiClient {
 
   static Future<Map<String, dynamic>?> getAdaptiveRecommendation() async {
     try {
-      final response = await _dio.get('/student/adaptive-learning/recommendation');
+      final response =
+          await _dio.get('/student/adaptive-learning/recommendation');
       if (response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
       }
@@ -767,9 +986,11 @@ class ApiClient {
     return null;
   }
 
-  static Future<Map<String, dynamic>?> claimRoutineGemReward(String stepKey) async {
+  static Future<Map<String, dynamic>?> claimRoutineGemReward(
+      String stepKey) async {
     try {
-      final response = await _dio.post('/student/economy/claim-routine', data: {'stepKey': stepKey});
+      final response = await _dio
+          .post('/student/economy/claim-routine', data: {'stepKey': stepKey});
       if (response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
       }
@@ -777,7 +998,8 @@ class ApiClient {
     return null;
   }
 
-  static Future<Map<String, dynamic>> claimAchievementReward(String milestoneId) async {
+  static Future<Map<String, dynamic>> claimAchievementReward(
+      String milestoneId) async {
     try {
       final response = await _dio.post(
         '/student/economy/achievements/claim',
@@ -797,7 +1019,8 @@ class ApiClient {
 
   static Future<Map<String, dynamic>> buyShopItem(String itemId) async {
     try {
-      final response = await _dio.post('/student/economy/shop/buy', data: {'itemId': itemId});
+      final response = await _dio
+          .post('/student/economy/shop/buy', data: {'itemId': itemId});
       if (response.data is Map) {
         return {'wallet': Map<String, dynamic>.from(response.data as Map)};
       }
@@ -813,7 +1036,8 @@ class ApiClient {
 
   static Future<Map<String, dynamic>?> equipShopItem(String itemId) async {
     try {
-      final response = await _dio.post('/student/economy/shop/equip', data: {'itemId': itemId});
+      final response = await _dio
+          .post('/student/economy/shop/equip', data: {'itemId': itemId});
       if (response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
       }
@@ -862,7 +1086,8 @@ class ApiClient {
   }
 
   // 14. Personalized Notifications & Study Schedule
-  static Future<List<Map<String, dynamic>>> getMobileNotifications({bool unreadOnly = false}) async {
+  static Future<List<Map<String, dynamic>>> getMobileNotifications(
+      {bool unreadOnly = false}) async {
     try {
       final response = await _dio.get(
         '/student/mobile-notifications',
@@ -870,7 +1095,8 @@ class ApiClient {
       );
       if (response.data is List) {
         return List<Map<String, dynamic>>.from(
-          (response.data as List).map((e) => Map<String, dynamic>.from(e as Map)),
+          (response.data as List)
+              .map((e) => Map<String, dynamic>.from(e as Map)),
         );
       }
     } catch (_) {}
@@ -879,7 +1105,8 @@ class ApiClient {
 
   static Future<int> getUnreadNotificationCount() async {
     try {
-      final response = await _dio.get('/student/mobile-notifications/unread-count');
+      final response =
+          await _dio.get('/student/mobile-notifications/unread-count');
       if (response.data is Map) {
         return ((response.data as Map)['unreadCount'] as num?)?.toInt() ?? 0;
       }
@@ -901,7 +1128,8 @@ class ApiClient {
 
   static Future<Map<String, dynamic>?> getStudyNotificationSchedule() async {
     try {
-      final response = await _dio.get('/student/mobile-notifications/study-schedule');
+      final response =
+          await _dio.get('/student/mobile-notifications/study-schedule');
       if (response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
       }
@@ -909,9 +1137,11 @@ class ApiClient {
     return null;
   }
 
-  static Future<Map<String, dynamic>?> saveStudyNotificationSchedule(Map<String, dynamic> payload) async {
+  static Future<Map<String, dynamic>?> saveStudyNotificationSchedule(
+      Map<String, dynamic> payload) async {
     try {
-      final response = await _dio.put('/student/mobile-notifications/study-schedule', data: payload);
+      final response = await _dio
+          .put('/student/mobile-notifications/study-schedule', data: payload);
       if (response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
       }
@@ -925,19 +1155,23 @@ class ApiClient {
       final response = await _dio.get('/student/friends');
       if (response.data is List) {
         return List<Map<String, dynamic>>.from(
-          (response.data as List).map((e) => Map<String, dynamic>.from(e as Map)),
+          (response.data as List)
+              .map((e) => Map<String, dynamic>.from(e as Map)),
         );
       }
     } catch (_) {}
     return const [];
   }
 
-  static Future<List<Map<String, dynamic>>> searchRealLearners(String query) async {
+  static Future<List<Map<String, dynamic>>> searchRealLearners(String query,
+      {CancelToken? cancelToken}) async {
     try {
-      final response = await _dio.get('/student/friends/search', queryParameters: {'q': query});
+      final response = await _dio.get('/student/friends/search',
+          queryParameters: {'q': query}, cancelToken: cancelToken);
       if (response.data is List) {
         return List<Map<String, dynamic>>.from(
-          (response.data as List).map((e) => Map<String, dynamic>.from(e as Map)),
+          (response.data as List)
+              .map((e) => Map<String, dynamic>.from(e as Map)),
         );
       }
     } catch (_) {}
@@ -946,7 +1180,8 @@ class ApiClient {
 
   static Future<bool> sendRealFriendRequest(String targetUserId) async {
     try {
-      final response = await _dio.post('/student/friends/request', data: {'targetUserId': targetUserId});
+      final response = await _dio.post('/student/friends/request',
+          data: {'targetUserId': targetUserId});
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -976,7 +1211,8 @@ class ApiClient {
       final response = await _dio.get('/student/friends/leaderboard');
       if (response.data is List) {
         return List<Map<String, dynamic>>.from(
-          (response.data as List).map((e) => Map<String, dynamic>.from(e as Map)),
+          (response.data as List)
+              .map((e) => Map<String, dynamic>.from(e as Map)),
         );
       }
     } catch (_) {}
@@ -988,7 +1224,8 @@ class ApiClient {
       final response = await _dio.get('/student/friends/challenges');
       if (response.data is List) {
         return List<Map<String, dynamic>>.from(
-          (response.data as List).map((e) => Map<String, dynamic>.from(e as Map)),
+          (response.data as List)
+              .map((e) => Map<String, dynamic>.from(e as Map)),
         );
       }
     } catch (_) {}
@@ -1010,7 +1247,8 @@ class ApiClient {
     return res.data;
   }
 
-  static Future<({Map<String, dynamic>? data, String? error})> createPvpChallengeDetailed({
+  static Future<({Map<String, dynamic>? data, String? error})>
+      createPvpChallengeDetailed({
     required String opponentId,
     required String gameMode,
     required String difficulty,
@@ -1024,7 +1262,10 @@ class ApiClient {
         'wagerGems': wagerGems,
       });
       if (response.data is Map) {
-        return (data: Map<String, dynamic>.from(response.data as Map), error: null);
+        return (
+          data: Map<String, dynamic>.from(response.data as Map),
+          error: null
+        );
       }
       return (data: null, error: 'Phản hồi tạo lời mời không hợp lệ.');
     } on DioException catch (e) {
@@ -1067,11 +1308,15 @@ class ApiClient {
         '/student/friends/challenges/$challengeId/respond',
         data: {
           'accept': accept,
-          if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+          if (reason != null && reason.trim().isNotEmpty)
+            'reason': reason.trim(),
         },
       );
       if (response.data is Map) {
-        return (data: Map<String, dynamic>.from(response.data as Map), error: null);
+        return (
+          data: Map<String, dynamic>.from(response.data as Map),
+          error: null
+        );
       }
       return (data: null, error: 'Phản hồi lời mời không hợp lệ.');
     } on DioException catch (e) {
@@ -1090,9 +1335,11 @@ class ApiClient {
     }
   }
 
-  static Future<Map<String, dynamic>?> getPvpChallengeStatus(String challengeId) async {
+  static Future<Map<String, dynamic>?> getPvpChallengeStatus(
+      String challengeId) async {
     try {
-      final response = await _dio.get('/student/friends/challenges/$challengeId');
+      final response =
+          await _dio.get('/student/friends/challenges/$challengeId');
       if (response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
       }
@@ -1100,15 +1347,19 @@ class ApiClient {
     return null;
   }
 
-  static Future<void> cancelPvpChallenge(String challengeId) async {
+  static Future<bool> cancelPvpChallenge(String challengeId) async {
     try {
-      await _dio.post('/student/friends/challenges/$challengeId/cancel');
-    } catch (_) {}
+      await _dio.delete('/student/friends/challenges/$challengeId');
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<void> updatePresence(String activity) async {
     try {
-      await _dio.post('/student/friends/presence', data: {'activity': activity});
+      await _dio
+          .post('/student/friends/presence', data: {'activity': activity});
     } catch (_) {}
   }
 }

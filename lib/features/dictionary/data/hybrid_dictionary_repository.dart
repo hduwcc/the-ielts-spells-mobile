@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,16 +7,15 @@ import '../../../core/network/api_client.dart';
 import '../models/dictionary_models.dart';
 import 'mlkit_translator_stub.dart'
     if (dart.library.io) 'mlkit_translator_io.dart';
-import 'sqlite_dict_stub.dart'
-    if (dart.library.io) 'sqlite_dict_io.dart';
+import 'sqlite_dict_stub.dart' if (dart.library.io) 'sqlite_dict_io.dart';
 
 class HybridDictionaryRepository {
   HybridDictionaryRepository._();
-  static final HybridDictionaryRepository instance = HybridDictionaryRepository._();
+  static final HybridDictionaryRepository instance =
+      HybridDictionaryRepository._();
 
   static const String _recentCacheKey = 'dict_recent_entries_v1';
   static const String _historyWordsKey = 'dict_recent_queries_v1';
-  static const String _geminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
 
   final SqliteDictionaryAdapter _sqlite = SqliteDictionaryAdapter();
   final MlKitTranslatorAdapter _mlkit = MlKitTranslatorAdapter();
@@ -33,15 +31,18 @@ class HybridDictionaryRepository {
   Future<void> _ensureCoreLoaded() async {
     if (_coreEntries != null) return;
     try {
-      final raw = await rootBundle.loadString('assets/dict/core_ielts_dict.json');
+      final raw =
+          await rootBundle.loadString('assets/dict/core_ielts_dict.json');
       final decoded = jsonDecode(raw);
       if (decoded is List) {
         final list = <Map<String, dynamic>>[];
         for (final rawItem in decoded) {
           if (rawItem is! Map) continue;
           final rawMap = Map<String, dynamic>.from(rawItem);
-          final dir = (rawMap['d'] ?? rawMap['direction'] ?? 'EN_VI').toString();
-          final headword = (rawMap['w'] ?? rawMap['headword'] ?? '').toString().trim();
+          final dir =
+              (rawMap['d'] ?? rawMap['direction'] ?? 'EN_VI').toString();
+          final headword =
+              (rawMap['w'] ?? rawMap['headword'] ?? '').toString().trim();
           if (headword.isEmpty) continue;
           final lower = headword.toLowerCase();
           final norm = DictionaryDirection.normalizeForSearch(headword);
@@ -68,9 +69,11 @@ class HybridDictionaryRepository {
           if (wfList is List) {
             for (final wf in wfList) {
               if (wf is Map) {
-                final item = DictionaryWordFamilyItem.fromJson(Map<String, dynamic>.from(wf));
+                final item = DictionaryWordFamilyItem.fromJson(
+                    Map<String, dynamic>.from(wf));
                 if (item.word.isNotEmpty) {
-                  _wordFamilyFallback.putIfAbsent(item.word.toLowerCase(), () => item);
+                  _wordFamilyFallback.putIfAbsent(
+                      item.word.toLowerCase(), () => item);
                 }
               }
             }
@@ -97,7 +100,8 @@ class HybridDictionaryRepository {
   Future<Map<String, dynamic>> getOfflineStatus() async {
     final sqliteInstalled = await _sqlite.isBundleInstalled();
     final sqliteCount = sqliteInstalled ? await _sqlite.getEntryCount() : 0;
-    final mlkitReady = supportsMlKit ? await _mlkit.areModelsDownloaded() : false;
+    final mlkitReady =
+        supportsMlKit ? await _mlkit.areModelsDownloaded() : false;
     await _ensureCoreLoaded();
     return {
       'supportsNativeOffline': supportsNativeOffline,
@@ -197,7 +201,8 @@ class HybridDictionaryRepository {
   }
 
   /// TFLAT-style related entries for phrases or near-misses (e.g. "Cơn mưa" -> ["mưa", "cơn", ...])
-  Future<List<DictionarySuggestItem>> findRelatedWords(String query, {int limit = 6}) async {
+  Future<List<DictionarySuggestItem>> findRelatedWords(String query,
+      {int limit = 6}) async {
     await _ensureCoreLoaded();
     final clean = query.trim();
     if (clean.isEmpty) return const [];
@@ -214,7 +219,8 @@ class HybridDictionaryRepository {
     // Exact matches for constituent words
     for (final tok in tokens) {
       final normTok = DictionaryDirection.normalizeForSearch(tok);
-      final hit = _exactIndex['${dir.wireValue}::$tok'] ?? _normIndex['${dir.wireValue}::$normTok'];
+      final hit = _exactIndex['${dir.wireValue}::$tok'] ??
+          _normIndex['${dir.wireValue}::$normTok'];
       if (hit != null && seen.add(hit['headwordLower'].toString())) {
         results.add(DictionarySuggestItem(
           headword: hit['headword'].toString(),
@@ -235,7 +241,8 @@ class HybridDictionaryRepository {
       final hl = e['headwordLower'].toString();
       final hn = e['normalizedHeadword'].toString();
       final matchesPhrase = hn.contains(normQuery) ||
-          (tokens.isNotEmpty && tokens.any((t) => hl.startsWith(t) && hl.length <= t.length + 5));
+          (tokens.isNotEmpty &&
+              tokens.any((t) => hl.startsWith(t) && hl.length <= t.length + 5));
       if (matchesPhrase && seen.add(hl)) {
         results.add(DictionarySuggestItem(
           headword: e['headword'].toString(),
@@ -271,7 +278,8 @@ class HybridDictionaryRepository {
         direction: direction.wireValue,
       );
       if (onlineMap != null) {
-        final onlineResult = DictionaryLookupResult.fromJson(onlineMap, isOffline: false);
+        final onlineResult =
+            DictionaryLookupResult.fromJson(onlineMap, isOffline: false);
         await _cacheResult(onlineResult);
         await _recordQueryHistory(onlineResult.headword);
         return onlineResult;
@@ -321,7 +329,10 @@ class HybridDictionaryRepository {
         meanings: [
           DictionaryMeaningGroup(
             partOfSpeech: wfItem.pos.isNotEmpty ? wfItem.pos : 'general',
-            items: [DictionaryMeaningItem(meaning: wfItem.meaningVi, examples: const [])],
+            items: [
+              DictionaryMeaningItem(
+                  meaning: wfItem.meaningVi, examples: const [])
+            ],
           ),
         ],
         ieltsDefinitions: const [],
@@ -344,13 +355,19 @@ class HybridDictionaryRepository {
       final dirStr = autoTrans.sourceLang == 'vi' ? 'VI_EN' : 'EN_VI';
       final meanings = [
         DictionaryMeaningGroup(
-          partOfSpeech: 'Dịch tự động (${autoTrans.sourceLang.toUpperCase()} ➔ ${autoTrans.targetLang.toUpperCase()})',
+          partOfSpeech:
+              'Dịch tự động (${autoTrans.sourceLang.toUpperCase()} ➔ ${autoTrans.targetLang.toUpperCase()})',
           items: [
             DictionaryMeaningItem(
               meaning: autoTrans.translatedText,
-              examples: autoTrans.ieltsTip != null && autoTrans.ieltsTip!.isNotEmpty
-                  ? [DictionaryExampleItem(text: 'Gợi ý IELTS:', translation: autoTrans.ieltsTip!)]
-                  : const [],
+              examples:
+                  autoTrans.ieltsTip != null && autoTrans.ieltsTip!.isNotEmpty
+                      ? [
+                          DictionaryExampleItem(
+                              text: 'Gợi ý IELTS:',
+                              translation: autoTrans.ieltsTip!)
+                        ]
+                      : const [],
             ),
           ],
         ),
@@ -386,9 +403,11 @@ class HybridDictionaryRepository {
     String effectiveSource = sourceLang;
     String effectiveTarget = targetLang;
     final hasVietnameseDiacritics =
-        DictionaryDirection.resolve(clean, DictionaryDirection.auto) == DictionaryDirection.viEn;
+        DictionaryDirection.resolve(clean, DictionaryDirection.auto) ==
+            DictionaryDirection.viEn;
 
-    if (effectiveSource == 'auto' || (hasVietnameseDiacritics && effectiveSource == 'en')) {
+    if (effectiveSource == 'auto' ||
+        (hasVietnameseDiacritics && effectiveSource == 'en')) {
       effectiveSource = hasVietnameseDiacritics ? 'vi' : 'en';
       effectiveTarget = effectiveSource == 'vi' ? 'en' : 'vi';
     } else if (effectiveTarget == 'auto') {
@@ -404,17 +423,6 @@ class HybridDictionaryRepository {
       );
       if (online != null) {
         return TranslationResult.fromJson(online);
-      }
-
-      // Direct Gemini fallback when backend server hasn't restarted yet or is unreachable
-      final geminiRes = await _translateViaDirectGemini(
-        text: clean,
-        sourceLang: effectiveSource,
-        targetLang: effectiveTarget,
-        includeIeltsTip: includeIeltsTip,
-      );
-      if (geminiRes != null) {
-        return geminiRes;
       }
     }
 
@@ -440,80 +448,11 @@ class HybridDictionaryRepository {
     return null;
   }
 
-  Future<TranslationResult?> _translateViaDirectGemini({
-    required String text,
-    required String sourceLang,
-    required String targetLang,
-    required bool includeIeltsTip,
-  }) async {
-    if (_geminiApiKey.isEmpty) return null;
-    try {
-      final dio = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 18),
-      ));
-      final srcName = sourceLang == 'vi' ? 'Vietnamese' : 'English';
-      final tgtName = targetLang == 'en' ? 'English' : 'Vietnamese';
-      final prompt = '''
-You are an accurate English-Vietnamese dictionary & IELTS translator.
-Translate the following $srcName text into natural $tgtName.
-${includeIeltsTip ? 'Also provide a concise IELTS academic phrasing tip in Vietnamese and up to 3 useful keyVocabulary items.' : 'Set ieltsTip to null and keyVocabulary to [].'}
-Return STRICTLY RAW JSON (no markdown fences):
-{
-  "translatedText": "...",
-  "ieltsTip": "...",
-  "keyVocabulary": [{"term": "...", "meaning": "...", "partOfSpeech": "..."}]
-}
-Text:
-$text
-''';
-      final response = await dio.post(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$_geminiApiKey',
-        data: {
-          'contents': [
-            {
-              'parts': [
-                {'text': prompt}
-              ]
-            }
-          ]
-        },
-      );
-      if (response.statusCode == 200 && response.data != null) {
-        final candidates = response.data['candidates'] as List?;
-        if (candidates != null && candidates.isNotEmpty) {
-          final rawText = candidates[0]['content']['parts'][0]['text'] as String;
-          final cleanJson = rawText
-              .replaceAll(RegExp(r'^```(?:json)?\s*', multiLine: true), '')
-              .replaceAll(RegExp(r'```\s*$', multiLine: true), '')
-              .trim();
-          final parsed = jsonDecode(cleanJson) as Map<String, dynamic>;
-          final translated = parsed['translatedText']?.toString().trim() ?? '';
-          if (translated.isNotEmpty) {
-            return TranslationResult(
-              sourceText: text,
-              translatedText: translated,
-              sourceLang: sourceLang,
-              targetLang: targetLang,
-              provider: 'GEMINI_AI',
-              ieltsTip: parsed['ieltsTip']?.toString(),
-              keyVocabulary: ((parsed['keyVocabulary'] as List?) ?? const [])
-                  .whereType<Map>()
-                  .map((e) => KeyVocabHighlight.fromJson(Map<String, dynamic>.from(e)))
-                  .toList(),
-              isOffline: false,
-            );
-          }
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
-
   Future<bool> saveToNotebook(DictionaryLookupResult result) async {
     String? firstMeaning = result.summary;
     String? firstExample;
-    if ((firstMeaning == null || firstMeaning.isEmpty) && result.meanings.isNotEmpty) {
+    if ((firstMeaning == null || firstMeaning.isEmpty) &&
+        result.meanings.isNotEmpty) {
       firstMeaning = result.meanings.first.items.firstOrNull?.meaning;
     }
     if (result.ieltsDefinitions.isNotEmpty) {
@@ -550,7 +489,8 @@ $text
     if (clean.isEmpty) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final current = List<String>.from(prefs.getStringList(_historyWordsKey) ?? const []);
+      final current =
+          List<String>.from(prefs.getStringList(_historyWordsKey) ?? const []);
       current.removeWhere((w) => w.toLowerCase() == clean.toLowerCase());
       current.insert(0, clean);
       if (current.length > 20) current.removeRange(20, current.length);
@@ -599,7 +539,8 @@ $text
   }
 
   DictionaryLookupResult _mapCoreEntry(Map<String, dynamic> entry) {
-    final payload = Map<String, dynamic>.from((entry['payload'] as Map?) ?? const {});
+    final payload =
+        Map<String, dynamic>.from((entry['payload'] as Map?) ?? const {});
     return DictionaryLookupResult.fromJson({
       'headword': entry['headword'],
       'direction': entry['direction'],

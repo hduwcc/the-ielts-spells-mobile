@@ -483,13 +483,12 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            'Chọn giọng đọc mục tiêu (Accent):',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: c.textPrimary),
-                          ),
+                        Text(
+                          'Chọn giọng đọc mục tiêu (Accent):',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: c.textPrimary),
                         ),
                         TextButton.icon(
                           onPressed: _playAccentSamplePreview,

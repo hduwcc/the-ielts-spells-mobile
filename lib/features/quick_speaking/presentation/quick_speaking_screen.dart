@@ -28,41 +28,67 @@ class QuickSpeakingScreen extends StatefulWidget {
   State<QuickSpeakingScreen> createState() => _QuickSpeakingScreenState();
 }
 
-class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
+class _QuickSpeakingScreenState extends State<QuickSpeakingScreen>
+    with WidgetsBindingObserver {
   static final List<SpeakingPrompt> _promptBank = [
     SpeakingPrompt.fromJson(MockData.quickSpeakingDailyPrompt),
     SpeakingPrompt(
       id: 'qs_a2_routine',
       topicCategory: 'A2 • Đời sống hàng ngày',
-      questionPrompt: 'Describe your favorite time of day and what you usually do then.',
+      questionPrompt:
+          'Describe your favorite time of day and what you usually do then.',
       targetTimeSeconds: 45,
-      suggestedKeywords: ['morning routine', 'refreshing', 'peaceful', 'energized'],
+      suggestedKeywords: [
+        'morning routine',
+        'refreshing',
+        'peaceful',
+        'energized'
+      ],
     ),
     SpeakingPrompt(
       id: 'qs_b1_tech',
       topicCategory: 'B1 • Công nghệ & Học tập',
-      questionPrompt: 'How has technology changed the way young people learn English today?',
+      questionPrompt:
+          'How has technology changed the way young people learn English today?',
       targetTimeSeconds: 45,
-      suggestedKeywords: ['interactive apps', 'instant feedback', 'accessible', 'micro-learning'],
+      suggestedKeywords: [
+        'interactive apps',
+        'instant feedback',
+        'accessible',
+        'micro-learning'
+      ],
     ),
     SpeakingPrompt(
       id: 'qs_b2_travel',
       topicCategory: 'B2 • Du lịch & Văn hóa',
-      questionPrompt: 'Do you prefer traveling alone or with friends? Explain your reasons.',
+      questionPrompt:
+          'Do you prefer traveling alone or with friends? Explain your reasons.',
       targetTimeSeconds: 45,
-      suggestedKeywords: ['spontaneous', 'broaden horizons', 'shared memories', 'flexibility'],
+      suggestedKeywords: [
+        'spontaneous',
+        'broaden horizons',
+        'shared memories',
+        'flexibility'
+      ],
     ),
     SpeakingPrompt(
       id: 'qs_c1_work',
       topicCategory: 'C1 • Nghề nghiệp & Xã hội',
-      questionPrompt: 'Should companies prioritize remote work flexibility or in-person collaboration?',
+      questionPrompt:
+          'Should companies prioritize remote work flexibility or in-person collaboration?',
       targetTimeSeconds: 45,
-      suggestedKeywords: ['work-life balance', 'synergy', 'autonomous', 'hybrid model'],
+      suggestedKeywords: [
+        'work-life balance',
+        'synergy',
+        'autonomous',
+        'hybrid model'
+      ],
     ),
     SpeakingPrompt(
       id: 'qs_a1_hobby',
       topicCategory: 'A1 • Sở thích cuối tuần',
-      questionPrompt: 'What do you usually enjoy doing in your free time on weekends?',
+      questionPrompt:
+          'What do you usually enjoy doing in your free time on weekends?',
       targetTimeSeconds: 45,
       suggestedKeywords: ['relaxing', 'hang out', 'listen to music', 'outdoor'],
     ),
@@ -71,35 +97,64 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
       topicCategory: 'A2 • Thời tiết & Mùa',
       questionPrompt: 'Which season of the year do you like best and why?',
       targetTimeSeconds: 45,
-      suggestedKeywords: ['mild weather', 'cool breeze', 'pleasant', 'outdoor activities'],
+      suggestedKeywords: [
+        'mild weather',
+        'cool breeze',
+        'pleasant',
+        'outdoor activities'
+      ],
     ),
     SpeakingPrompt(
       id: 'qs_b1_music',
       topicCategory: 'B1 • Âm nhạc & Cảm xúc',
-      questionPrompt: 'How does listening to music help people concentrate or reduce stress?',
+      questionPrompt:
+          'How does listening to music help people concentrate or reduce stress?',
       targetTimeSeconds: 45,
-      suggestedKeywords: ['unwind', 'uplifting', 'focus better', 'emotional balance'],
+      suggestedKeywords: [
+        'unwind',
+        'uplifting',
+        'focus better',
+        'emotional balance'
+      ],
     ),
     SpeakingPrompt(
       id: 'qs_b2_env',
       topicCategory: 'B2 • Môi trường & Thói quen xanh',
-      questionPrompt: 'What small daily habits can individuals adopt to reduce plastic waste?',
+      questionPrompt:
+          'What small daily habits can individuals adopt to reduce plastic waste?',
       targetTimeSeconds: 45,
-      suggestedKeywords: ['reusable bags', 'sustainable', 'carbon footprint', 'raise awareness'],
+      suggestedKeywords: [
+        'reusable bags',
+        'sustainable',
+        'carbon footprint',
+        'raise awareness'
+      ],
     ),
     SpeakingPrompt(
       id: 'qs_c1_ai',
       topicCategory: 'C1 • Trí tuệ nhân tạo & Giáo dục',
-      questionPrompt: 'How can universities ensure AI tools enhance rather than replace genuine learning?',
+      questionPrompt:
+          'How can universities ensure AI tools enhance rather than replace genuine learning?',
       targetTimeSeconds: 45,
-      suggestedKeywords: ['critical inquiry', 'academic integrity', 'augment', 'pedagogical'],
+      suggestedKeywords: [
+        'critical inquiry',
+        'academic integrity',
+        'augment',
+        'pedagogical'
+      ],
     ),
     SpeakingPrompt(
       id: 'qs_c2_media',
       topicCategory: 'C2 • Truyền thông & Tư duy phản biện',
-      questionPrompt: 'To what extent do short-form social media videos undermine sustained attention spans?',
+      questionPrompt:
+          'To what extent do short-form social media videos undermine sustained attention spans?',
       targetTimeSeconds: 45,
-      suggestedKeywords: ['cognitive fragmentation', 'instant gratification', 'deep reading', 'mitigate'],
+      suggestedKeywords: [
+        'cognitive fragmentation',
+        'instant gratification',
+        'deep reading',
+        'mitigate'
+      ],
     ),
   ];
 
@@ -115,12 +170,15 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
   String? _lastRecordingPath;
   bool _isRecording = false;
   bool _isEvaluating = false;
+  bool _isChangingRecording = false;
+  bool _isAppActive = true;
   int _secondsRecorded = 0;
   Timer? _recordTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final cefr = LearnerProfileService.instance.current.cefrLevel;
     switch (cefr) {
       case CefrLevel.a1:
@@ -147,12 +205,17 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
 
   Future<void> _loadRemotePrompt({String? excludeId}) async {
     if (AuthService.isTestEnvironment || !AuthService.isAuthenticated) return;
-    final cefrCode = LearnerProfileService.instance.current.cefrLevel.name.toUpperCase();
+    final cefrCode =
+        LearnerProfileService.instance.current.cefrLevel.name.toUpperCase();
     final data = await ApiClient.getQuickSpeakingPrompt(
       cefrLevel: cefrCode,
       excludeId: excludeId,
     );
-    if (data != null && mounted) {
+    if (data != null &&
+        mounted &&
+        !_isRecording &&
+        !_isEvaluating &&
+        !_isChangingRecording) {
       setState(() {
         _remotePrompt = SpeakingPrompt.fromJson(data);
       });
@@ -161,6 +224,7 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     ChallengeInviteWatcher.instance.setActivityStatus('ONLINE');
     _recordTimer?.cancel();
     _ampSub?.cancel();
@@ -172,11 +236,51 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
     super.dispose();
   }
 
-  void _toggleRecording() {
-    if (_isRecording) {
-      _stopRecordingAndEvaluate();
-    } else {
-      _startRecording();
+  Future<void> _toggleRecording() async {
+    if (_isChangingRecording || _isEvaluating || !_isAppActive) return;
+    _isChangingRecording = true;
+    try {
+      if (_isRecording) {
+        await _stopRecordingAndEvaluate();
+      } else {
+        await _startRecording();
+      }
+    } finally {
+      _isChangingRecording = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _isAppActive = true;
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _isAppActive = false;
+      if (_isRecording && !_isChangingRecording) {
+        unawaited(_interruptRecording());
+      }
+    }
+  }
+
+  Future<void> _interruptRecording() async {
+    _isChangingRecording = true;
+    _recordTimer?.cancel();
+    setState(() => _isRecording = false);
+    try {
+      await _ampSub?.cancel();
+      _ampSub = null;
+      if (!AuthService.isTestEnvironment) await _recorder.cancel();
+    } catch (_) {
+      // The OS may already have released the microphone while backgrounding.
+    } finally {
+      _isChangingRecording = false;
+      if (mounted) {
+        _amplitudeNotifier.value = 0.0;
+        _showMicError(
+            'Thu âm đã dừng khi ứng dụng vào nền. Vui lòng thu lại bài nói.');
+      }
     }
   }
 
@@ -210,12 +314,14 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
     if (!AuthService.isTestEnvironment) {
       try {
         final hasPermission = await _recorder.hasPermission();
+        if (!mounted || !_isAppActive) return;
         if (!hasPermission) {
           _showMicError('Vui lòng cấp quyền Micro để thu âm bài nói thực tế.');
           return;
         }
         final outPath = await buildQuickSpeakingRecordingPath();
         final encoder = await _resolveRecorderEncoder();
+        if (!mounted || !_isAppActive) return;
         await _recorder.start(
           RecordConfig(
             encoder: encoder,
@@ -228,8 +334,16 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
           ),
           path: outPath,
         );
+        if (!mounted || !_isAppActive) {
+          await _recorder.cancel();
+          return;
+        }
         _lastRecordingPath = outPath;
         await _ampSub?.cancel();
+        if (!mounted || !_isAppActive) {
+          await _recorder.cancel();
+          return;
+        }
         _ampSub = _recorder
             .onAmplitudeChanged(const Duration(milliseconds: 120))
             .listen((amp) {
@@ -238,7 +352,8 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
           _amplitudeNotifier.value = normalized;
         });
       } catch (e) {
-        _showMicError('Không thể khởi động Micro ($e). Vui lòng kiểm tra thiết bị thu âm.');
+        _showMicError(
+            'Không thể khởi động Micro ($e). Vui lòng kiểm tra thiết bị thu âm.');
         return;
       }
     }
@@ -261,7 +376,7 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
           _secondsRecorded++;
         });
       } else {
-        _stopRecordingAndEvaluate();
+        unawaited(_toggleRecording());
       }
     });
   }
@@ -269,6 +384,7 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
   Future<void> _stopRecordingAndEvaluate() async {
     _recordTimer?.cancel();
     await _ampSub?.cancel();
+    if (!mounted) return;
     _ampSub = null;
     HapticService.medium();
 
@@ -277,8 +393,8 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
       try {
         recordedPath = await _recorder.stop() ?? _lastRecordingPath;
       } catch (e) {
-        _amplitudeNotifier.value = 0.0;
         if (mounted) {
+          _amplitudeNotifier.value = 0.0;
           setState(() {
             _isRecording = false;
           });
@@ -288,13 +404,15 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
       }
     }
 
+    if (!mounted) return;
     final customSpeech = _speechController.text.trim();
     if (_secondsRecorded < 2 && customSpeech.isEmpty) {
       _amplitudeNotifier.value = 0.0;
       setState(() {
         _isRecording = false;
       });
-      _showMicError('Bài nói quá ngắn! Vui lòng nói tối thiểu 2 giây hoặc nhập nội dung bài nói.');
+      _showMicError(
+          'Bài nói quá ngắn! Vui lòng nói tối thiểu 2 giây hoặc nhập nội dung bài nói.');
       return;
     }
 
@@ -306,10 +424,15 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
 
     try {
       final audioPayload = await readQuickSpeakingAudioPayload(recordedPath);
-      final hasRealAudio = audioPayload.base64Data != null && audioPayload.base64Data!.isNotEmpty;
-      if (!AuthService.isTestEnvironment && !hasRealAudio && customSpeech.isEmpty) {
+      if (!mounted) return;
+      final hasRealAudio = audioPayload.base64Data != null &&
+          audioPayload.base64Data!.isNotEmpty;
+      if (!AuthService.isTestEnvironment &&
+          !hasRealAudio &&
+          customSpeech.isEmpty) {
         setState(() => _isEvaluating = false);
-        _showMicError('Không thu được dữ liệu âm thanh thực tế từ Micro. Vui lòng nói rõ hơn và thử lại.');
+        _showMicError(
+            'Không thu được dữ liệu âm thanh thực tế từ Micro. Vui lòng nói rõ hơn và thử lại.');
         return;
       }
 
@@ -352,7 +475,9 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
           _isEvaluating = false;
         });
         final msg = e.toString().replaceFirst('Exception: ', '').trim();
-        _showMicError(msg.isNotEmpty ? msg : 'Không thể chấm điểm bài nói từ AI. Vui lòng thử lại!');
+        _showMicError(msg.isNotEmpty
+            ? msg
+            : 'Không thể chấm điểm bài nói từ AI. Vui lòng thử lại!');
       }
     }
   }
@@ -391,20 +516,25 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
             ),
           ),
           TextButton.icon(
-            onPressed: () {
-              HapticService.selection();
-              _recentPromptIds.add(_prompt.id);
-              if (_recentPromptIds.length > 6) {
-                _recentPromptIds.remove(_recentPromptIds.first);
-              }
-              final excludeArg = _recentPromptIds.join(',');
-              setState(() {
-                _remotePrompt = null;
-                _promptIndex = (_promptIndex + 1) % _promptBank.length;
-                _speechController.clear();
-              });
-              unawaited(_loadRemotePrompt(excludeId: excludeArg));
-            },
+            onPressed: _isRecording || _isEvaluating || _isChangingRecording
+                ? null
+                : () {
+                    if (_isRecording || _isEvaluating || _isChangingRecording) {
+                      return;
+                    }
+                    HapticService.selection();
+                    _recentPromptIds.add(_prompt.id);
+                    if (_recentPromptIds.length > 6) {
+                      _recentPromptIds.remove(_recentPromptIds.first);
+                    }
+                    final excludeArg = _recentPromptIds.join(',');
+                    setState(() {
+                      _remotePrompt = null;
+                      _promptIndex = (_promptIndex + 1) % _promptBank.length;
+                      _speechController.clear();
+                    });
+                    unawaited(_loadRemotePrompt(excludeId: excludeArg));
+                  },
             icon: const Icon(Icons.shuffle_rounded, size: 18),
             label: const Text('Đổi đề'),
           ),
@@ -454,7 +584,8 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                       height: 68,
                       child: CircularProgressIndicator(
                         strokeWidth: 3,
-                        valueColor: AlwaysStoppedAnimation<Color>(c.primaryAction),
+                        valueColor:
+                            AlwaysStoppedAnimation<Color>(c.primaryAction),
                       ),
                     )
                   : GestureDetector(
@@ -465,10 +596,12 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                         height: 72,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: _isRecording ? c.accentStrong : c.primaryAction,
+                          color:
+                              _isRecording ? c.accentStrong : c.primaryAction,
                           boxShadow: [
                             BoxShadow(
-                              color: c.primaryAction.withOpacity(_isRecording ? 0.5 : 0.25),
+                              color: c.primaryAction
+                                  .withOpacity(_isRecording ? 0.5 : 0.25),
                               blurRadius: _isRecording ? 22 : 12,
                               spreadRadius: _isRecording ? 4 : 1,
                             ),
@@ -493,7 +626,8 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
             children: [
               // Topic Category Badge
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: c.speakingSoft,
                   borderRadius: BorderRadius.circular(8),
@@ -522,7 +656,8 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     ValueListenableBuilder<LearnerProfile>(
-                      valueListenable: LearnerProfileService.instance.profileNotifier,
+                      valueListenable:
+                          LearnerProfileService.instance.profileNotifier,
                       builder: (_, profile, __) {
                         final mentor = profile.mentor;
                         return Row(
@@ -575,7 +710,10 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                     const SizedBox(height: 16),
                     Text(
                       'Từ khóa gợi ý Band 7.0+:',
-                      style: TextStyle(fontSize: 12, color: c.gold, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: c.gold,
+                          fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 6),
                     Wrap(
@@ -583,7 +721,8 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                       runSpacing: 6,
                       children: _prompt.suggestedKeywords.map((kw) {
                         return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
                             color: c.goldSoft,
                             borderRadius: BorderRadius.circular(8),
@@ -591,7 +730,10 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                           ),
                           child: Text(
                             kw,
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary),
+                            style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: c.textPrimary),
                           ),
                         );
                       }).toList(),
@@ -607,9 +749,11 @@ class _QuickSpeakingScreenState extends State<QuickSpeakingScreen> {
                 maxLines: 2,
                 style: TextStyle(fontSize: 13, color: c.textPrimary),
                 decoration: InputDecoration(
-                  hintText: 'Hoặc nhập nhanh nội dung câu trả lời (nếu không bật mic)...',
+                  hintText:
+                      'Hoặc nhập nhanh nội dung câu trả lời (nếu không bật mic)...',
                   hintStyle: TextStyle(fontSize: 12.5, color: c.textSoft),
-                  prefixIcon: Icon(Icons.edit_note_rounded, color: c.accentStrong, size: 22),
+                  prefixIcon: Icon(Icons.edit_note_rounded,
+                      color: c.accentStrong, size: 22),
                   filled: true,
                   fillColor: c.surface,
                 ),

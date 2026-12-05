@@ -9,7 +9,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_config.dart';
 import '../network/api_client.dart';
 import '../network/offline_cache_manager.dart';
+import '../network/progress_sync_service.dart';
 import 'session_scope.dart';
+import 'secure_session_storage.dart';
 import '../../features/bilingual_stories/data/bilingual_story_repository.dart';
 import '../../features/gamification/services/economy_service.dart';
 import '../../features/gamification/services/quest_service.dart';
@@ -77,6 +79,19 @@ class UserModel {
 }
 
 class AuthService {
+  static const sessionStorage = SecureSessionStorage(
+    legacyKey: 'sb-uhicxsohrlisbgtwdmld-auth-token',
+  );
+  static Future<void>? _initializingSdk;
+  static Future<void> initializeSupabase() =>
+      _initializingSdk ??= Supabase.initialize(
+        url: AppConfig.supabaseUrl,
+        anonKey: AppConfig.supabaseAnonKey,
+        authOptions: const FlutterAuthClientOptions(
+            localStorage: sessionStorage,
+            pkceAsyncStorage: SecurePkceStorage()),
+      ).then<void>((_) {}).whenComplete(() => _initializingSdk = null);
+  static final Map<int, Future<String?>> _refreshingTokens = {};
   static const String _tokenKey = 'student_access_token';
   static const String _refreshTokenKey = 'student_refresh_token';
   static const String _userKey = 'student_user_data';
@@ -98,7 +113,8 @@ class AuthService {
 
   static UserModel? get currentUser => _currentUser;
   static String? get accessToken => _accessToken;
-  static bool get isAuthenticated => _accessToken != null && _accessToken!.isNotEmpty;
+  static bool get isAuthenticated =>
+      _accessToken != null && _accessToken!.isNotEmpty;
 
   static String? consumeLastAuthError() {
     final msg = _lastAuthError;
@@ -127,7 +143,8 @@ class AuthService {
     if (rawCode == 'user_banned' || lowerDesc.contains('banned')) {
       return 'Tài khoản Google này đang bị khóa trên hệ thống xác thực Supabase (user_banned). Vui lòng kiểm tra trạng thái tài khoản trên Supabase Dashboard hoặc liên hệ trung tâm.';
     }
-    if (rawCode == 'signup_disabled' || lowerDesc.contains('signups not allowed')) {
+    if (rawCode == 'signup_disabled' ||
+        lowerDesc.contains('signups not allowed')) {
       return 'Hệ thống hiện không cho phép tự tạo tài khoản mới qua cổng này. Vui lòng liên hệ trung tâm.';
     }
     if (rawError.toLowerCase() == 'access_denied') {
@@ -162,12 +179,12 @@ class AuthService {
       }
       return;
     }
-    try {
+    {
       await _secureStorage.write(key: _tokenKey, value: accessToken);
       if (refreshToken != null && refreshToken.isNotEmpty) {
         await _secureStorage.write(key: _refreshTokenKey, value: refreshToken);
       }
-    } catch (_) {}
+    }
     // Ensure legacy plaintext token is never retained in SharedPreferences.
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
@@ -179,17 +196,14 @@ class AuthService {
       final prefs = await SharedPreferences.getInstance();
       return prefs.getString(_tokenKey);
     }
-    String? secureValue;
-    try {
-      secureValue = await _secureStorage.read(key: _tokenKey);
-    } catch (_) {}
+    String? secureValue = await _secureStorage.read(key: _tokenKey);
     final prefs = await SharedPreferences.getInstance();
     final legacy = prefs.getString(_tokenKey);
-    if ((secureValue == null || secureValue.isEmpty) && legacy != null && legacy.isNotEmpty) {
+    if ((secureValue == null || secureValue.isEmpty) &&
+        legacy != null &&
+        legacy.isNotEmpty) {
       secureValue = legacy;
-      try {
-        await _secureStorage.write(key: _tokenKey, value: legacy);
-      } catch (_) {}
+      await _secureStorage.write(key: _tokenKey, value: legacy);
     }
     if (prefs.containsKey(_tokenKey)) {
       await prefs.remove(_tokenKey);
@@ -250,11 +264,24 @@ class AuthService {
 
   /// Refreshes an expired JWT via Supabase SDK or REST refresh_token grant.
   static Future<String?> refreshAccessToken() async {
+    final generation = SessionScope.generation;
+    return _refreshingTokens.putIfAbsent(
+        generation,
+        () => _refreshAccessToken().whenComplete(() {
+              _refreshingTokens.remove(generation);
+            }));
+  }
+
+  static Future<String?> _refreshAccessToken() async {
+    final generation = SessionScope.generation;
     if (isSupabaseInitialized) {
       try {
         final refreshed = await Supabase.instance.client.auth.refreshSession();
         final newToken = refreshed.session?.accessToken;
-        if (newToken != null && newToken.isNotEmpty && !isJwtExpired(newToken)) {
+        if (generation != SessionScope.generation) return null;
+        if (newToken != null &&
+            newToken.isNotEmpty &&
+            !isJwtExpired(newToken)) {
           _accessToken = newToken;
           ApiClient.setAuthToken(newToken);
           await _writeSecureTokens(
@@ -275,13 +302,17 @@ class AuthService {
         data: {'refresh_token': storedRefresh},
       );
       final data = response.data;
+      if (generation != SessionScope.generation) return null;
       if (data is Map) {
         final newAccess = data['access_token']?.toString();
         final newRefresh = data['refresh_token']?.toString();
-        if (newAccess != null && newAccess.isNotEmpty && !isJwtExpired(newAccess)) {
+        if (newAccess != null &&
+            newAccess.isNotEmpty &&
+            !isJwtExpired(newAccess)) {
           _accessToken = newAccess;
           ApiClient.setAuthToken(newAccess);
-          await _writeSecureTokens(accessToken: newAccess, refreshToken: newRefresh);
+          await _writeSecureTokens(
+              accessToken: newAccess, refreshToken: newRefresh);
           return newAccess;
         }
       }
@@ -291,10 +322,18 @@ class AuthService {
 
   /// Clears in-memory and cached credentials when a session expires or returns 401.
   static Future<void> handleUnauthorized() async {
+    ProgressSyncService.instance.stop();
     _accessToken = null;
     _currentUser = null;
     SessionScope.clear();
     ApiClient.setAuthToken('');
+    if (isSupabaseInitialized) {
+      try {
+        await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
+      } catch (_) {
+        await sessionStorage.removePersistedSession();
+      }
+    }
     await _deleteSecureTokens();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_userKey);
@@ -307,7 +346,9 @@ class AuthService {
 
     if (_isTestEnvironment) {
       final storedToken = await _readSecureToken();
-      if (storedToken != null && storedToken.isNotEmpty && isJwtExpired(storedToken)) {
+      if (storedToken != null &&
+          storedToken.isNotEmpty &&
+          isJwtExpired(storedToken)) {
         await handleUnauthorized();
         return;
       }
@@ -334,10 +375,7 @@ class AuthService {
 
     if (!isSupabaseInitialized) {
       try {
-        await Supabase.initialize(
-          url: AppConfig.supabaseUrl,
-          anonKey: AppConfig.supabaseAnonKey,
-        );
+        await initializeSupabase();
       } catch (e) {
         debugPrint('Supabase initialize info: $e');
       }
@@ -379,14 +417,14 @@ class AuthService {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
-        final onboardingError = await ApiClient.completeStudentOnboardingWithError(fullName: fullName);
+        final onboardingError =
+            await ApiClient.completeStudentOnboardingWithError(
+                fullName: fullName);
         if (onboardingError != null) {
           _lastAuthError = onboardingError;
           await signOut();
           return;
         }
-        await refreshAccessToken();
-
         await syncStudentProfileWithBackend();
         unawaited(ApiClient.syncPendingOfflineProgress());
         return;
@@ -397,7 +435,9 @@ class AuthService {
     final prefs = await SharedPreferences.getInstance();
     final userJson = prefs.getString(_userKey);
 
-    if (restoredToken != null && restoredToken.isNotEmpty && isJwtExpired(restoredToken)) {
+    if (restoredToken != null &&
+        restoredToken.isNotEmpty &&
+        isJwtExpired(restoredToken)) {
       final refreshedToken = await refreshAccessToken();
       if (refreshedToken != null && refreshedToken.isNotEmpty) {
         restoredToken = refreshedToken;
@@ -418,7 +458,8 @@ class AuthService {
         }
       }
       SessionScope.setUser(_currentUser?.id);
-      final onboardingError = await ApiClient.completeStudentOnboardingWithError(
+      final onboardingError =
+          await ApiClient.completeStudentOnboardingWithError(
         fullName: _currentUser?.fullName,
       );
       if (onboardingError != null) {
@@ -438,13 +479,13 @@ class AuthService {
   /// Đăng nhập bằng Google OAuth thật qua Supabase (Tự động tạo tài khoản mới nếu chưa có)
   static Future<bool> signInWithGoogle({String? redirectUrl}) async {
     if (!isSupabaseInitialized) {
-      await Supabase.initialize(
-        url: AppConfig.supabaseUrl,
-        anonKey: AppConfig.supabaseAnonKey,
-      );
+      await initializeSupabase();
     }
 
-    final targetRedirect = redirectUrl ?? (kIsWeb ? Uri.base.origin : 'io.supabase.theieltsspells://login-callback/');
+    final targetRedirect = redirectUrl ??
+        (kIsWeb
+            ? Uri.base.origin
+            : 'io.supabase.theieltsspells://login-callback/');
 
     if (kIsWeb) {
       return await Supabase.instance.client.auth.signInWithOAuth(
@@ -475,7 +516,8 @@ class AuthService {
       final token = data['access_token'] as String;
       final refreshToken = data['refresh_token'] as String?;
       final userMap = data['user'] as Map<String, dynamic>;
-      final userMetadata = (userMap['user_metadata'] as Map<String, dynamic>?) ?? {};
+      final userMetadata =
+          (userMap['user_metadata'] as Map<String, dynamic>?) ?? {};
 
       _accessToken = token;
       ApiClient.setAuthToken(token);
@@ -504,7 +546,9 @@ class AuthService {
       await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
       // Tự động khởi tạo hồ sơ học viên trên Backend nếu chưa có & kiểm tra quyền hợp lệ
-      final onboardingError = await ApiClient.completeStudentOnboardingWithError(fullName: fullName);
+      final onboardingError =
+          await ApiClient.completeStudentOnboardingWithError(
+              fullName: fullName);
       if (onboardingError != null) {
         _lastAuthError = onboardingError;
         await signOut();
@@ -522,7 +566,8 @@ class AuthService {
   }
 
   /// Đăng ký tài khoản học viên mới
-  static Future<String?> signUp(String fullName, String email, String password) async {
+  static Future<String?> signUp(
+      String fullName, String email, String password) async {
     try {
       final response = await _supabaseDio.post(
         '/signup',
@@ -552,7 +597,8 @@ class AuthService {
         );
         SessionScope.setUser(_currentUser?.id);
 
-        await _writeSecureTokens(accessToken: token, refreshToken: refreshToken);
+        await _writeSecureTokens(
+            accessToken: token, refreshToken: refreshToken);
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
 
@@ -594,12 +640,15 @@ class AuthService {
 
         final prefs = await SharedPreferences.getInstance();
         final localXp = prefs.getInt('student_total_xp') ?? 0;
-        final baseBackendXp = (metrics?['completedAttempts'] as num? ?? 0).toInt() * 30;
+        final baseBackendXp =
+            (metrics?['completedAttempts'] as num? ?? 0).toInt() * 30;
         final finalTotalXp = baseBackendXp > localXp ? baseBackendXp : localXp;
 
         final localStreak = prefs.getInt('student_streak_days') ?? 0;
-        final backendStreak = (metrics?['currentStreakDays'] as num?)?.toInt() ?? 0;
-        final finalStreak = backendStreak > localStreak ? backendStreak : localStreak;
+        final backendStreak =
+            (metrics?['currentStreakDays'] as num?)?.toInt() ?? 0;
+        final finalStreak =
+            backendStreak > localStreak ? backendStreak : localStreak;
 
         _currentUser = UserModel(
           id: profile['id'] ?? _currentUser?.id ?? '',
@@ -620,6 +669,67 @@ class AuthService {
     } catch (_) {
       // Backend offline hoặc chưa có profile, giữ nguyên thông tin hiện tại
     }
+    await ApiClient.refreshMobileActivitySummary();
+  }
+
+  /// Replace cached mobile XP only with an acknowledged server summary.
+  static Future<void> _activitySummaryTail = Future.value();
+  static Future<void> applyVerifiedActivitySummary(Map<String, dynamic> summary,
+      {required int generation}) {
+    final result = _activitySummaryTail.then(
+        (_) => _applyVerifiedActivitySummary(summary, generation: generation));
+    _activitySummaryTail =
+        result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return result;
+  }
+
+  static Future<void> _applyVerifiedActivitySummary(
+      Map<String, dynamic> summary,
+      {required int generation}) async {
+    final key = SessionScope.scopedKey('mobile_activity_summary');
+    final total = (summary['totalXp'] as num).toInt();
+    final today = (summary['todayXp'] as num).toInt();
+    final streak = (summary['streakDays'] as num).toInt();
+    final date = summary['activityDate'] as String;
+    if (total < 0 ||
+        today < 0 ||
+        today > total ||
+        streak < 0 ||
+        DateTime.tryParse(date) == null) {
+      throw StateError('Dữ liệu XP chưa hợp lệ.');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (generation != SessionScope.generation) return;
+    final previous = prefs.getString(key);
+    if (previous != null) {
+      final old = jsonDecode(previous) as Map;
+      if ((old['totalXp'] as num) > total ||
+          old['activityDate'].toString().compareTo(date) > 0) {
+        return;
+      }
+    }
+    await prefs.setString(key, jsonEncode(summary));
+    final values = <String, int>{
+      'student_total_xp': total,
+      'total_xp': total,
+      'activity_today_xp': today,
+      'today_xp': today,
+      'student_streak_days': streak,
+      'student_longest_streak':
+          (summary['longestStreak'] as num? ?? streak).toInt(),
+    };
+    for (final entry in values.entries) {
+      if (generation != SessionScope.generation) return;
+      await prefs.setInt(entry.key, entry.value);
+    }
+    if (generation != SessionScope.generation) return;
+    await prefs.setString('activity_today_date', date);
+    if (generation != SessionScope.generation) return;
+    if (_currentUser != null) {
+      _currentUser = UserModel.fromJson(
+          {..._currentUser!.toJson(), 'totalXp': total, 'streakDays': streak});
+      await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
+    }
   }
 
   /// Cộng điểm kinh nghiệm (XP) và cập nhật chuỗi học (Streak) thật cho học viên
@@ -627,10 +737,15 @@ class AuthService {
     if (earnedXp <= 0) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final xpBoostRaw = prefs.getString('active_xp_boost_until') ?? '';
-      final xpBoostUntil = xpBoostRaw.isNotEmpty ? DateTime.tryParse(xpBoostRaw) : null;
+      final xpBoostRaw =
+          prefs.getString(SessionScope.scopedKey('active_xp_boost_until')) ??
+              '';
+      final xpBoostUntil =
+          xpBoostRaw.isNotEmpty ? DateTime.tryParse(xpBoostRaw) : null;
       final effectiveXp =
-          (xpBoostUntil != null && xpBoostUntil.isAfter(DateTime.now())) ? earnedXp * 2 : earnedXp;
+          (xpBoostUntil != null && xpBoostUntil.isAfter(DateTime.now()))
+              ? earnedXp * 2
+              : earnedXp;
       final now = DateTime.now();
       final todayStr = now.toIso8601String().split('T')[0];
 
@@ -645,9 +760,8 @@ class AuthService {
 
       // 2. Cập nhật chuỗi Streak ngày liên tiếp
       final lastActiveDate = prefs.getString('last_active_date');
-      int currentStreak = prefs.getInt('student_streak_days') ??
-          _currentUser?.streakDays ??
-          0;
+      int currentStreak =
+          prefs.getInt('student_streak_days') ?? _currentUser?.streakDays ?? 0;
 
       if (lastActiveDate == null) {
         currentStreak = 1;
@@ -670,9 +784,8 @@ class AuthService {
       await prefs.setInt('student_streak_days', currentStreak);
 
       // 3. Cập nhật tổng điểm XP
-      int totalXp = prefs.getInt('student_total_xp') ??
-          _currentUser?.totalXp ??
-          0;
+      int totalXp =
+          prefs.getInt('student_total_xp') ?? _currentUser?.totalXp ?? 0;
       totalXp += effectiveXp;
       await prefs.setInt('student_total_xp', totalXp);
 
@@ -727,6 +840,7 @@ class AuthService {
       'today_xp',
       'total_xp',
       'freeze_shields',
+      'active_xp_boost_until',
     ];
     for (final key in sharedActivityKeys) {
       await prefs.remove(key);
@@ -738,7 +852,10 @@ class AuthService {
     final responseData = e.response?.data;
     String rawMsg = '';
     if (responseData is Map<String, dynamic>) {
-      rawMsg = responseData['error_description'] ?? responseData['msg'] ?? responseData['message'] ?? '';
+      rawMsg = responseData['error_description'] ??
+          responseData['msg'] ??
+          responseData['message'] ??
+          '';
     } else {
       rawMsg = e.message ?? '';
     }
@@ -756,12 +873,15 @@ class AuthService {
     if (lower.contains('rate limit') || lower.contains('too many')) {
       return 'Bạn đã thử quá nhiều lần. Vui lòng chờ một chút rồi thử lại.';
     }
-    if (lower.contains('already registered') || lower.contains('already exists')) {
+    if (lower.contains('already registered') ||
+        lower.contains('already exists')) {
       return 'Email này đã được sử dụng. Bạn có thể chuyển sang đăng nhập.';
     }
     if (lower.contains('password')) {
       return 'Mật khẩu cần ít nhất 6 ký tự và đáp ứng yêu cầu bảo mật.';
     }
-    return rawMsg.isNotEmpty ? rawMsg : 'Không thể kết nối đến máy chủ xác thực. Vui lòng thử lại sau.';
+    return rawMsg.isNotEmpty
+        ? rawMsg
+        : 'Không thể kết nối đến máy chủ xác thực. Vui lòng thử lại sau.';
   }
 }

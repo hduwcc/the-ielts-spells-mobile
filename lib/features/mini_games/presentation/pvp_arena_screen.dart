@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
@@ -16,7 +16,6 @@ import '../data/pvp_questions_dataset.dart';
 import '../models/game_models.dart';
 import '../services/pvp_match_rules.dart';
 import '../services/pvp_rank_service.dart';
-import '../services/pvp_realtime_coordinator.dart';
 import 'widgets/rank_avatar_frame.dart';
 
 enum PvpState { matching, versus, playing, finished }
@@ -57,14 +56,20 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   int _searchElapsedSeconds = 0;
   Timer? _matchmakingTimer;
   Timer? _challengePollTimer;
-  RealtimeChannel? _supabaseChannel;
+  String? _serverMatchId;
+  Map<String, dynamic>? _serverState;
+  Timer? _serverPollTimer;
+  bool _serverBusy = false;
+  bool _answerInFlight = false;
+  bool _serverResultApplied = false;
+  bool _botEnding = false;
+  int _serverGeneration = 0;
+  int _serverFailures = 0;
   bool _isRealOpponent = false;
-  String _myRealtimeId = '';
   String? _opponentId;
   String? _lastOpponentUserId;
   bool _isSendingRematch = false;
   bool _didMatchOrStart = false;
-  String? _syncedSetId;
   bool _opponentSurrendered = false;
   late AnimationController _radarController;
 
@@ -124,7 +129,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     _lastOpponentUserId = widget.customOpponentId;
     _opponent = {
       'name': widget.customOpponentName ?? 'Bạn học',
-      'avatarChar': (widget.customOpponentName != null && widget.customOpponentName!.isNotEmpty)
+      'avatarChar': (widget.customOpponentName != null &&
+              widget.customOpponentName!.isNotEmpty)
           ? widget.customOpponentName![0].toUpperCase()
           : 'B',
       'band': '6.5',
@@ -143,7 +149,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     PvpArenaScreen.isMatchActive = true;
     ChallengeInviteWatcher.instance.setActivityStatus(
       'IN_MATCH',
-      autoDeclineReason: 'Mình đang bận trong trận đấu khác, hẹn bạn trận sau nhé!',
+      autoDeclineReason:
+          'Mình đang bận trong trận đấu khác, hẹn bạn trận sau nhé!',
     );
     if (widget.isPracticeBot) {
       // Chế độ Luyện tập với Bot ở ngoài Menu -> Vào thẳng trận với Máy
@@ -160,7 +167,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     if (widget.initialDebugState == null) {
       ChallengeInviteWatcher.instance.setActivityStatus('ONLINE');
     }
-    final shouldCancelPendingInvite = !_didMatchOrStart && _state == PvpState.matching;
+    final shouldCancelPendingInvite =
+        !_didMatchOrStart && _state == PvpState.matching;
     _cancelMatchmaking(cancelInvite: shouldCancelPendingInvite);
     _gameTimer?.cancel();
     _opponentTimer?.cancel();
@@ -172,22 +180,33 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   void _cancelMatchmaking({bool cancelInvite = false}) {
     _matchmakingTimer?.cancel();
     _challengePollTimer?.cancel();
-    if (cancelInvite && _isFriendDuel && widget.challengeId != null && widget.challengeId!.isNotEmpty) {
+    if (cancelInvite &&
+        _isFriendDuel &&
+        widget.challengeId != null &&
+        widget.challengeId!.isNotEmpty) {
       unawaited(FriendService.cancelChallenge(widget.challengeId!));
     }
-    _leaveSupabaseLobby();
+    _leaveServerMatch();
   }
 
-  Future<void> _leaveSupabaseLobby() async {
-    try {
-      if (AuthService.isSupabaseInitialized && _supabaseChannel != null) {
-        await Supabase.instance.client.removeChannel(_supabaseChannel!);
-        _supabaseChannel = null;
-      }
-    } catch (_) {}
+  Future<void> _leaveServerMatch() async {
+    _serverGeneration++;
+    _serverPollTimer?.cancel();
+    final id = _serverMatchId;
+    final finished = _serverResultApplied;
+    _serverMatchId = null;
+    _serverState = null;
+    if (id != null && !finished) {
+      try {
+        await ApiClient.leavePvpMatch(id);
+      } catch (_) {}
+    }
   }
 
   void _resetMatchData() {
+    _botEnding = false;
+    _serverResultApplied = false;
+    _serverFailures = 0;
     _myScore = 0;
     _myCombo = 0;
     _myMaxCombo = 0;
@@ -211,7 +230,6 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     _isOptionLocked = false;
     _isSurrendered = false;
     _opponentSurrendered = false;
-    _syncedSetId = null;
     _opponentId = null;
     _rankResult = null;
     _searchElapsedSeconds = 0;
@@ -247,36 +265,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
       _isRealOpponent = false;
     });
 
-    _joinSupabaseRealtimeLobby();
-
-    _challengePollTimer?.cancel();
-    if (_isFriendDuel && widget.challengeId != null && widget.challengeId!.isNotEmpty) {
-      _challengePollTimer = Timer.periodic(const Duration(seconds: 2), (t) async {
-        if (!mounted || _state != PvpState.matching) {
-          t.cancel();
-          return;
-        }
-        final status = await FriendService.getChallengeStatus(widget.challengeId!);
-        if (!mounted || _state != PvpState.matching || status == null) return;
-        if (status.status == 'DECLINED' || status.status == 'EXPIRED') {
-          t.cancel();
-          _didMatchOrStart = true;
-          _cancelMatchmaking();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                status.status == 'DECLINED'
-                    ? '${widget.customOpponentName ?? "Bạn bè"} hiện đang bận hoặc tạm từ chối lời mời.'
-                    : 'Lời mời thách đấu đã hết hạn hoặc đã bị hủy.',
-              ),
-              backgroundColor: const Color(0xFF475569),
-            ),
-          );
-          Navigator.pop(context);
-          unawaited(ChallengeInviteWatcher.instance.refreshNow());
-        }
-      });
-    }
+    _joinServerMatch();
 
     final maxWaitSeconds = _isFriendDuel ? 60 : 30;
     _matchmakingTimer?.cancel();
@@ -308,120 +297,201 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     });
   }
 
-  Future<void> _joinSupabaseRealtimeLobby() async {
-    if (!AuthService.isSupabaseInitialized) return;
-
+  Future<void> _joinServerMatch() async {
+    if (_serverBusy || !mounted) return;
+    _serverBusy = true;
+    final generation = _serverGeneration;
     try {
-      final user = AuthService.currentUser;
-      final myId = user?.id ?? 'guest_${Random().nextInt(99999)}';
-      _myRealtimeId = myId;
-      final myName = user?.fullName ?? 'Học viên';
-      final myBand = widget.difficulty == GameDifficulty.easy
-          ? '5.5'
-          : widget.difficulty == GameDifficulty.medium
-              ? '6.5'
-              : '7.5';
-
-      final roomName = (widget.customRoomCode != null && widget.customRoomCode!.isNotEmpty)
-          ? 'pvp_challenge_${widget.customRoomCode}'
-          : 'pvp_lobby_${widget.difficulty.name}';
-      _supabaseChannel = Supabase.instance.client.channel(roomName);
-
-      _supabaseChannel!
-          .onBroadcast(
-            event: 'pvp_match_broadcast',
-            callback: (payload) {
-              if (!mounted || _state != PvpState.matching) return;
-              final targetId = payload['targetId'];
-              final fromId = payload['fromId']?.toString();
-              if (targetId == myId || (targetId == 'all' && fromId != null && fromId != myId)) {
-                // Real player matched!
-                _matchmakingTimer?.cancel();
-                _isRealOpponent = true;
-                _opponentId = fromId;
-                _lastOpponentUserId = fromId;
-                _opponent = {
-                  'name': payload['fromName'] ?? 'Học viên online',
-                  'avatarChar': (payload['fromName'] as String?)?.isNotEmpty == true
-                      ? (payload['fromName'] as String)[0].toUpperCase()
-                      : 'H',
-                  'band': payload['fromBand'] ?? myBand,
-                  'isBot': false,
-                };
-                _supabaseChannel?.sendBroadcastMessage(
-                  event: 'pvp_match_broadcast',
-                  payload: {
-                    'targetId': fromId,
-                    'fromId': myId,
-                    'fromName': myName,
-                    'fromBand': myBand,
-                  },
-                );
-                _startVersus();
-              }
-            },
-          )
-          .onBroadcast(
-            event: 'pvp_match_start',
-            callback: (payload) {
-              if (!mounted || payload['fromId']?.toString() == _myRealtimeId) return;
-              final incomingSetId = payload['setId']?.toString();
-              if (incomingSetId != null && incomingSetId.isNotEmpty) {
-                _syncedSetId = incomingSetId;
-                _currentSet = PvpRealtimeCoordinator.resolveQuestionSet(
-                  widget.difficulty,
-                  setId: incomingSetId,
-                );
-                _questions = List.from(_currentSet!.questions);
-                if (_state == PvpState.playing) {
-                  _questionIndex = 0;
-                  _loadCurrentQuestion();
-                }
-              }
-            },
-          )
-          .onBroadcast(
-            event: 'pvp_score_update',
-            callback: (payload) {
-              if (!mounted || !_isRealOpponent) return;
-              final update = PvpRealtimeCoordinator.parseScoreUpdate(payload, _myRealtimeId);
-              if (update == null) return;
-              setState(() {
-                _opponentScore = update.score;
-                _opponentCombo = update.combo;
-              });
-            },
-          )
-          .onBroadcast(
-            event: 'pvp_surrender',
-            callback: (payload) {
-              if (!mounted || !_isRealOpponent || _state != PvpState.playing) return;
-              if (PvpRealtimeCoordinator.isOpponentSurrender(payload, _myRealtimeId)) {
-                _opponentSurrendered = true;
-                _endMatch(isSurrender: false);
-              }
-            },
-          )
-          .subscribe((status, [error]) async {
-            if (status == RealtimeSubscribeStatus.subscribed) {
-              // Send greeting broadcast to looking players
-              await _supabaseChannel!.sendBroadcastMessage(
-                event: 'pvp_match_broadcast',
-                payload: {
-                  'targetId': 'all',
-                  'fromId': myId,
-                  'fromName': myName,
-                  'fromBand': myBand,
-                },
-              );
-            }
-          });
-    } catch (e) {
-      debugPrint('Realtime matchmaking fallback to bot timer: $e');
+      if (_serverMatchId == null && widget.challengeId != null) {
+        final invite =
+            await FriendService.getChallengeStatus(widget.challengeId!);
+        if (!mounted || generation != _serverGeneration) return;
+        if (invite == null || invite.status == 'PENDING') return;
+        if (invite.status == 'DECLINED' || invite.status == 'EXPIRED') {
+          _didMatchOrStart = true;
+          _cancelMatchmaking();
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Lời mời đã bị từ chối hoặc hết hạn.')));
+          Navigator.pop(context);
+          return;
+        }
+      }
+      final data = _serverMatchId == null
+          ? await ApiClient.joinPvpMatch(widget.difficulty.name.toUpperCase(),
+              challengeId: widget.challengeId)
+          : await ApiClient.getPvpMatch(_serverMatchId!);
+      if (!mounted || generation != _serverGeneration) return;
+      _serverMatchId = data['id'].toString();
+      _serverFailures = 0;
+      await _applyServerState(data);
+    } catch (_) {
+      _serverFailures++;
+      if (mounted && _state == PvpState.playing) {
+        setState(() =>
+            _answerFeedbackText = 'Mất kết nối. Đang thử lại với máy chủ…');
+      }
+    } finally {
+      _serverBusy = false;
+      if (mounted &&
+          generation == _serverGeneration &&
+          _state != PvpState.finished) {
+        final seconds = _serverFailures == 0
+            ? (_state == PvpState.matching ? 2 : 1)
+            : min(8, 1 << min(3, _serverFailures));
+        _serverPollTimer?.cancel();
+        _serverPollTimer = Timer(Duration(seconds: seconds), _joinServerMatch);
+      }
     }
   }
 
-  void _matchWithBot() {
+  Future<void> _applyServerState(Map<String, dynamic> data) async {
+    if (!mounted || _serverResultApplied) return;
+    if (data['status'] != 'FINISHED' &&
+        (data['index'] as num? ?? 0) < (_serverState?['index'] as num? ?? 0)) {
+      return;
+    }
+    _serverState = data;
+    if (data['status'] == 'WAITING') return;
+    setState(() {
+      _myScore = (data['score'] as num).toInt();
+      _opponentScore = (data['opponentScore'] as num).toInt();
+      _myCombo = (data['combo'] as num).toInt();
+      _myMaxCombo = (data['maxCombo'] as num? ?? _myCombo).toInt();
+      _myCorrectCount = (data['correctCount'] as num? ?? 0).toInt();
+      _myWrongCount = (data['wrongCount'] as num? ?? 0).toInt();
+      _myAccuracyBonus = (data['accuracyBonus'] as num? ?? 0).toInt();
+      _isSurrendered = data['surrendered'] == true;
+      _opponentCombo = (data['opponentCombo'] as num).toInt();
+      _timeLeft =
+          ((data['remainingMs'] as num).toInt() / 1000).ceil().clamp(0, 45);
+      _opponentSurrendered = data['opponentSurrendered'] == true;
+    });
+    if (data['status'] == 'FINISHED') {
+      _serverResultApplied = true;
+      _serverPollTimer?.cancel();
+      _gameTimer?.cancel();
+      _versusTimer?.cancel();
+      late final PvpRankResult result;
+      try {
+        result = await PvpRankService.applyVerifiedResult(data);
+      } catch (_) {
+        _serverResultApplied = false;
+        rethrow;
+      }
+      if (!mounted) return;
+      PvpArenaScreen.isMatchActive = false;
+      ChallengeInviteWatcher.instance.setActivityStatus('ONLINE');
+      setState(() {
+        _rankResult = result;
+        _state = PvpState.finished;
+      });
+      return;
+    }
+    if (_state == PvpState.matching) {
+      _isRealOpponent = true;
+      _opponentId = data['opponentId'].toString();
+      _lastOpponentUserId = _opponentId;
+      final name = data['opponentName']?.toString() ?? 'Bạn học';
+      _opponent = {
+        'name': name,
+        'avatarChar': name.isEmpty ? 'B' : name[0],
+        'band': '6.5',
+        'isBot': false
+      };
+      _startVersus();
+    } else if (!_isOptionLocked &&
+        !_answerInFlight &&
+        _state == PvpState.playing) {
+      _showServerQuestion();
+    }
+  }
+
+  void _showServerQuestion() {
+    final raw = _serverState?['question'];
+    if (!mounted) return;
+    if (raw is! Map) {
+      setState(() {
+        _currentOptions = [];
+        _isOptionLocked = true;
+        _answerFeedbackText = 'Đã hoàn tất bộ câu hỏi. Đang chờ kết quả…';
+      });
+      return;
+    }
+    final q = SpeedVocabItem.fromJson(Map<String, dynamic>.from(raw));
+    setState(() {
+      _questions = [q];
+      _questionIndex = 0;
+      _currentOptions = List.from(q.options);
+      _selectedOption = null;
+      _isCurrentAnswerCorrect = null;
+      _isOptionLocked = false;
+      _answerFeedbackText = null;
+      _eliminatedOptions
+        ..clear()
+        ..addAll(
+            (_serverState?['eliminatedOptions'] as List? ?? []).cast<String>());
+    });
+  }
+
+  Future<void> _answerServer(String chosen) async {
+    final id = _serverMatchId;
+    if (id == null || _answerInFlight) return;
+    _answerInFlight = true;
+    final generation = _serverGeneration;
+    setState(() {
+      _isOptionLocked = true;
+      _selectedOption = chosen;
+    });
+    try {
+      final response = await ApiClient.answerPvpMatch(
+          id, (_serverState!['index'] as num).toInt(), chosen);
+      if (!mounted || generation != _serverGeneration) return;
+      await _applyServerState(response);
+      if (!mounted || _state == PvpState.finished) return;
+      setState(() {
+        _isCurrentAnswerCorrect = response['lastCorrect'] == true;
+        _answerFeedbackText = _isCurrentAnswerCorrect!
+            ? 'Chính xác!'
+            : 'Chưa đúng. Thử câu tiếp theo nhé!';
+      });
+      final lockMs = max(280, (response['lockMs'] as num).toInt());
+      Timer(Duration(milliseconds: lockMs), () {
+        if (mounted &&
+            generation == _serverGeneration &&
+            _state == PvpState.playing) {
+          _showServerQuestion();
+        }
+      });
+    } catch (_) {
+      if (mounted && generation == _serverGeneration) {
+        setState(() {
+          _isOptionLocked = false;
+          _answerFeedbackText = 'Chưa xác nhận được đáp án. Vui lòng thử lại.';
+        });
+        unawaited(_joinServerMatch());
+      }
+    } finally {
+      _answerInFlight = false;
+    }
+  }
+
+  Future<void> _matchWithBot() async {
+    if (_serverMatchId != null) {
+      try {
+        final data =
+            await ApiClient.leavePvpMatch(_serverMatchId!, cancelWaiting: true);
+        if (!mounted) return;
+        // A player may join between the last poll and the fallback timer.
+        if (data['opponentId'] != null) {
+          await _applyServerState(data);
+          return;
+        }
+      } catch (_) {
+        // Never abandon an unknown live match and silently charge a forfeit.
+        if (mounted) unawaited(_joinServerMatch());
+        return;
+      }
+    }
     _cancelMatchmaking();
     _resetMatchData();
     _isRealOpponent = false;
@@ -509,27 +579,15 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
 
   void _startVersus() {
     _didMatchOrStart = true;
+    _matchmakingTimer?.cancel();
     _challengePollTimer?.cancel();
     if (!_isRealOpponent) {
-      _leaveSupabaseLobby();
+      _leaveServerMatch();
       _currentSet = PvpQuestionsDataset.getRandomSet(widget.difficulty);
       _questions = List.from(_currentSet!.questions)..shuffle(Random());
     } else {
-      // Keep Supabase Realtime channel alive for live score/surrender sync.
-      _currentSet = PvpRealtimeCoordinator.resolveQuestionSet(
-        widget.difficulty,
-        setId: _syncedSetId,
-      );
-      _questions = List.from(_currentSet!.questions);
-      if (_syncedSetId == null &&
-          _supabaseChannel != null &&
-          PvpRealtimeCoordinator.isMatchHost(_myRealtimeId, _opponentId ?? '')) {
-        _syncedSetId = _currentSet!.setId;
-        unawaited(_supabaseChannel!.sendBroadcastMessage(
-          event: 'pvp_match_start',
-          payload: {'fromId': _myRealtimeId, 'setId': _syncedSetId},
-        ));
-      }
+      _currentSet = null;
+      _showServerQuestion();
     }
 
     HapticService.heavy();
@@ -604,6 +662,10 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   }
 
   void _loadCurrentQuestion() {
+    if (_serverMatchId != null) {
+      _showServerQuestion();
+      return;
+    }
     if (_questionIndex >= _questions.length) {
       // Loop over questions with reshuffle
       _questions.shuffle(Random());
@@ -634,13 +696,36 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     if (_hintsUsedThisMatch >= _maxHintsPerMatch) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Mỗi trận 1v1 chỉ được dùng tối đa $_maxHintsPerMatch lượt Gợi ý 50/50.'),
+          content: Text(
+              'Mỗi trận 1v1 chỉ được dùng tối đa $_maxHintsPerMatch lượt Gợi ý 50/50.'),
           backgroundColor: Color(0xFFD97706),
         ),
       );
       return;
     }
 
+    if (_serverMatchId != null) {
+      setState(() => _isUsingHint = true);
+      try {
+        final data = await ApiClient.hintPvpMatch(_serverMatchId!);
+        if (!mounted) return;
+        _serverState = data;
+        setState(() {
+          _eliminatedOptions
+              .addAll((data['eliminatedOptions'] as List).cast<String>());
+          _hintsUsedThisMatch++;
+        });
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text(
+                  'Chưa thể dùng gợi ý. Kiểm tra kết nối hoặc số gợi ý còn lại.')));
+        }
+      } finally {
+        if (mounted) setState(() => _isUsingHint = false);
+      }
+      return;
+    }
     setState(() => _isUsingHint = true);
     final err = await EconomyService.instance.useArenaHint();
     if (!mounted) return;
@@ -654,7 +739,10 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     }
 
     final q = _questions[_questionIndex];
-    final wrongOpts = _currentOptions.where((o) => o != q.correctMeaning).toList()..shuffle(Random());
+    final wrongOpts = _currentOptions
+        .where((o) => o != q.correctMeaning)
+        .toList()
+      ..shuffle(Random());
     HapticService.medium();
     AudioService.playCardFlip();
     setState(() {
@@ -667,7 +755,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     ModeHelpSheet.show(
       context,
       title: 'Thể lệ & Tính điểm Đấu Trường 1v1',
-      subtitle: 'Thời lượng mỗi trận: ${PvpMatchRules.matchDurationSeconds} giây',
+      subtitle:
+          'Thời lượng mỗi trận: ${PvpMatchRules.matchDurationSeconds} giây',
       darkTheme: true,
       sections: const [
         ModeHelpSection(
@@ -700,6 +789,10 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
 
   void _handleUserAnswer(String chosen) {
     if (_state != PvpState.playing || _isOptionLocked) return;
+    if (_serverMatchId != null) {
+      unawaited(_answerServer(chosen));
+      return;
+    }
 
     final currentQ = _questions[_questionIndex];
     final isCorrect = chosen == currentQ.correctMeaning;
@@ -739,21 +832,12 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
         _myWrongCount++;
         _answerFeedbackIsPenalty = true;
         final lockSec = (outcome.lockDurationMs / 1000).toStringAsFixed(1);
-        final penaltyLabel = outcome.deltaScore < 0 ? '${outcome.deltaScore} điểm' : 'Mất Combo';
-        _answerFeedbackText = 'Sai! $penaltyLabel • Khóa ${lockSec}s chống spam';
+        final penaltyLabel =
+            outcome.deltaScore < 0 ? '${outcome.deltaScore} điểm' : 'Mất Combo';
+        _answerFeedbackText =
+            'Sai! $penaltyLabel • Khóa ${lockSec}s chống spam';
       }
     });
-
-    if (_isRealOpponent && _supabaseChannel != null) {
-      unawaited(_supabaseChannel!.sendBroadcastMessage(
-        event: 'pvp_score_update',
-        payload: {
-          'fromId': _myRealtimeId,
-          'score': _myScore,
-          'combo': _myCombo,
-        },
-      ));
-    }
 
     Timer(Duration(milliseconds: outcome.lockDurationMs), () {
       if (!mounted || _state != PvpState.playing) return;
@@ -798,41 +882,40 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     _opponentTimer?.cancel();
     _challengePollTimer?.cancel();
     _didMatchOrStart = true;
-    if (!isSurrender) {
-      final bonus = PvpMatchRules.computeAccuracyBonus(
-        correctCount: _myCorrectCount,
-        wrongCount: _myWrongCount,
-      );
-      if (bonus > 0) {
-        _myAccuracyBonus = bonus;
-        _myScore += bonus;
-        if (_isRealOpponent && _supabaseChannel != null) {
-          try {
-            await _supabaseChannel!.sendBroadcastMessage(
-              event: 'pvp_score_update',
-              payload: {
-                'fromId': _myRealtimeId,
-                'score': _myScore,
-                'combo': _myCombo,
-              },
-            );
-          } catch (_) {}
+    if (_serverMatchId != null) {
+      _isSurrendered = isSurrender;
+      setState(() {
+        _isOptionLocked = true;
+        _answerFeedbackText = 'Đang xác nhận kết quả trận đấu…';
+      });
+      try {
+        final data = isSurrender
+            ? await ApiClient.leavePvpMatch(_serverMatchId!)
+            : await ApiClient.getPvpMatch(_serverMatchId!);
+        await _applyServerState(data);
+      } catch (_) {
+        if (mounted) {
+          setState(() =>
+              _answerFeedbackText = 'Chưa lấy được kết quả. Đang kết nối lại…');
         }
       }
+      return;
     }
-    if (isSurrender && _isRealOpponent && _supabaseChannel != null) {
-      try {
-        await _supabaseChannel!.sendBroadcastMessage(
-          event: 'pvp_surrender',
-          payload: {'fromId': _myRealtimeId},
-        );
-      } catch (_) {}
+    if (_botEnding || _state == PvpState.finished) return;
+    _botEnding = true;
+    if (!isSurrender) {
+      _myAccuracyBonus = PvpMatchRules.computeAccuracyBonus(
+          correctCount: _myCorrectCount, wrongCount: _myWrongCount);
+      _myScore += _myAccuracyBonus;
     }
-    await _leaveSupabaseLobby();
+    await _leaveServerMatch();
     HapticService.heavy();
 
-    final isDraw = !isSurrender && !_opponentSurrendered && _myScore == _opponentScore;
-    final isVictory = !isSurrender && !isDraw && (_opponentSurrendered || _myScore > _opponentScore);
+    final isDraw =
+        !isSurrender && !_opponentSurrendered && _myScore == _opponentScore;
+    final isVictory = !isSurrender &&
+        !isDraw &&
+        (_opponentSurrendered || _myScore > _opponentScore);
     if (isVictory) {
       AudioService.playLevelUp();
     } else {
@@ -850,14 +933,16 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
       myScore: _myScore,
       maxCombo: _myMaxCombo,
     );
-    await EconomyService.instance.recordPvpOutcome(
-      isVictory: isVictory,
-      isRankedMatch: !isFriendly,
-      isSurrender: isSurrender,
-      isDraw: isDraw,
-      roomCode: widget.customRoomCode,
-      myScore: _myScore,
-    );
+    if (!AuthService.isAuthenticated) {
+      await EconomyService.instance.recordPvpOutcome(
+        isVictory: isVictory,
+        isRankedMatch: !isFriendly,
+        isSurrender: isSurrender,
+        isDraw: isDraw,
+        roomCode: widget.customRoomCode,
+        myScore: _myScore,
+      );
+    }
 
     PvpArenaScreen.isMatchActive = false;
     ChallengeInviteWatcher.instance.setActivityStatus('ONLINE');
@@ -873,12 +958,14 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   Future<void> _requestFriendRematch() async {
     if (_isSendingRematch) return;
     final targetId = _lastOpponentUserId ?? widget.customOpponentId;
-    final oppName = (_opponent['name'] as String?) ?? widget.customOpponentName ?? 'bạn bè';
+    final oppName =
+        (_opponent['name'] as String?) ?? widget.customOpponentName ?? 'bạn bè';
     if (targetId == null || targetId.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Không xác định được ID bạn bè để gửi lời mời tái đấu.'),
+          content:
+              Text('Không xác định được ID bạn bè để gửi lời mời tái đấu.'),
         ),
       );
       return;
@@ -946,11 +1033,15 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
           ),
           title: const Row(
             children: [
-              Icon(Icons.warning_amber_rounded, color: Color(0xFFF43F5E), size: 26),
+              Icon(Icons.warning_amber_rounded,
+                  color: Color(0xFFF43F5E), size: 26),
               SizedBox(width: 8),
               Text(
                 'Xác nhận đầu hàng?',
-                style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900),
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900),
               ),
             ],
           ),
@@ -960,7 +1051,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
             children: [
               const Text(
                 'Nếu rời trận đấu ngay bây giờ, bạn sẽ bị xử THUA TRẬN lập tức.',
-                style: TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.4),
+                style: TextStyle(
+                    color: Colors.white70, fontSize: 13.5, height: 1.4),
               ),
               const SizedBox(height: 12),
               Container(
@@ -1026,19 +1118,23 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Tiếp tục đấu', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold)),
+              child: const Text('Tiếp tục đấu',
+                  style: TextStyle(
+                      color: Colors.white70, fontWeight: FontWeight.bold)),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFE11D48),
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: () {
                 Navigator.pop(ctx);
                 _endMatch(isSurrender: true);
               },
-              child: const Text('Đầu Hàng & Rời Trận', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: const Text('Đầu Hàng & Rời Trận',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         );
@@ -1082,7 +1178,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 26),
+          icon:
+              const Icon(Icons.close_rounded, color: Colors.white70, size: 26),
           onPressed: () {
             _didMatchOrStart = true;
             _cancelMatchmaking(cancelInvite: true);
@@ -1107,8 +1204,10 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                       alignment: Alignment.center,
                       children: [
                         Container(
-                          width: 170 + (sin(_radarController.value * 2 * pi) * 15),
-                          height: 170 + (sin(_radarController.value * 2 * pi) * 15),
+                          width:
+                              170 + (sin(_radarController.value * 2 * pi) * 15),
+                          height:
+                              170 + (sin(_radarController.value * 2 * pi) * 15),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: deepColor.withOpacity(0.12),
@@ -1151,10 +1250,19 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                             shape: BoxShape.circle,
                             gradient: LinearGradient(
                               colors: isWagerRoom
-                                  ? [const Color(0xFF06B6D4), const Color(0xFF0369A1)]
+                                  ? [
+                                      const Color(0xFF06B6D4),
+                                      const Color(0xFF0369A1)
+                                    ]
                                   : (isFriendRoom
-                                      ? [const Color(0xFFF59E0B), const Color(0xFFB45309)]
-                                      : [const Color(0xFFE11D48), const Color(0xFF9F1239)]),
+                                      ? [
+                                          const Color(0xFFF59E0B),
+                                          const Color(0xFFB45309)
+                                        ]
+                                      : [
+                                          const Color(0xFFE11D48),
+                                          const Color(0xFF9F1239)
+                                        ]),
                             ),
                             boxShadow: [
                               BoxShadow(
@@ -1183,7 +1291,9 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                 Text(
                   isWagerRoom
                       ? 'PHÒNG CHỜ ĐẤU CƯỢC 💎 ${widget.wagerGems}'
-                      : (isFriendRoom ? 'PHÒNG CHỜ GIAO HỮU 1v1' : 'ĐANG TÌM ĐỐI THỦ...'),
+                      : (isFriendRoom
+                          ? 'PHÒNG CHỜ GIAO HỮU 1v1'
+                          : 'ĐANG TÌM ĐỐI THỦ...'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: accentColor,
@@ -1207,11 +1317,13 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                 if (isWagerRoom) ...[
                   const SizedBox(height: 10),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                     decoration: BoxDecoration(
                       color: const Color(0xFF06B6D4).withOpacity(0.16),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFF22D3EE).withOpacity(0.6)),
+                      border: Border.all(
+                          color: const Color(0xFF22D3EE).withOpacity(0.6)),
                     ),
                     child: Text(
                       '💎 Mức cược: ${widget.wagerGems} Kim cương • Thắng +${widget.wagerGems} 💎 / Thua -${widget.wagerGems} 💎',
@@ -1238,7 +1350,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                 const SizedBox(height: 18),
 
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   decoration: BoxDecoration(
                     color: Colors.white.withOpacity(0.08),
                     borderRadius: BorderRadius.circular(20),
@@ -1247,7 +1360,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.timer_outlined, color: Color(0xFFFBBF24), size: 16),
+                      const Icon(Icons.timer_outlined,
+                          color: Color(0xFFFBBF24), size: 16),
                       const SizedBox(width: 8),
                       Text(
                         isFriendRoom
@@ -1269,7 +1383,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white70,
                     side: const BorderSide(color: Colors.white24, width: 1.2),
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 24, vertical: 12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -1282,7 +1397,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                   icon: const Icon(Icons.close_rounded, size: 18),
                   label: Text(
                     isFriendRoom ? 'Rời Phòng Chờ' : 'Hủy Tìm Trận',
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 13.5),
                   ),
                 ),
               ],
@@ -1317,7 +1433,9 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                         ? '🤝 GIAO HỮU 1v1 • ${widget.difficulty.shortLabel.toUpperCase()}'
                         : '⚔️ ĐỐI ĐẦU ${widget.difficulty.shortLabel.toUpperCase()}'),
                 style: TextStyle(
-                  color: _hasWager ? const Color(0xFF22D3EE) : const Color(0xFFFBBF24),
+                  color: _hasWager
+                      ? const Color(0xFF22D3EE)
+                      : const Color(0xFFFBBF24),
                   fontSize: 13,
                   fontWeight: FontWeight.w900,
                   letterSpacing: 1.8,
@@ -1362,13 +1480,15 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const Text('Bạn', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                    const Text('Bạn',
+                        style: TextStyle(color: Colors.white54, fontSize: 12)),
                   ],
                 ),
 
                 // VS Badge
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
                       colors: [Color(0xFFDC2626), Color(0xFF991B1B)],
@@ -1425,10 +1545,12 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                             _opponent['isBot'] == true
                                 ? 'Máy (Band ${_opponent['band']})'
                                 : 'Band ${_opponent['band']}',
-                            style: const TextStyle(color: Color(0xFF60A5FA), fontSize: 12),
+                            style: const TextStyle(
+                                color: Color(0xFF60A5FA), fontSize: 12),
                           ),
                           const SizedBox(width: 4),
-                          const Icon(Icons.info_outline_rounded, color: Colors.white38, size: 12),
+                          const Icon(Icons.info_outline_rounded,
+                              color: Colors.white38, size: 12),
                         ],
                       ),
                     ],
@@ -1459,9 +1581,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
 
   // --- SCREEN 3: HIGH-ENERGY GAMEPLAY ARENA ---
   Widget _buildPlayingScreen() {
-    final currentQ = _questionIndex < _questions.length
-        ? _questions[_questionIndex]
-        : null;
+    final currentQ =
+        _questionIndex < _questions.length ? _questions[_questionIndex] : null;
 
     final myName = AuthService.currentUser?.fullName ?? 'Bạn';
     final isLeading = _myScore > _opponentScore;
@@ -1481,23 +1602,29 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
             children: [
               // 0. TOP ACTION BAR WITH SURRENDER BUTTON
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: const BoxDecoration(
                   color: Color(0xFF221E24),
-                  border: Border(bottom: BorderSide(color: Color(0xFF403640), width: 0.9)),
+                  border: Border(
+                      bottom: BorderSide(color: Color(0xFF403640), width: 0.9)),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  runSpacing: 8,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
                         color: (_hasWager
                                 ? const Color(0xFF06B6D4)
                                 : (_isFriendDuel
                                     ? const Color(0xFFF59E0B)
                                     : Colors.white))
-                            .withOpacity(_hasWager ? 0.22 : (_isFriendDuel ? 0.16 : 0.08)),
+                            .withOpacity(_hasWager
+                                ? 0.22
+                                : (_isFriendDuel ? 0.16 : 0.08)),
                         borderRadius: BorderRadius.circular(8),
                         border: _hasWager
                             ? Border.all(
@@ -1506,7 +1633,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                               )
                             : (_isFriendDuel
                                 ? Border.all(
-                                    color: const Color(0xFFF59E0B).withOpacity(0.45),
+                                    color: const Color(0xFFF59E0B)
+                                        .withOpacity(0.45),
                                   )
                                 : null),
                       ),
@@ -1517,7 +1645,9 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                                 ? 'ĐẤU GIAO HỮU 1v1'
                                 : (widget.isPracticeBot
                                     ? 'LUYỆN TẬP GIAO HỮU'
-                                    : (_isRealOpponent ? 'ĐẤU RANK 1v1' : 'ĐẤU GIAO HỮU'))),
+                                    : (_isRealOpponent
+                                        ? 'ĐẤU RANK 1v1'
+                                        : 'ĐẤU GIAO HỮU'))),
                         style: TextStyle(
                           color: _hasWager
                               ? const Color(0xFFA5F3FC)
@@ -1533,7 +1663,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         ValueListenableBuilder<EconomyWallet>(
-                          valueListenable: EconomyService.instance.walletNotifier,
+                          valueListenable:
+                              EconomyService.instance.walletNotifier,
                           builder: (context, wallet, _) {
                             final canUse = wallet.arenaHints > 0 &&
                                 _hintsUsedThisMatch < _maxHintsPerMatch &&
@@ -1544,15 +1675,20 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                               onTap: _usePvpHint,
                               child: Container(
                                 margin: const EdgeInsets.only(right: 8),
-                                constraints: const BoxConstraints(minHeight: 38),
-                                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                                constraints:
+                                    const BoxConstraints(minHeight: 38),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 11, vertical: 8),
                                 decoration: BoxDecoration(
                                   color: canUse
-                                      ? const Color(0xFF0284C7).withValues(alpha: 0.24)
+                                      ? const Color(0xFF0284C7)
+                                          .withValues(alpha: 0.24)
                                       : Colors.white.withValues(alpha: 0.06),
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
-                                    color: canUse ? const Color(0xFF38BDF8) : Colors.white12,
+                                    color: canUse
+                                        ? const Color(0xFF38BDF8)
+                                        : Colors.white12,
                                   ),
                                 ),
                                 child: Row(
@@ -1561,13 +1697,17 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                                     Icon(
                                       Icons.search_rounded,
                                       size: 15,
-                                      color: canUse ? const Color(0xFF38BDF8) : Colors.white38,
+                                      color: canUse
+                                          ? const Color(0xFF38BDF8)
+                                          : Colors.white38,
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
                                       '50/50 (${wallet.arenaHints})',
                                       style: TextStyle(
-                                        color: canUse ? const Color(0xFFBAE6FD) : Colors.white38,
+                                        color: canUse
+                                            ? const Color(0xFFBAE6FD)
+                                            : Colors.white38,
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w800,
                                       ),
@@ -1601,16 +1741,21 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                           onTap: _showSurrenderConfirmation,
                           child: Container(
                             constraints: const BoxConstraints(minHeight: 38),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFE11D48).withValues(alpha: 0.15),
+                              color: const Color(0xFFE11D48)
+                                  .withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: const Color(0xFFE11D48).withValues(alpha: 0.4)),
+                              border: Border.all(
+                                  color: const Color(0xFFE11D48)
+                                      .withValues(alpha: 0.4)),
                             ),
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.flag_outlined, color: Color(0xFFF43F5E), size: 15),
+                                Icon(Icons.flag_outlined,
+                                    color: Color(0xFFF43F5E), size: 15),
                                 SizedBox(width: 4),
                                 Text(
                                   'Đầu hàng',
@@ -1631,496 +1776,569 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
               ),
               // 1. ARCANE DUAL SCOREBOARD & TUG-OF-WAR
               Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF1E0E25), Color(0xFF110817)],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
-                border: Border(
-                  bottom: BorderSide(
-                    color: const Color(0xFFE11D48).withOpacity(0.3),
-                    width: 1.5,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF1E0E25), Color(0xFF110817)],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
                   ),
-                ),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      // Player 1 (You)
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(2),
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(0xFFE11D48),
-                            ),
-                            child: CircleAvatar(
-                              radius: 18,
-                              backgroundColor: const Color(0xFF1F0D24),
-                              child: Text(
-                                myName.isNotEmpty ? myName[0].toUpperCase() : 'B',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '$_myScore ĐIỂM',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              if (_myCombo > 1)
-                                Text(
-                                  '🔥 Combo x$_myCombo',
-                                  style: const TextStyle(
-                                    color: Color(0xFFFBBF24),
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-
-                      // Countdown Timer (Pulses Red <= 10s)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: _timeLeft <= 10
-                                ? [const Color(0xFFDC2626), const Color(0xFF991B1B)]
-                                : [const Color(0xFF281335), const Color(0xFF1C0D26)],
-                          ),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: _timeLeft <= 10
-                                ? const Color(0xFFEF4444)
-                                : const Color(0xFFFBBF24),
-                            width: 1.5,
-                          ),
-                          boxShadow: [
-                            if (_timeLeft <= 10)
-                              BoxShadow(
-                                color: Colors.red.withOpacity(0.6),
-                                blurRadius: 10,
-                              ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.timer,
-                              size: 15,
-                              color: _timeLeft <= 10 ? Colors.white : const Color(0xFFFBBF24),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${_timeLeft}s',
-                              style: TextStyle(
-                                color: _timeLeft <= 10 ? Colors.white : const Color(0xFFFBBF24),
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // Player 2 (Opponent)
-                      Row(
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                '$_opponentScore ĐIỂM',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              if (_opponentCombo > 1)
-                                Text(
-                                  '⚡ Combo x$_opponentCombo',
-                                  style: const TextStyle(
-                                    color: Color(0xFF60A5FA),
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: () {
-                              HapticService.selection();
-                              UserProfileModal.showForOpponent(
-                                context,
-                                name: _opponent['name'],
-                                rank: _getOpponentRankTier(),
-                              );
-                            },
-                            child: RankAvatarFrame(
-                              tier: _getOpponentRankTier(),
-                              size: 34,
-                              initialLetter: _opponent['name'],
-                              showBadge: false,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Status Leaderboard Chip & Match Type Badge
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.06),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          isTied
-                              ? '⚖️ THẾ TRẬN CÂN BẰNG'
-                              : isLeading
-                                  ? '🏆 BẠN ĐANG DẪN TRƯỚC (+${_myScore - _opponentScore} ĐIỂM)'
-                                  : '⚠️ ĐỐI THỦ ĐANG DẪN (+${_opponentScore - _myScore} ĐIỂM)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: isTied
-                                ? Colors.white70
-                                : isLeading
-                                    ? const Color(0xFFFBBF24)
-                                    : const Color(0xFFF87171),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: _isRealOpponent
-                              ? const Color(0xFF10B981).withOpacity(0.2)
-                              : const Color(0xFF6366F1).withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: _isRealOpponent ? const Color(0xFF10B981) : const Color(0xFF6366F1),
-                            width: 0.8,
-                          ),
-                        ),
-                        child: Text(
-                          _isRealOpponent ? 'LIVE 🟢' : 'BOT 🤖',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: _isRealOpponent ? const Color(0xFF34D399) : const Color(0xFFA5B4FC),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-
-                  // Tug-of-War Relative Bar
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(5),
-                    child: SizedBox(
-                      height: 7,
-                      child: LinearProgressIndicator(
-                        value: (_myScore + _opponentScore) > 0
-                            ? (_myScore / (_myScore + _opponentScore)).clamp(0.05, 0.95)
-                            : 0.5,
-                        backgroundColor: const Color(0xFF2563EB),
-                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFE11D48)),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // LIVE ANSWER / PENALTY FEEDBACK STRIP (rules moved cleanly into '?' modal)
-            if (_answerFeedbackText != null)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                color: _answerFeedbackIsPenalty
-                    ? const Color(0xFF991B1B)
-                    : const Color(0xFF065F46),
-                child: Center(
-                  child: Text(
-                    _answerFeedbackText!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: const Color(0xFFE11D48).withOpacity(0.3),
+                      width: 1.5,
                     ),
                   ),
                 ),
-              ),
-
-            // FEVER MODE BANNER (When Combo >= 3)
-            if (_myCombo >= 3)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFFF59E0B), Color(0xFFEF4444)],
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    '⚡ FEVER MODE x$_myCombo • CỘNG THÊM +${_myCombo * 3} ĐIỂM!',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                ),
-              ),
-
-            // 2. MAIN WORD CARD & OPTIONS
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
-                child: currentQ == null
-                    ? const Center(child: CircularProgressIndicator(color: Color(0xFFE11D48)))
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          // Academic Word Tile
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFF221E24), Color(0xFF1C171E)],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(
-                                color: const Color(0xFFBE4F74).withOpacity(0.42),
-                                width: 1.5,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(0xFFBE4F74).withOpacity(0.14),
-                                  blurRadius: 16,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              children: [
-                                // Set Badge
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.08),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    '🎯 ${_currentSet?.title ?? "Bộ đề"}',
-                                    style: const TextStyle(
-                                      color: Color(0xFFFBBF24),
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-
-                                // Large Word
-                                Text(
-                                  currentQ.word,
-                                  style: const TextStyle(
-                                    fontSize: 34,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.white,
-                                    letterSpacing: -0.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-
-                                // Part of speech & Phonetic
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        // Player 1 (You)
+                        Expanded(
+                            child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Row(
                                   children: [
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFE11D48).withOpacity(0.2),
-                                        borderRadius: BorderRadius.circular(6),
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: const BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: Color(0xFFE11D48),
                                       ),
-                                      child: Text(
-                                        currentQ.pos.toUpperCase(),
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xFFF43F5E),
+                                      child: CircleAvatar(
+                                        radius: 18,
+                                        backgroundColor:
+                                            const Color(0xFF1F0D24),
+                                        child: Text(
+                                          myName.isNotEmpty
+                                              ? myName[0].toUpperCase()
+                                              : 'B',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                          ),
                                         ),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    Text(
-                                      currentQ.phonetic,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontStyle: FontStyle.italic,
-                                        color: Colors.white.withOpacity(0.7),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '$_myScore ĐIỂM',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                        if (_myCombo > 1)
+                                          Text(
+                                            '🔥 Combo x$_myCombo',
+                                            style: const TextStyle(
+                                              color: Color(0xFFFBBF24),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ))),
+
+                        // Countdown Timer (Pulses Red <= 10s)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 7),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: _timeLeft <= 10
+                                  ? [
+                                      const Color(0xFFDC2626),
+                                      const Color(0xFF991B1B)
+                                    ]
+                                  : [
+                                      const Color(0xFF281335),
+                                      const Color(0xFF1C0D26)
+                                    ],
+                            ),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: _timeLeft <= 10
+                                  ? const Color(0xFFEF4444)
+                                  : const Color(0xFFFBBF24),
+                              width: 1.5,
+                            ),
+                            boxShadow: [
+                              if (_timeLeft <= 10)
+                                BoxShadow(
+                                  color: Colors.red.withOpacity(0.6),
+                                  blurRadius: 10,
+                                ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.timer,
+                                size: 15,
+                                color: _timeLeft <= 10
+                                    ? Colors.white
+                                    : const Color(0xFFFBBF24),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${_timeLeft}s',
+                                style: TextStyle(
+                                  color: _timeLeft <= 10
+                                      ? Colors.white
+                                      : const Color(0xFFFBBF24),
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // Player 2 (Opponent)
+                        Expanded(
+                            child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Row(
+                                  children: [
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          '$_opponentScore ĐIỂM',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                        if (_opponentCombo > 1)
+                                          Text(
+                                            '⚡ Combo x$_opponentCombo',
+                                            style: const TextStyle(
+                                              color: Color(0xFF60A5FA),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(width: 8),
+                                    GestureDetector(
+                                      onTap: () {
+                                        HapticService.selection();
+                                        UserProfileModal.showForOpponent(
+                                          context,
+                                          name: _opponent['name'],
+                                          rank: _getOpponentRankTier(),
+                                        );
+                                      },
+                                      child: RankAvatarFrame(
+                                        tier: _getOpponentRankTier(),
+                                        size: 34,
+                                        initialLetter: _opponent['name'],
+                                        showBadge: false,
                                       ),
                                     ),
                                   ],
-                                ),
-                              ],
+                                ))),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Status Leaderboard Chip & Match Type Badge
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      runSpacing: 6,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.06),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            isTied
+                                ? '⚖️ THẾ TRẬN CÂN BẰNG'
+                                : isLeading
+                                    ? '🏆 BẠN ĐANG DẪN TRƯỚC (+${_myScore - _opponentScore} ĐIỂM)'
+                                    : '⚠️ ĐỐI THỦ ĐANG DẪN (+${_opponentScore - _myScore} ĐIỂM)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: isTied
+                                  ? Colors.white70
+                                  : isLeading
+                                      ? const Color(0xFFFBBF24)
+                                      : const Color(0xFFF87171),
                             ),
                           ),
-                          const SizedBox(height: 16),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: _isRealOpponent
+                                ? const Color(0xFF10B981).withOpacity(0.2)
+                                : const Color(0xFF6366F1).withOpacity(0.2),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: _isRealOpponent
+                                  ? const Color(0xFF10B981)
+                                  : const Color(0xFF6366F1),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Text(
+                            _isRealOpponent ? 'LIVE 🟢' : 'BOT 🤖',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: _isRealOpponent
+                                  ? const Color(0xFF34D399)
+                                  : const Color(0xFFA5B4FC),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
 
-                          // 4 Meaning Options
-                          ...List.generate(_currentOptions.length, (idx) {
-                            final opt = _currentOptions[idx];
-                            final charLabel = String.fromCharCode(65 + idx); // A, B, C, D
-                            final isEliminated = _eliminatedOptions.contains(opt);
+                    // Tug-of-War Relative Bar
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(5),
+                      child: SizedBox(
+                        height: 7,
+                        child: LinearProgressIndicator(
+                          value: (_myScore + _opponentScore) > 0
+                              ? (_myScore / (_myScore + _opponentScore))
+                                  .clamp(0.05, 0.95)
+                              : 0.5,
+                          backgroundColor: const Color(0xFF2563EB),
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                              Color(0xFFE11D48)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
 
-                            // Color state logic
-                            Color bgColor = isEliminated ? const Color(0xFF1B171D) : const Color(0xFF221E24);
-                            Color borderColor = isEliminated ? Colors.white10 : const Color(0xFF403640);
-                            Color textColor = isEliminated ? Colors.white24 : const Color(0xFFF5F0F3);
-                            Widget? trailingIcon;
+              // LIVE ANSWER / PENALTY FEEDBACK STRIP (rules moved cleanly into '?' modal)
+              if (_answerFeedbackText != null)
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  color: _answerFeedbackIsPenalty
+                      ? const Color(0xFF991B1B)
+                      : const Color(0xFF065F46),
+                  child: Center(
+                    child: Text(
+                      _answerFeedbackText!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
 
-                            if (_isOptionLocked && !isEliminated) {
-                              if (opt == currentQ.correctMeaning) {
-                                // Correct Answer is Emerald Green
-                                bgColor = const Color(0xFF059669);
-                                borderColor = const Color(0xFF10B981);
-                                textColor = Colors.white;
-                                trailingIcon = const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20);
-                              } else if (opt == _selectedOption && _isCurrentAnswerCorrect == false) {
-                                // Chosen Wrong Answer is Ruby Red
-                                bgColor = const Color(0xFFDC2626);
-                                borderColor = const Color(0xFFEF4444);
-                                textColor = Colors.white;
-                                trailingIcon = const Icon(Icons.cancel_rounded, color: Colors.white, size: 20);
-                              }
-                            }
+              // FEVER MODE BANNER (When Combo >= 3)
+              if (_myCombo >= 3)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFFF59E0B), Color(0xFFEF4444)],
+                    ),
+                  ),
+                  child: Center(
+                    child: Text(
+                      '⚡ FEVER MODE x$_myCombo • CỘNG THÊM +${_myCombo * 3} ĐIỂM!',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                  ),
+                ),
 
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 9),
-                              child: Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: (_isOptionLocked || isEliminated)
-                                      ? null
-                                      : () => _handleUserAnswer(opt),
-                                  borderRadius: BorderRadius.circular(16),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 150),
-                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              // 2. MAIN WORD CARD & OPTIONS
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+                  child: currentQ == null
+                      ? const Center(
+                          child: CircularProgressIndicator(
+                              color: Color(0xFFE11D48)))
+                      : Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            // Academic Word Tile
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                  vertical: 22, horizontal: 16),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF221E24),
+                                    Color(0xFF1C171E)
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius: BorderRadius.circular(22),
+                                border: Border.all(
+                                  color:
+                                      const Color(0xFFBE4F74).withOpacity(0.42),
+                                  width: 1.5,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFBE4F74)
+                                        .withOpacity(0.14),
+                                    blurRadius: 16,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Column(
+                                children: [
+                                  // Set Badge
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: bgColor,
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(color: borderColor, width: 1.5),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withOpacity(0.2),
-                                          blurRadius: 6,
-                                          offset: const Offset(0, 2),
-                                        ),
-                                      ],
+                                      color: Colors.white.withOpacity(0.08),
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
-                                    child: Row(
-                                      children: [
-                                        // A, B, C, D Badge
-                                        Container(
-                                          width: 28,
-                                          height: 28,
-                                          decoration: BoxDecoration(
-                                            color: Colors.white.withOpacity(0.12),
-                                            shape: BoxShape.circle,
+                                    child: Text(
+                                      '🎯 ${_currentSet?.title ?? "Bộ đề"}',
+                                      style: const TextStyle(
+                                        color: Color(0xFFFBBF24),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+
+                                  // Large Word
+                                  Text(
+                                    currentQ.word,
+                                    style: const TextStyle(
+                                      fontSize: 34,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                      letterSpacing: -0.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+
+                                  // Part of speech & Phonetic
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFE11D48)
+                                              .withOpacity(0.2),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          currentQ.pos.toUpperCase(),
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFFF43F5E),
                                           ),
-                                          child: Center(
-                                            child: Text(
-                                              charLabel,
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        currentQ.phonetic,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontStyle: FontStyle.italic,
+                                          color: Colors.white.withOpacity(0.7),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+
+                            // 4 Meaning Options
+                            ...List.generate(_currentOptions.length, (idx) {
+                              final opt = _currentOptions[idx];
+                              final charLabel =
+                                  String.fromCharCode(65 + idx); // A, B, C, D
+                              final isEliminated =
+                                  _eliminatedOptions.contains(opt);
+
+                              // Color state logic
+                              Color bgColor = isEliminated
+                                  ? const Color(0xFF1B171D)
+                                  : const Color(0xFF221E24);
+                              Color borderColor = isEliminated
+                                  ? Colors.white10
+                                  : const Color(0xFF403640);
+                              Color textColor = isEliminated
+                                  ? Colors.white24
+                                  : const Color(0xFFF5F0F3);
+                              Widget? trailingIcon;
+
+                              if (_isOptionLocked && !isEliminated) {
+                                if (opt == currentQ.correctMeaning ||
+                                    (_serverMatchId != null &&
+                                        opt == _selectedOption &&
+                                        _isCurrentAnswerCorrect == true)) {
+                                  // Correct Answer is Emerald Green
+                                  bgColor = const Color(0xFF059669);
+                                  borderColor = const Color(0xFF10B981);
+                                  textColor = Colors.white;
+                                  trailingIcon = const Icon(
+                                      Icons.check_circle_rounded,
+                                      color: Colors.white,
+                                      size: 20);
+                                } else if (opt == _selectedOption &&
+                                    _isCurrentAnswerCorrect == false) {
+                                  // Chosen Wrong Answer is Ruby Red
+                                  bgColor = const Color(0xFFDC2626);
+                                  borderColor = const Color(0xFFEF4444);
+                                  textColor = Colors.white;
+                                  trailingIcon = const Icon(
+                                      Icons.cancel_rounded,
+                                      color: Colors.white,
+                                      size: 20);
+                                }
+                              }
+
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 9),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    onTap: (_isOptionLocked || isEliminated)
+                                        ? null
+                                        : () => _handleUserAnswer(opt),
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 150),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14, vertical: 13),
+                                      decoration: BoxDecoration(
+                                        color: bgColor,
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                            color: borderColor, width: 1.5),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color:
+                                                Colors.black.withOpacity(0.2),
+                                            blurRadius: 6,
+                                            offset: const Offset(0, 2),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          // A, B, C, D Badge
+                                          Container(
+                                            width: 28,
+                                            height: 28,
+                                            decoration: BoxDecoration(
+                                              color: Colors.white
+                                                  .withOpacity(0.12),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: Center(
+                                              child: Text(
+                                                charLabel,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            opt,
-                                            style: TextStyle(
-                                              color: textColor,
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w600,
-                                              height: 1.25,
-                                              decoration: isEliminated
-                                                  ? TextDecoration.lineThrough
-                                                  : TextDecoration.none,
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Text(
+                                              opt,
+                                              style: TextStyle(
+                                                color: textColor,
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                                height: 1.25,
+                                                decoration: isEliminated
+                                                    ? TextDecoration.lineThrough
+                                                    : TextDecoration.none,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        if (trailingIcon != null) ...[
-                                          const SizedBox(width: 8),
-                                          trailingIcon,
+                                          if (trailingIcon != null) ...[
+                                            const SizedBox(width: 8),
+                                            trailingIcon,
+                                          ],
                                         ],
-                                      ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            );
-                          }),
-                        ],
-                      ),
+                              );
+                            }),
+                          ],
+                        ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
     );
   }
 
   // --- SCREEN 4: VICTORY / DEFEAT SUMMARY ---
   Widget _buildFinishedScreen() {
-    final isDraw = !_isSurrendered && !_opponentSurrendered && (_myScore == _opponentScore);
-    final isVictory = !_isSurrendered && !isDraw && (_opponentSurrendered || _myScore > _opponentScore);
+    final isDraw = !_isSurrendered &&
+        !_opponentSurrendered &&
+        (_myScore == _opponentScore);
+    final isVictory = !_isSurrendered &&
+        !isDraw &&
+        (_opponentSurrendered || _myScore > _opponentScore);
 
     return Scaffold(
       backgroundColor: const Color(0xFF171418),
@@ -2142,16 +2360,27 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                       colors: _isSurrendered
                           ? [const Color(0xFFEF4444), const Color(0xFF991B1B)]
                           : (isVictory
-                              ? [const Color(0xFFFBBF24), const Color(0xFFD97706)]
+                              ? [
+                                  const Color(0xFFFBBF24),
+                                  const Color(0xFFD97706)
+                                ]
                               : isDraw
-                                  ? [const Color(0xFF60A5FA), const Color(0xFF2563EB)]
-                                  : [const Color(0xFFEF4444), const Color(0xFF991B1B)]),
+                                  ? [
+                                      const Color(0xFF60A5FA),
+                                      const Color(0xFF2563EB)
+                                    ]
+                                  : [
+                                      const Color(0xFFEF4444),
+                                      const Color(0xFF991B1B)
+                                    ]),
                     ),
                     boxShadow: [
                       BoxShadow(
                         color: (_isSurrendered
                                 ? Colors.red
-                                : (isVictory ? const Color(0xFFFBBF24) : Colors.red))
+                                : (isVictory
+                                    ? const Color(0xFFFBBF24)
+                                    : Colors.red))
                             .withOpacity(0.4),
                         blurRadius: 24,
                         spreadRadius: 4,
@@ -2214,7 +2443,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
               if (_hasWager)
                 Container(
                   margin: const EdgeInsets.only(bottom: 18),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: isDraw
@@ -2280,7 +2510,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
               else if (_isFriendlyMode)
                 Container(
                   margin: const EdgeInsets.only(bottom: 18),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF59E0B).withOpacity(0.12),
                     borderRadius: BorderRadius.circular(14),
@@ -2292,7 +2523,9 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
-                        _isFriendDuel ? Icons.handshake_rounded : Icons.smart_toy_rounded,
+                        _isFriendDuel
+                            ? Icons.handshake_rounded
+                            : Icons.smart_toy_rounded,
                         color: const Color(0xFFFBBF24),
                         size: 20,
                       ),
@@ -2339,7 +2572,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                         children: [
                           Row(
                             children: [
-                              Text(_rankResult!.newTier.badge, style: const TextStyle(fontSize: 24)),
+                              Text(_rankResult!.newTier.badge,
+                                  style: const TextStyle(fontSize: 24)),
                               const SizedBox(width: 8),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2354,7 +2588,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                                   ),
                                   Text(
                                     '${_rankResult!.newPoints} RP (Xếp Hạng)',
-                                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                    style: const TextStyle(
+                                        color: Colors.white70, fontSize: 12),
                                   ),
                                 ],
                               ),
@@ -2362,7 +2597,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                           ),
                           // Delta RP Pill
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
                               color: _rankResult!.deltaPoints > 0
                                   ? const Color(0xFF10B981).withOpacity(0.2)
@@ -2410,7 +2646,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                       if (_rankResult!.didRankUp) ...[
                         const SizedBox(height: 10),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
                           decoration: BoxDecoration(
                             color: const Color(0xFFF59E0B).withOpacity(0.2),
                             borderRadius: BorderRadius.circular(8),
@@ -2446,7 +2683,9 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                       children: [
                         Column(
                           children: [
-                            const Text('BẠN', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                            const Text('BẠN',
+                                style: TextStyle(
+                                    color: Colors.white54, fontSize: 12)),
                             Text(
                               '$_myScore',
                               style: const TextStyle(
@@ -2459,13 +2698,17 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                         ),
                         const Text(
                           ':',
-                          style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white30),
+                          style: TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white30),
                         ),
                         Column(
                           children: [
                             Text(
                               _opponent['name'],
-                              style: const TextStyle(color: Colors.white54, fontSize: 12),
+                              style: const TextStyle(
+                                  color: Colors.white54, fontSize: 12),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -2484,9 +2727,11 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                     const Divider(color: Colors.white12, height: 26),
 
                     // Key Stats
-                    _buildStatRow('Số câu trả lời đúng', '$_myCorrectCount câu'),
+                    _buildStatRow(
+                        'Số câu trả lời đúng', '$_myCorrectCount câu'),
                     const SizedBox(height: 8),
-                    _buildStatRow('Số câu trả lời sai (-10đ/câu)', '$_myWrongCount câu'),
+                    _buildStatRow(
+                        'Số câu trả lời sai (-10đ/câu)', '$_myWrongCount câu'),
                     const SizedBox(height: 8),
                     _buildStatRow(
                       'Độ chính xác',
@@ -2494,7 +2739,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                     ),
                     if (_myAccuracyBonus > 0) ...[
                       const SizedBox(height: 8),
-                      _buildStatRow('Thưởng chuẩn xác (≥80%)', '+$_myAccuracyBonus điểm 🎯'),
+                      _buildStatRow('Thưởng chuẩn xác (≥80%)',
+                          '+$_myAccuracyBonus điểm 🎯'),
                     ],
                     const SizedBox(height: 8),
                     _buildStatRow('Chuỗi Combo cao nhất', 'x$_myMaxCombo 🔥'),
@@ -2536,7 +2782,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                     foregroundColor: Colors.white,
                     side: const BorderSide(color: Color(0xFFE11D48)),
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
                   ),
                   onPressed: () {
                     HapticService.selection();
@@ -2546,10 +2793,12 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                       rank: _getOpponentRankTier(),
                     );
                   },
-                  icon: const Icon(Icons.person_search_rounded, size: 18, color: Color(0xFFF43F5E)),
+                  icon: const Icon(Icons.person_search_rounded,
+                      size: 18, color: Color(0xFFF43F5E)),
                   label: Text(
                     'Xem Hồ Sơ & Kết Bạn Với ${_opponent['name']} 🤝',
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.bold),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -2565,7 +2814,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                           : const Color(0xFFE11D48)),
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16)),
                   elevation: 0,
                 ),
                 onPressed: _isSendingRematch
@@ -2583,7 +2833,9 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                 icon: Icon(
                   _hasWager
                       ? Icons.diamond_rounded
-                      : (_isFriendDuel ? Icons.handshake_rounded : Icons.replay_rounded),
+                      : (_isFriendDuel
+                          ? Icons.handshake_rounded
+                          : Icons.replay_rounded),
                   size: 20,
                 ),
                 label: Text(
@@ -2596,7 +2848,8 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                       : (widget.isPracticeBot
                           ? 'Luyện Tập Trận Mới 🤖'
                           : 'Tái Đấu Trận Mới ⚔️'),
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w800),
                 ),
               ),
               const SizedBox(height: 10),
@@ -2605,7 +2858,10 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                 onPressed: () => Navigator.pop(context),
                 child: const Text(
                   'Rời Đấu Trường',
-                  style: TextStyle(color: Colors.white60, fontSize: 14, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                      color: Colors.white60,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600),
                 ),
               ),
             ],
@@ -2619,8 +2875,17 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 13)),
-        Text(value, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+        Expanded(
+            child: Text(label,
+                style: const TextStyle(color: Colors.white70, fontSize: 13))),
+        Expanded(
+            flex: 2,
+            child: Text(value,
+                textAlign: TextAlign.end,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13))),
       ],
     );
   }

@@ -982,7 +982,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         ChoiceChip(
                           label: const Text('Mặc định'),
-                          selected: wallet.equippedSkin == null || wallet.equippedSkin!.trim().isEmpty,
+                          selected: wallet.equippedSkin == null || wallet.equippedSkin!.isEmpty,
                           onSelected: (_) async {
                             HapticService.selection();
                             await EconomyService.instance.equipItem('NONE');
@@ -1000,7 +1000,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             selectedColor: c.accentSoft,
                             onSelected: (_) async {
                               HapticService.medium();
-                              await EconomyService.instance.equipItem(item.id);
+                              await EconomyService.instance.equipItem(active ? 'NONE' : item.id);
                             },
                           );
                         }),

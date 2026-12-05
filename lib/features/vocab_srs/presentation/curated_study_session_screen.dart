@@ -59,6 +59,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
 
   // Session Completed
   bool _isSessionFinished = false;
+  bool _savingProgress = false;
 
   void _onTextInputChanged() {
     if (mounted) setState(() {});
@@ -141,18 +142,33 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
 
   Future<void> _finishCurrentWord(bool isMastered) async {
     final item = _currentItem;
-    if (item == null) return;
+    if (item == null || _savingProgress || _completedWordIds.contains(item.id)) {
+      return;
+    }
 
     final status = isMastered ? 'MASTERED' : 'FAMILIAR';
+    _savingProgress = true;
+    bool saved;
+    try {
+      saved = await ApiClient.updateCuratedProgress(
+        deckId: widget.deckId,
+        itemId: item.id,
+        masteryStatus: status,
+      );
+    } catch (_) {
+      saved = false;
+    } finally {
+      _savingProgress = false;
+    }
+    if (!mounted) return;
+    if (!saved) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Chưa lưu được tiến độ. Vui lòng thử lại.'),
+      ));
+      return;
+    }
     item.masteryStatus = status;
     _completedWordIds.add(item.id);
-
-    // Call backend
-    await ApiClient.updateCuratedProgress(
-      deckId: widget.deckId,
-      itemId: item.id,
-      masteryStatus: status,
-    );
 
     if (_currentIndex + 1 < widget.items.length) {
       setState(() {
@@ -169,6 +185,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
       );
       // Increment daily quest
       await QuestService.incrementQuest('quest_curated_session', 1);
+      if (!mounted) return;
       AudioService.playLevelUp();
       HapticService.selection();
       setState(() {
@@ -186,6 +203,7 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     if (_bookmarkedIds.contains(itemId)) return;
     HapticService.medium();
     final ok = await ApiClient.saveCuratedItemToNotebook(itemId);
+    if (!mounted) return;
     if (ok) {
       setState(() {
         _bookmarkedIds.add(itemId);
@@ -198,6 +216,10 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
           backgroundColor: Color(0xFF15803D),
         ),
       );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Chưa lưu được từ vựng. Vui lòng kiểm tra kết nối và thử lại.')));
     }
   }
 
@@ -328,7 +350,11 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     if (pluralMismatch != null) {
       final subj = pluralMismatch.group(1) ?? '';
       final verb = pluralMismatch.group(2) ?? '';
-      if (subj != 'this' && subj != 'his' && subj != 'news' && subj != 'always' && subj != 'perhaps') {
+      if (subj != 'this' &&
+          subj != 'his' &&
+          subj != 'news' &&
+          subj != 'always' &&
+          subj != 'perhaps') {
         issues.add({
           'token': '$subj $verb',
           'explanation':
@@ -338,11 +364,14 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     }
 
     // 2. Pronoun "I" paired with is/are/doesn't or 3rd-person singular with don't/are
-    final iMismatch = RegExp(r"\bi\s+(is|isn't|are|aren't|doesn't|does\s+not)\b").firstMatch(lower);
+    final iMismatch =
+        RegExp(r"\bi\s+(is|isn't|are|aren't|doesn't|does\s+not)\b")
+            .firstMatch(lower);
     if (iMismatch != null) {
       issues.add({
         'token': 'I ${iMismatch.group(1)}',
-        'explanation': 'Chủ ngữ "I" dùng với "am / don\'t / do not", không dùng "${iMismatch.group(1)}".',
+        'explanation':
+            'Chủ ngữ "I" dùng với "am / don\'t / do not", không dùng "${iMismatch.group(1)}".',
       });
     }
     final heSheItMismatch = RegExp(
@@ -391,7 +420,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
       feedback = 'Đừng quên sử dụng từ "${item.term}" trong câu của bạn nhé!';
     } else if (words.length < 4) {
       passed = false;
-      feedback = 'Hãy viết thành câu hoàn chỉnh tối thiểu 4 từ có chủ ngữ và vị ngữ.';
+      feedback =
+          'Hãy viết thành câu hoàn chỉnh tối thiểu 4 từ có chủ ngữ và vị ngữ.';
     } else if (grammarIssues.isNotEmpty) {
       passed = false;
       feedback = grammarIssues.first['explanation'];
@@ -408,11 +438,6 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     if (passed) {
       AudioService.playSuccess();
       HapticService.medium();
-      ApiClient.updateCuratedProgress(
-        deckId: widget.deckId,
-        itemId: item.id,
-        masteryStatus: 'MASTERED',
-      );
     } else {
       AudioService.playError();
       HapticService.heavy();
@@ -425,7 +450,11 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     if (item == null ||
         !_translateChecked ||
         _translateController.text.trim().isEmpty) {
-      return {'mistakes': <Map<String, String>>[], 'corrected': '', 'isExactOrClose': false};
+      return {
+        'mistakes': <Map<String, String>>[],
+        'corrected': '',
+        'isExactOrClose': false
+      };
     }
 
     final userText = _translateController.text.trim();
@@ -452,7 +481,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     if (modelHasNeg && !userHasNeg) {
       mistakes.add({
         'token': 'not',
-        'explanation': 'Câu gốc mang nghĩa phủ định — bạn đang thiếu từ phủ định (not / don\'t / doesn\'t).',
+        'explanation':
+            'Câu gốc mang nghĩa phủ định — bạn đang thiếu từ phủ định (not / don\'t / doesn\'t).',
       });
     }
 
@@ -484,7 +514,23 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
       'kids': 'children',
     };
     Set<String> extractContentTokens(String s) {
-      const stop = {'the', 'a', 'an', 'is', 'are', 'am', 'to', 'of', 'in', 'on', 'at', 'do', 'does', 'did', 'not'};
+      const stop = {
+        'the',
+        'a',
+        'an',
+        'is',
+        'are',
+        'am',
+        'to',
+        'of',
+        'in',
+        'on',
+        'at',
+        'do',
+        'does',
+        'did',
+        'not'
+      };
       return s
           .replaceAll(RegExp(r"[^\w\s']"), ' ')
           .split(RegExp(r'\s+'))
@@ -502,7 +548,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
     if (mistakes.isEmpty && overlap < 0.45) {
       mistakes.add({
         'token': 'meaning',
-        'explanation': 'Nghĩa câu còn hơi lệch so với câu gợi ý — hãy đối chiếu cấu trúc mẫu bên dưới.',
+        'explanation':
+            'Nghĩa câu còn hơi lệch so với câu gợi ý — hãy đối chiếu cấu trúc mẫu bên dưới.',
       });
     }
 
@@ -539,7 +586,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             _buildProgressBarAndStepper(c),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 child: _buildCurrentStageView(c),
               ),
             ),
@@ -628,16 +676,21 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
         final mentor = profile.mentor;
         final stagePose = switch (_subStep) {
           SubStep.flashcard => MascotPose.reading,
-          SubStep.dictation => _drillIsCorrect ? MascotPose.celebration : MascotPose.thinking,
-          SubStep.translate => _translateChecked ? MascotPose.encouraging : MascotPose.writing,
-          SubStep.writeOwn => _writeOwnChecked ? MascotPose.celebration : MascotPose.writing,
+          SubStep.dictation =>
+            _drillIsCorrect ? MascotPose.celebration : MascotPose.thinking,
+          SubStep.translate =>
+            _translateChecked ? MascotPose.encouraging : MascotPose.writing,
+          SubStep.writeOwn =>
+            _writeOwnChecked ? MascotPose.celebration : MascotPose.writing,
         };
         final stagePrompt = switch (_subStep) {
-          SubStep.flashcard => 'Nghe phát âm & ghi nhớ ngữ cảnh cùng ${mentor.name}!',
+          SubStep.flashcard =>
+            'Nghe phát âm & ghi nhớ ngữ cảnh cùng ${mentor.name}!',
           SubStep.dictation => _drillIsCorrect
               ? 'Chuẩn chính tả rồi! Tiếp tục sang bước dịch câu nhé.'
               : 'Nghe thật kỹ từng âm tiết và gõ lại từ vựng.',
-          SubStep.translate => 'Dịch tự nhiên sang tiếng Anh và dùng từ mục tiêu nhé.',
+          SubStep.translate =>
+            'Dịch tự nhiên sang tiếng Anh và dùng từ mục tiêu nhé.',
           SubStep.writeOwn => 'Tự đặt 1 câu mang dấu ấn của riêng bạn nào!',
         };
 
@@ -674,13 +727,15 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Row(
-                                children: List.generate(widget.items.length, (idx) {
+                                children:
+                                    List.generate(widget.items.length, (idx) {
                                   final isDone = idx < _currentIndex;
                                   final isActive = idx == _currentIndex;
                                   return Expanded(
                                     child: Container(
                                       height: 5,
-                                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                                      margin: const EdgeInsets.symmetric(
+                                          horizontal: 2),
                                       decoration: BoxDecoration(
                                         color: isDone
                                             ? c.success
@@ -722,7 +777,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     isActive: currentStepNum == 1,
                     isDone: currentStepNum > 1,
                   ),
-                  Icon(Icons.chevron_right_rounded, size: 16, color: c.textSoft),
+                  Icon(Icons.chevron_right_rounded,
+                      size: 16, color: c.textSoft),
                   _buildStepperItem(
                     c: c,
                     stepNum: 2,
@@ -730,7 +786,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     isActive: currentStepNum == 2,
                     isDone: currentStepNum > 2,
                   ),
-                  Icon(Icons.chevron_right_rounded, size: 16, color: c.textSoft),
+                  Icon(Icons.chevron_right_rounded,
+                      size: 16, color: c.textSoft),
                   _buildStepperItem(
                     c: c,
                     stepNum: 3,
@@ -888,7 +945,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
         ),
         IconButton(
           icon: Icon(
-            isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+            isBookmarked
+                ? Icons.bookmark_rounded
+                : Icons.bookmark_border_rounded,
             color: isBookmarked ? c.accentStrong : c.textSoft,
             size: 21,
           ),
@@ -975,7 +1034,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                         ),
                       if (item.partOfSpeech != null)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
                             color: c.info.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(6),
@@ -995,7 +1055,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.touch_app_outlined, size: 16, color: c.textSoft),
+                      Icon(Icons.touch_app_outlined,
+                          size: 16, color: c.textSoft),
                       const SizedBox(width: 4),
                       Text(
                         'Chạm vào thẻ để lật xem nghĩa',
@@ -1051,7 +1112,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                           if (item.exampleSentenceVi != null) ...[
                             const SizedBox(height: 6),
                             Text(
-                              item.exampleSentenceVi!.replaceAll(RegExp(r'<[^>]*>'), ''),
+                              item.exampleSentenceVi!
+                                  .replaceAll(RegExp(r'<[^>]*>'), ''),
                               style: TextStyle(
                                 fontSize: 13,
                                 color: c.textMuted,
@@ -1137,7 +1199,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     runSpacing: 8,
                     children: item.collocations.map((col) {
                       return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
                           color: c.accentSoft,
                           borderRadius: BorderRadius.circular(8),
@@ -1216,7 +1279,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 children: [
                   if (item.partOfSpeech != null) ...[
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
                         color: c.info.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(6),
@@ -1256,7 +1320,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   backgroundColor: c.accentSoft,
                   foregroundColor: c.accentStrong,
                   elevation: 0,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -1290,7 +1355,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     ),
                     filled: true,
                     fillColor: c.canvas,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 14),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: c.borderCard),
@@ -1322,7 +1388,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: c.primaryAction,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 12),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -1349,7 +1416,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.warning_amber_rounded, color: c.error, size: 20),
+                      Icon(Icons.warning_amber_rounded,
+                          color: c.error, size: 20),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -1461,7 +1529,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     onPressed: _proceedToTranslate,
                     child: const Text(
                       'Viết câu →',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -1529,7 +1598,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                         });
                       },
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
                           color: isSelected
                               ? c.accentSoft
@@ -1549,7 +1619,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                           chunk.vi,
                           style: TextStyle(
                             fontSize: 13.5,
-                            fontWeight: isTarget ? FontWeight.w700 : FontWeight.w500,
+                            fontWeight:
+                                isTarget ? FontWeight.w700 : FontWeight.w500,
                             color: c.textPrimary,
                           ),
                         ),
@@ -1568,7 +1639,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.lightbulb_rounded, size: 16, color: c.accentStrong),
+                        Icon(Icons.lightbulb_rounded,
+                            size: 16, color: c.accentStrong),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
@@ -1607,7 +1679,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 setState(() => _isHardMode = !_isHardMode);
               },
               icon: Icon(
-                _isHardMode ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
+                _isHardMode
+                    ? Icons.arrow_back_rounded
+                    : Icons.arrow_forward_rounded,
                 size: 14,
                 color: c.accentStrong,
               ),
@@ -1670,16 +1744,20 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: (mistakes.isNotEmpty ? c.warning : c.success).withValues(alpha: 0.10),
+              color: (mistakes.isNotEmpty ? c.warning : c.success)
+                  .withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: (mistakes.isNotEmpty ? c.warning : c.success).withValues(alpha: 0.35),
+                color: (mistakes.isNotEmpty ? c.warning : c.success)
+                    .withValues(alpha: 0.35),
               ),
             ),
             child: Row(
               children: [
                 Icon(
-                  mistakes.isNotEmpty ? Icons.lightbulb_rounded : Icons.check_circle_rounded,
+                  mistakes.isNotEmpty
+                      ? Icons.lightbulb_rounded
+                      : Icons.check_circle_rounded,
                   color: mistakes.isNotEmpty ? c.warning : c.success,
                   size: 20,
                 ),
@@ -1782,7 +1860,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     ),
                   ),
                   onPressed: _rewriteTranslation,
-                  icon: Icon(Icons.refresh_rounded, size: 18, color: c.textPrimary),
+                  icon: Icon(Icons.refresh_rounded,
+                      size: 18, color: c.textPrimary),
                   label: Text(
                     'Viết lại',
                     style: TextStyle(
@@ -1961,16 +2040,20 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: (_writeOwnPassed ? c.success : c.error).withValues(alpha: 0.10),
+              color: (_writeOwnPassed ? c.success : c.error)
+                  .withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: (_writeOwnPassed ? c.success : c.error).withValues(alpha: 0.35),
+                color: (_writeOwnPassed ? c.success : c.error)
+                    .withValues(alpha: 0.35),
               ),
             ),
             child: Row(
               children: [
                 Icon(
-                  _writeOwnPassed ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
+                  _writeOwnPassed
+                      ? Icons.check_circle_rounded
+                      : Icons.warning_amber_rounded,
                   color: _writeOwnPassed ? c.success : c.error,
                   size: 22,
                 ),
@@ -2001,7 +2084,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                 HapticService.light();
                 setState(() => _showIdeaHint = !_showIdeaHint);
               },
-              icon: Icon(Icons.lightbulb_outline_rounded, size: 16, color: c.warning),
+              icon: Icon(Icons.lightbulb_outline_rounded,
+                  size: 16, color: c.warning),
               label: Text(
                 'Bí ý? Gợi ý câu tiếng Việt',
                 style: TextStyle(
@@ -2017,7 +2101,8 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     ? c.success
                     : c.primaryAction,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),

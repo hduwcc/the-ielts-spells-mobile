@@ -37,17 +37,24 @@ class ChallengeInviteWatcher with WidgetsBindingObserver {
   bool _isAppActive = true;
   bool _isPolling = false;
   bool _isDialogOpen = false;
+  DateTime? _lastNotificationPoll;
+  DateTime? _lastPresenceHeartbeat;
   String _currentActivity = 'ONLINE';
   String? _busyAutoDeclineReason;
 
   bool get isUserBusy =>
-      _isDialogOpen || PvpArenaScreen.isMatchActive || _currentActivity != 'ONLINE';
+      _isDialogOpen ||
+      PvpArenaScreen.isMatchActive ||
+      _currentActivity != 'ONLINE';
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final active = state == AppLifecycleState.resumed;
     if (_isAppActive == active) return;
     _isAppActive = active;
+    unawaited(
+        FriendService.updatePresence(active ? _currentActivity : 'OFFLINE'));
+    _lastPresenceHeartbeat = DateTime.now();
     if (active && _pollTimer?.isActive == true) {
       unawaited(refreshNow());
     }
@@ -55,8 +62,11 @@ class ChallengeInviteWatcher with WidgetsBindingObserver {
 
   void setActivityStatus(String activity, {String? autoDeclineReason}) {
     _currentActivity = activity.trim().toUpperCase();
-    _busyAutoDeclineReason = _currentActivity == 'ONLINE' ? null : autoDeclineReason;
-    unawaited(FriendService.updatePresence(_currentActivity));
+    _busyAutoDeclineReason =
+        _currentActivity == 'ONLINE' ? null : autoDeclineReason;
+    _lastPresenceHeartbeat = DateTime.now();
+    unawaited(FriendService.updatePresence(
+        _isAppActive ? _currentActivity : 'OFFLINE'));
   }
 
   void start() {
@@ -70,7 +80,7 @@ class ChallengeInviteWatcher with WidgetsBindingObserver {
       unawaited(refreshNow());
       return;
     }
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_isAppActive) {
         unawaited(refreshNow());
       }
@@ -92,6 +102,8 @@ class ChallengeInviteWatcher with WidgetsBindingObserver {
     _isDialogOpen = false;
     _currentActivity = 'ONLINE';
     _busyAutoDeclineReason = null;
+    _lastNotificationPoll = null;
+    _lastPresenceHeartbeat = null;
     challengesNotifier.value = const [];
   }
 
@@ -113,7 +125,9 @@ class ChallengeInviteWatcher with WidgetsBindingObserver {
   }
 
   Future<void> refreshNow() async {
-    if (_isPolling || AuthService.isTestEnvironment || !AuthService.isAuthenticated) {
+    if (_isPolling ||
+        AuthService.isTestEnvironment ||
+        !AuthService.isAuthenticated) {
       return;
     }
     final meId = _resolveCurrentUserId();
@@ -121,13 +135,26 @@ class ChallengeInviteWatcher with WidgetsBindingObserver {
 
     _isPolling = true;
     try {
+      if (_isAppActive &&
+          (_lastPresenceHeartbeat == null ||
+              DateTime.now().difference(_lastPresenceHeartbeat!).inSeconds >=
+                  30)) {
+        await FriendService.updatePresence(_currentActivity);
+        _lastPresenceHeartbeat = DateTime.now();
+      }
       final challenges = await FriendService.getMyChallenges();
       challengesNotifier.value = challenges;
 
       // Check decline notifications sent back to challenger A
-      final unread = await NotificationCenterService.instance.fetchFeed(unreadOnly: true);
+      final pollNotices = _lastNotificationPoll == null ||
+          DateTime.now().difference(_lastNotificationPoll!).inSeconds >= 30;
+      final unread = pollNotices
+          ? await NotificationCenterService.instance.fetchFeed(unreadOnly: true)
+          : const [];
+      if (pollNotices) _lastNotificationPoll = DateTime.now();
       for (final notice in unread) {
-        if (notice.type == 'PVP_CHALLENGE_DECLINED' && !_shownDeclinedNoticeIds.contains(notice.id)) {
+        if (notice.type == 'PVP_CHALLENGE_DECLINED' &&
+            !_shownDeclinedNoticeIds.contains(notice.id)) {
           _shownDeclinedNoticeIds.add(notice.id);
           unawaited(NotificationCenterService.instance.markRead(notice.id));
           _showDeclinedSnackBar('${notice.title}: ${notice.body}');
@@ -259,23 +286,28 @@ class ChallengeInviteWatcher with WidgetsBindingObserver {
     final meId = _resolveCurrentUserId();
     final isChallenger = invite.challengerId == meId;
     final opponentId = isChallenger ? invite.opponentId : invite.challengerId;
-    final opponentName = isChallenger ? invite.opponentName : invite.challengerName;
+    final opponentName =
+        isChallenger ? invite.opponentName : invite.challengerName;
     final diff = invite.difficulty == 'HARD'
         ? GameDifficulty.hard
-        : (invite.difficulty == 'EASY' ? GameDifficulty.easy : GameDifficulty.medium);
+        : (invite.difficulty == 'EASY'
+            ? GameDifficulty.easy
+            : GameDifficulty.medium);
 
-    nav.push(
-      MaterialPageRoute(
-        builder: (_) => PvpArenaScreen(
-          difficulty: diff,
-          customRoomCode: invite.roomCode,
-          customOpponentId: opponentId,
-          customOpponentName: opponentName,
-          challengeId: invite.id,
-          wagerGems: invite.wagerGems,
-        ),
-      ),
-    ).then((_) => refreshNow());
+    nav
+        .push(
+          MaterialPageRoute(
+            builder: (_) => PvpArenaScreen(
+              difficulty: diff,
+              customRoomCode: invite.roomCode,
+              customOpponentId: opponentId,
+              customOpponentName: opponentName,
+              challengeId: invite.id,
+              wagerGems: invite.wagerGems,
+            ),
+          ),
+        )
+        .then((_) => refreshNow());
   }
 }
 
@@ -296,14 +328,16 @@ class IncomingChallengeDialog extends StatefulWidget {
   });
 
   @override
-  State<IncomingChallengeDialog> createState() => _IncomingChallengeDialogState();
+  State<IncomingChallengeDialog> createState() =>
+      _IncomingChallengeDialogState();
 }
 
 class _IncomingChallengeDialogState extends State<IncomingChallengeDialog> {
   late int _secondsLeft;
   Timer? _timer;
   bool _submitting = false;
-  String _selectedDeclineReason = ChallengeInviteWatcher.politeDeclineReasons.first;
+  String _selectedDeclineReason =
+      ChallengeInviteWatcher.politeDeclineReasons.first;
 
   @override
   void initState() {
@@ -356,7 +390,8 @@ class _IncomingChallengeDialogState extends State<IncomingChallengeDialog> {
         children: [
           CircleAvatar(
             radius: 18,
-            backgroundColor: isWager ? const Color(0xFF0284C7) : const Color(0xFFEA580C),
+            backgroundColor:
+                isWager ? const Color(0xFF0284C7) : const Color(0xFFEA580C),
             child: Icon(
               isWager ? Icons.diamond_rounded : Icons.flash_on_rounded,
               color: Colors.white,
@@ -379,7 +414,9 @@ class _IncomingChallengeDialogState extends State<IncomingChallengeDialog> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             decoration: BoxDecoration(
-              color: _secondsLeft <= 5 ? AppColors.error.withOpacity(0.12) : AppColors.primarySubtle,
+              color: _secondsLeft <= 5
+                  ? AppColors.error.withOpacity(0.12)
+                  : AppColors.primarySubtle,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
@@ -408,14 +445,19 @@ class _IncomingChallengeDialogState extends State<IncomingChallengeDialog> {
               valueColor: AlwaysStoppedAnimation<Color>(
                 _secondsLeft <= 5
                     ? AppColors.error
-                    : (isWager ? const Color(0xFF0284C7) : const Color(0xFFEA580C)),
+                    : (isWager
+                        ? const Color(0xFF0284C7)
+                        : const Color(0xFFEA580C)),
               ),
             ),
           ),
           const SizedBox(height: 12),
           Text(
             '${invite.challengerName} muốn so tài từ vựng 1v1 với bạn!',
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+            style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary),
           ),
           const SizedBox(height: 6),
           if (isWager)
@@ -430,7 +472,8 @@ class _IncomingChallengeDialogState extends State<IncomingChallengeDialog> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.diamond_rounded, color: Color(0xFF0284C7), size: 20),
+                  const Icon(Icons.diamond_rounded,
+                      color: Color(0xFF0284C7), size: 20),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -449,12 +492,16 @@ class _IncomingChallengeDialogState extends State<IncomingChallengeDialog> {
           else
             Text(
               'Độ khó: ${_difficultyLabel(invite.difficulty)} • Đấu giao hữu',
-              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              style: const TextStyle(
+                  fontSize: 12.5, color: AppColors.textSecondary),
             ),
           const SizedBox(height: 12),
           const Text(
             'Nếu đang bận, chọn nhanh lời nhắn từ chối:',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+            style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary),
           ),
           const SizedBox(height: 6),
           Wrap(
@@ -476,10 +523,12 @@ class _IncomingChallengeDialogState extends State<IncomingChallengeDialog> {
             width: double.infinity,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: isWager ? const Color(0xFF0284C7) : const Color(0xFF059669),
+                backgroundColor:
+                    isWager ? const Color(0xFF0284C7) : const Color(0xFF059669),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: _submitting
                   ? null
@@ -507,8 +556,10 @@ class _IncomingChallengeDialogState extends State<IncomingChallengeDialog> {
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.textSecondary,
                 side: const BorderSide(color: AppColors.border),
-                padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: _submitting
                   ? null
@@ -520,7 +571,8 @@ class _IncomingChallengeDialogState extends State<IncomingChallengeDialog> {
               child: Text(
                 _selectedDeclineReason,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                    fontSize: 12.5, fontWeight: FontWeight.w600),
               ),
             ),
           ),

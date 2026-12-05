@@ -33,7 +33,9 @@ import 'package:the_ielts_spells_mobile/features/quick_speaking/presentation/qui
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('SessionScope isolates local caches across user accounts without cross-bleed', () async {
+  test(
+      'SessionScope isolates local caches across user accounts without cross-bleed',
+      () async {
     SharedPreferences.setMockInitialValues({});
 
     SessionScope.setUser('user_alpha');
@@ -49,14 +51,13 @@ void main() {
       itemId: 'i1',
       masteryStatus: 'MASTERED',
     );
-    await PvpRankService.processMatchResult(
-      isVictory: true,
-      isRealPlayer: true,
-      isSurrender: false,
-      isPracticeBot: false,
-      myScore: 90,
-      maxCombo: 4,
-    );
+    await PvpRankService.applyVerifiedResult({
+      'status': 'FINISHED',
+      'ranked': true,
+      'victory': true,
+      'draw': false,
+      'wallet': {'pvpRankPoints': 145, 'gems': 45},
+    });
     expect(await PvpRankService.getRankPoints(), 145);
 
     // Switch directly to user_beta without explicit signOut
@@ -70,30 +71,58 @@ void main() {
     SessionScope.clear();
   });
 
-  test('PvpRealtimeCoordinator syncs host, question set, score updates and surrender', () {
+  test(
+      'PvpRealtimeCoordinator syncs host, question set, score updates and surrender',
+      () {
     expect(PvpRealtimeCoordinator.isMatchHost('user_a', 'user_b'), isTrue);
     expect(PvpRealtimeCoordinator.isMatchHost('user_b', 'user_a'), isFalse);
 
-    final setA = PvpRealtimeCoordinator.resolveQuestionSet(GameDifficulty.medium, setId: 'medium_set_02');
-    final setB = PvpRealtimeCoordinator.resolveQuestionSet(GameDifficulty.medium, setId: 'medium_set_02');
+    final setA = PvpRealtimeCoordinator.resolveQuestionSet(
+        GameDifficulty.medium,
+        setId: 'medium_set_02');
+    final setB = PvpRealtimeCoordinator.resolveQuestionSet(
+        GameDifficulty.medium,
+        setId: 'medium_set_02');
     expect(setA.setId, setB.setId);
     expect(setA.questions.first.word, setB.questions.first.word);
 
     // Ignore self-broadcast echoes; accept opponent updates
     expect(
-      PvpRealtimeCoordinator.parseScoreUpdate({'fromId': 'me', 'score': 50, 'combo': 2}, 'me'),
+      PvpRealtimeCoordinator.parseScoreUpdate(
+          {'fromId': 'me', 'score': 50, 'combo': 2}, 'me', 'peer'),
       isNull,
     );
-    final opp = PvpRealtimeCoordinator.parseScoreUpdate({'fromId': 'peer', 'score': 65, 'combo': 3}, 'me');
+    final opp = PvpRealtimeCoordinator.parseScoreUpdate(
+        {'fromId': 'peer', 'score': 65, 'combo': 3}, 'me', 'peer');
     expect(opp, isNotNull);
     expect(opp!.score, 65);
     expect(opp.combo, 3);
 
-    expect(PvpRealtimeCoordinator.isOpponentSurrender({'fromId': 'me'}, 'me'), isFalse);
-    expect(PvpRealtimeCoordinator.isOpponentSurrender({'fromId': 'peer'}, 'me'), isTrue);
+    expect(
+        PvpRealtimeCoordinator.isOpponentSurrender(
+            {'fromId': 'me'}, 'me', 'peer'),
+        isFalse);
+    expect(
+        PvpRealtimeCoordinator.isOpponentSurrender(
+            {'fromId': 'peer'}, 'me', 'peer'),
+        isTrue);
+    expect(
+        PvpRealtimeCoordinator.parseScoreUpdate(
+            {'fromId': 'stranger', 'score': 999, 'combo': 1}, 'me', 'peer'),
+        isNull);
+    expect(
+        PvpRealtimeCoordinator.parseScoreUpdate(
+            {'fromId': 'peer', 'score': 999999, 'combo': -4}, 'me', 'peer'),
+        isNull);
+    expect(
+        PvpRealtimeCoordinator.isOpponentSurrender(
+            {'fromId': 'stranger'}, 'me', 'peer'),
+        isFalse);
   });
 
-  test('ApiClient.evaluateQuickSpeaking rejects missing audio and text without fake data', () async {
+  test(
+      'ApiClient.evaluateQuickSpeaking rejects missing audio and text without fake data',
+      () async {
     await expectLater(
       ApiClient.evaluateQuickSpeaking(
         questionPrompt: 'Tell me about your hometown',
@@ -104,7 +133,9 @@ void main() {
     );
   });
 
-  testWidgets('QuickSpeakingScreen never fabricates fake feedback when server is unreachable', (tester) async {
+  testWidgets(
+      'QuickSpeakingScreen never fabricates fake feedback when server is unreachable',
+      (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(() => tester.view.resetPhysicalSize());
@@ -129,11 +160,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     // Never falls back to fake hardcoded transcript or fake words
-    expect(find.textContaining('In my view, regular speaking practice'), findsNothing);
+    expect(find.textContaining('In my view, regular speaking practice'),
+        findsNothing);
     expect(find.text('consistent'), findsNothing);
   });
 
-  testWidgets('AiFeedbackSheet renders real evaluation & playback button cleanly', (tester) async {
+  testWidgets(
+      'AiFeedbackSheet renders real evaluation & playback button cleanly',
+      (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(() => tester.view.resetPhysicalSize());
@@ -144,11 +178,13 @@ void main() {
       overallScore: 7.0,
       transcript: 'I live in Da Nang and I enjoy walking by the beach.',
       mispronouncedWords: [
-        MispronouncedWord(word: 'beach', ipa: '/biːtʃ/', tip: 'Kéo dài nguyên âm /iː/.'),
+        MispronouncedWord(
+            word: 'beach', ipa: '/biːtʃ/', tip: 'Kéo dài nguyên âm /iː/.'),
       ],
       fillerWordsCount: 0,
       shortFeedbackVi: 'Bạn nói tự nhiên và đúng trọng tâm.',
-      upgradedSampleBand75: 'I reside in Da Nang, a coastal city where I enjoy evening strolls.',
+      upgradedSampleBand75:
+          'I reside in Da Nang, a coastal city where I enjoy evening strolls.',
     );
 
     await tester.pumpWidget(MaterialApp(
@@ -172,7 +208,9 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('StoryReaderScreen focuses active sentence on auto-read and offers navigation on completion', (tester) async {
+  testWidgets(
+      'StoryReaderScreen focuses active sentence on auto-read and offers navigation on completion',
+      (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;
@@ -210,13 +248,13 @@ void main() {
               onPressed: () {
                 Navigator.of(ctx)
                     .push(
-                      MaterialPageRoute(
-                        builder: (_) => StoryReaderScreen(
-                          story: story,
-                          openedFromLibrary: true,
-                        ),
-                      ),
-                    )
+                  MaterialPageRoute(
+                    builder: (_) => StoryReaderScreen(
+                      story: story,
+                      openedFromLibrary: true,
+                    ),
+                  ),
+                )
                     .then((res) {
                   if (res == true) libraryPopped = true;
                 });
@@ -253,7 +291,9 @@ void main() {
     expect(libraryPopped, isTrue);
   });
 
-  test('AuthService parses OAuth user_banned URI errors and allows all valid roles into Mobile app', () async {
+  test(
+      'AuthService parses OAuth user_banned URI errors and allows all valid roles into Mobile app',
+      () async {
     final bannedUri = Uri.parse(
       'http://localhost:3002/?error=access_denied&error_code=user_banned&error_description=User+is+banned',
     );
@@ -265,28 +305,34 @@ void main() {
     expect(AuthService.parseOAuthErrorFromUri(cleanUri), isNull);
 
     String makeJwt(List<String> roles) {
-      final header = base64Url.encode(utf8.encode(jsonEncode({'alg': 'HS256', 'typ': 'JWT'}))).replaceAll('=', '');
+      final header = base64Url
+          .encode(utf8.encode(jsonEncode({'alg': 'HS256', 'typ': 'JWT'})))
+          .replaceAll('=', '');
       final exp = (DateTime.now().millisecondsSinceEpoch ~/ 1000) + 3600;
       final payload = base64Url
-          .encode(utf8.encode(jsonEncode({'sub': 'user-1', 'exp': exp, 'user_roles': roles})))
+          .encode(utf8.encode(
+              jsonEncode({'sub': 'user-1', 'exp': exp, 'user_roles': roles})))
           .replaceAll('=', '');
       return '$header.$payload.sig';
     }
 
     final teacherJwt = makeJwt(['TEACHER']);
-    SharedPreferences.setMockInitialValues({'student_access_token': teacherJwt});
+    SharedPreferences.setMockInitialValues(
+        {'student_access_token': teacherJwt});
     await AuthService.init();
     expect(AuthService.isAuthenticated, isTrue);
     await AuthService.handleUnauthorized();
 
     final studentJwt = makeJwt(['STUDENT']);
-    SharedPreferences.setMockInitialValues({'student_access_token': studentJwt});
+    SharedPreferences.setMockInitialValues(
+        {'student_access_token': studentJwt});
     await AuthService.init();
     expect(AuthService.isAuthenticated, isTrue);
     await AuthService.handleUnauthorized();
   });
 
-  test('PvpMatchRules penalizes wrong spam answers and rewards high accuracy', () {
+  test('PvpMatchRules penalizes wrong spam answers and rewards high accuracy',
+      () {
     final hit1 = PvpMatchRules.evaluateAnswer(
       currentScore: 0,
       currentCombo: 0,
@@ -319,21 +365,26 @@ void main() {
     expect(wrong2.newWrongStreak, 2);
     expect(wrong2.lockDurationMs, 1800);
 
-    expect(PvpMatchRules.computeAccuracyBonus(correctCount: 5, wrongCount: 1), 20);
-    expect(PvpMatchRules.computeAccuracyBonus(correctCount: 4, wrongCount: 4), 0);
+    expect(
+        PvpMatchRules.computeAccuracyBonus(correctCount: 5, wrongCount: 1), 20);
+    expect(
+        PvpMatchRules.computeAccuracyBonus(correctCount: 4, wrongCount: 4), 0);
   });
 
-  testWidgets('Challenge cooldown enforces 15s and IncomingChallengeDialog auto-closes & declines politely',
+  testWidgets(
+      'Challenge cooldown enforces 15s and IncomingChallengeDialog auto-closes & declines politely',
       (tester) async {
     FriendService.clearCooldowns();
     final t0 = DateTime(2026, 12, 2, 17, 0, 0);
     FriendService.recordChallengeSent('opp_123', now: t0);
     expect(
-      FriendService.remainingChallengeCooldown('opp_123', now: t0.add(const Duration(seconds: 4))),
+      FriendService.remainingChallengeCooldown('opp_123',
+          now: t0.add(const Duration(seconds: 4))),
       11,
     );
     expect(
-      FriendService.remainingChallengeCooldown('opp_123', now: t0.add(const Duration(seconds: 15))),
+      FriendService.remainingChallengeCooldown('opp_123',
+          now: t0.add(const Duration(seconds: 15))),
       0,
     );
 
@@ -400,7 +451,8 @@ void main() {
     await dialogFuture2;
   });
 
-  testWidgets('Friendly 1v1 duel separates waiting room, surrender copy, and rematch from Ranked UI',
+  testWidgets(
+      'Friendly 1v1 duel separates waiting room, surrender copy, and rematch from Ranked UI',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
 
@@ -417,7 +469,8 @@ void main() {
     );
     await tester.pump();
     expect(find.text('PHÒNG CHỜ GIAO HỮU 1v1'), findsOneWidget);
-    expect(find.text('Đang chờ Đức Võ vào phòng duel_test1...'), findsOneWidget);
+    expect(
+        find.text('Đang chờ Đức Võ vào phòng duel_test1...'), findsOneWidget);
     expect(find.text('Rời Phòng Chờ'), findsOneWidget);
     expect(find.text('ĐANG TÌM ĐỐI THỦ...'), findsNothing);
 
@@ -443,7 +496,8 @@ void main() {
       find.text('Đấu giao hữu: Thoát sớm sẽ kết thúc ván và xử thua trận này.'),
       findsOneWidget,
     );
-    expect(find.text('Phạt: Trừ 10 Điểm Xếp Hạng (Rank Points)!'), findsNothing);
+    expect(
+        find.text('Phạt: Trừ 10 Điểm Xếp Hạng (Rank Points)!'), findsNothing);
     await tester.tap(find.text('Tiếp tục đấu'));
     await tester.pumpAndSettle();
 
@@ -467,7 +521,8 @@ void main() {
     expect(find.text('Tái Đấu Trận Mới ⚔️'), findsNothing);
   });
 
-  testWidgets('Wager 1v1 match renders unmistakable Diamond Stake UI across popup, arena, and summary',
+  testWidgets(
+      'Wager 1v1 match renders unmistakable Diamond Stake UI across popup, arena, and summary',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
 
@@ -545,7 +600,8 @@ void main() {
     await tester.tap(find.text('Đầu hàng'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Cảnh báo Đấu Cược: Nếu thoát sớm, bạn sẽ bị xử thua và MẤT 20 💎 tiền cược!'),
+      find.text(
+          'Cảnh báo Đấu Cược: Nếu thoát sớm, bạn sẽ bị xử thua và MẤT 20 💎 tiền cược!'),
       findsOneWidget,
     );
     await tester.tap(find.text('Tiếp tục đấu'));
@@ -568,7 +624,9 @@ void main() {
     expect(find.text('Mời Đức Võ Tái Đấu (20 💎) ⚔️'), findsOneWidget);
   });
 
-  test('FriendModel parses live activityStatus and ChallengeInviteWatcher tracks busy state', () {
+  test(
+      'FriendModel parses live activityStatus and ChallengeInviteWatcher tracks busy state',
+      () {
     final inMatch = FriendModel.fromBackendJson({
       'userId': 'u_1',
       'fullName': 'Đức Võ',
@@ -597,7 +655,8 @@ void main() {
     expect(ChallengeInviteWatcher.instance.isUserBusy, isFalse);
   });
 
-  testWidgets('EconomyService.useArenaHint consumes 50/50 hints and PvpArenaScreen exposes ? help & 50/50',
+  testWidgets(
+      'EconomyService.useArenaHint consumes 50/50 hints and PvpArenaScreen exposes ? help & 50/50',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     await EconomyService.instance.loadWallet();
@@ -636,7 +695,8 @@ void main() {
     expect(find.text('Thể lệ & Tính điểm Đấu Trường 1v1'), findsOneWidget);
   });
 
-  test('ThemeService persists ThemeMode across light, dark and system choices', () async {
+  test('ThemeService persists ThemeMode across light, dark and system choices',
+      () async {
     SharedPreferences.setMockInitialValues({});
     await ThemeService.instance.init();
     expect(ThemeService.instance.themeMode, ThemeMode.light);
@@ -656,7 +716,8 @@ void main() {
     await ThemeService.instance.setThemeMode(ThemeMode.system);
   });
 
-  testWidgets('AppTheme light and dark provide AppSemanticColors and ThemePickerSheet switches mode',
+  testWidgets(
+      'AppTheme light and dark provide AppSemanticColors and ThemePickerSheet switches mode',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     await ThemeService.instance.init();
@@ -704,14 +765,16 @@ void main() {
     await ThemeService.instance.setThemeMode(ThemeMode.system);
   });
 
-  test('Expanded Shop catalog provides artwork assets, Rank Shield, Double XP, and Achievement rewards', () async {
+  test(
+      'Expanded Shop catalog provides artwork assets, Rank Shield, Double XP, and Achievement rewards',
+      () async {
     SharedPreferences.setMockInitialValues({});
     await AuthService.handleUnauthorized();
     EconomyService.instance.resetInMemory();
     await EconomyService.instance.loadWallet(syncRemote: false);
 
-    // Every item in the 17-item catalog resolves to a concrete assets/shop/*.png artwork path
-    expect(EconomyWallet.defaultCatalog.length, 17);
+    // Includes eight complete mascot outfits alongside utilities and titles.
+    expect(EconomyWallet.defaultCatalog.length, 19);
     for (final item in EconomyWallet.defaultCatalog) {
       expect(item.resolvedImageAsset, isNotNull);
       expect(item.resolvedImageAsset, startsWith('assets/shop/'));
@@ -729,11 +792,14 @@ void main() {
 
     // Equip exclusive achievement title cleanly
     await EconomyService.instance.equipItem('ACH_TITLE_ETERNAL_FLAME');
-    expect(EconomyService.instance.current.equippedTitle, 'Người Giữ Lửa Vĩnh Cửu');
+    expect(EconomyService.instance.current.equippedTitle,
+        'Người Giữ Lửa Vĩnh Cửu');
 
     // Buy Double XP (35 gems) & Rank Shield (45 gems) -> leaves 30 gems, activates boost & 1 rank shield
-    final xpItem = EconomyWallet.defaultCatalog.firstWhere((e) => e.id == 'DOUBLE_XP_30M');
-    final shieldItem = EconomyWallet.defaultCatalog.firstWhere((e) => e.id == 'RANK_SHIELD');
+    final xpItem =
+        EconomyWallet.defaultCatalog.firstWhere((e) => e.id == 'DOUBLE_XP_30M');
+    final shieldItem =
+        EconomyWallet.defaultCatalog.firstWhere((e) => e.id == 'RANK_SHIELD');
     expect(await EconomyService.instance.buyItem(xpItem), isNull);
     expect(await EconomyService.instance.buyItem(shieldItem), isNull);
     expect(EconomyService.instance.current.xpBoostActive, isTrue);

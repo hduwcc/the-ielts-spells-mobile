@@ -93,8 +93,9 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     final prefs = await SharedPreferences.getInstance();
     final todayStr = DateTime.now().toIso8601String().split('T')[0];
     final savedTodayDate = prefs.getString('activity_today_date') ?? '';
-    final activityTodayXp =
-        (savedTodayDate == todayStr) ? (prefs.getInt('activity_today_xp') ?? 0) : 0;
+    final activityTodayXp = (savedTodayDate == todayStr)
+        ? (prefs.getInt('activity_today_xp') ?? 0)
+        : 0;
     final legacyTodayXp = prefs.getInt('today_xp') ?? 0;
 
     final results = await Future.wait<dynamic>([
@@ -114,7 +115,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     final speakingCount = results[5] as int;
 
     final srsCounts = AnalyticsScreen.parseNotebookSrsCounts(notebook);
-    final notebookLearned = srsCounts.mastered + srsCounts.reviewing + srsCounts.learning;
+    final notebookLearned =
+        srsCounts.mastered + srsCounts.reviewing + srsCounts.learning;
     final mergedVocab = max(notebookLearned, stats.vocabCorrect);
     final effectiveRank = max(points, wallet.pvpRankPoints);
     final effectiveStreak = max(
@@ -409,6 +411,11 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
 
     if (mounted) {
       setState(() => _claimingId = null);
+      if (res['error'] != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(res['error'].toString())));
+        return;
+      }
       final awarded = (res['awardedGems'] as num?)?.toInt() ?? 0;
       final unlockedTitle = res['unlockedTitle']?.toString() ?? '';
       if (awarded > 0) {
@@ -440,7 +447,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         for (final t in tracks) {
           for (final tier in t.tiers) {
             totalMilestones++;
-            if (t.currentValue >= tier.target || claimedSet.contains(tier.milestoneId)) {
+            if (t.currentValue >= tier.target ||
+                claimedSet.contains(tier.milestoneId)) {
               achievedCount++;
               if (!claimedSet.contains(tier.milestoneId)) {
                 claimableCount++;
@@ -458,7 +466,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
             );
           }
           if (_filter == 'COMPLETED') {
-            return t.tiers.every((tier) => claimedSet.contains(tier.milestoneId));
+            return t.tiers
+                .every((tier) => claimedSet.contains(tier.milestoneId));
           }
           return true;
         }).toList();
@@ -471,7 +480,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
             actions: [
               Container(
                 margin: const EdgeInsets.only(right: 14, top: 10, bottom: 10),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: c.infoSoft,
                   borderRadius: BorderRadius.circular(14),
@@ -510,7 +520,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                   child: Row(
                     children: [
                       ValueListenableBuilder<LearnerProfile>(
-                        valueListenable: LearnerProfileService.instance.profileNotifier,
+                        valueListenable:
+                            LearnerProfileService.instance.profileNotifier,
                         builder: (_, profile, __) => SpellieMascotWidget(
                           kind: profile.mascotKind,
                           pose: MascotPose.celebration,
@@ -627,7 +638,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                               const SizedBox(height: 2),
                               Text(
                                 'Kiếm thêm Kim cương & Khiên Đóng Băng mỗi ngày',
-                                style: TextStyle(fontSize: 12, color: c.textMuted),
+                                style:
+                                    TextStyle(fontSize: 12, color: c.textMuted),
                               ),
                             ],
                           ),
@@ -666,7 +678,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                     children: [
                       _filterChip(c, 'ALL', 'Tất cả (${tracks.length})'),
                       const SizedBox(width: 8),
-                      _filterChip(c, 'CLAIMABLE', 'Có thể nhận ($claimableCount)'),
+                      _filterChip(
+                          c, 'CLAIMABLE', 'Có thể nhận ($claimableCount)'),
                       const SizedBox(width: 8),
                       _filterChip(c, 'COMPLETED', 'Đã tối đa'),
                     ],
@@ -756,7 +769,9 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         border: Border.all(
           color: canClaimActive
               ? c.success
-              : (allClaimed ? track.iconColor.withValues(alpha: 0.45) : c.borderCard),
+              : (allClaimed
+                  ? track.iconColor.withValues(alpha: 0.45)
+                  : c.borderCard),
           width: canClaimActive ? 1.8 : 1,
         ),
       ),
@@ -928,8 +943,8 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: c.success,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),
                   ),

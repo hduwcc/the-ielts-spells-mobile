@@ -1,4 +1,5 @@
 import '../../../core/network/api_client.dart';
+import 'package:dio/dio.dart';
 import '../../../core/services/auth_service.dart';
 import '../../mini_games/services/pvp_rank_service.dart';
 import '../../personalization/models/personalization_models.dart';
@@ -6,8 +7,26 @@ import '../../personalization/services/learner_profile_service.dart';
 import '../models/friend_model.dart';
 
 class FriendService {
+  static Future<({List<FriendModel> friends, List<FriendModel> requests})>
+      getFriendLists() async {
+    final raw = AuthService.isAuthenticated
+        ? await ApiClient.getRealFriends()
+        : <Map<String, dynamic>>[];
+    final peers = raw.map(FriendModel.fromBackendJson).toList();
+    return (
+      friends: [
+        buildPinnedCompanionFriend(),
+        ...peers.where((p) => p.status == FriendStatus.accepted)
+      ],
+      requests: peers
+          .where((p) => p.status == FriendStatus.pending && p.isIncomingRequest)
+          .toList()
+    );
+  }
+
   static const int challengeCooldownSeconds = 15;
-  static final Map<String, DateTime> _lastInviteSentByOpponent = <String, DateTime>{};
+  static final Map<String, DateTime> _lastInviteSentByOpponent =
+      <String, DateTime>{};
 
   static int remainingChallengeCooldown(String opponentId, {DateTime? now}) {
     final sentAt = _lastInviteSentByOpponent[opponentId];
@@ -22,6 +41,7 @@ class FriendService {
   }
 
   static void clearCooldowns() => _lastInviteSentByOpponent.clear();
+
   /// Default non-removable AI Companion friend paired to the learner's active mascot (Ignis / Spellie).
   static FriendModel buildPinnedCompanionFriend() {
     final profile = LearnerProfileService.instance.current;
@@ -67,9 +87,11 @@ class FriendService {
         .toList();
   }
 
-  static Future<List<FriendModel>> searchUsers(String query) async {
+  static Future<List<FriendModel>> searchUsers(String query,
+      {CancelToken? cancelToken}) async {
     if (!AuthService.isAuthenticated) return const [];
-    final raw = await ApiClient.searchRealLearners(query);
+    final raw =
+        await ApiClient.searchRealLearners(query, cancelToken: cancelToken);
     return raw.map(FriendModel.fromBackendJson).toList();
   }
 
@@ -118,20 +140,25 @@ class FriendService {
     return res.invite;
   }
 
-  static Future<({PvpChallengeInvite? invite, String? error})> sendChallengeDetailed({
+  static Future<({PvpChallengeInvite? invite, String? error})>
+      sendChallengeDetailed({
     required String opponentId,
     required String gameMode,
     required String difficulty,
     int wagerGems = 0,
   }) async {
     if (!AuthService.isAuthenticated) {
-      return (invite: null, error: 'Vui lòng đăng nhập để gửi lời mời thách đấu.');
+      return (
+        invite: null,
+        error: 'Vui lòng đăng nhập để gửi lời mời thách đấu.'
+      );
     }
     final remaining = remainingChallengeCooldown(opponentId);
     if (remaining > 0) {
       return (
         invite: null,
-        error: 'Bạn vừa gửi lời mời cho người bạn này. Vui lòng đợi ${remaining}s nữa để gửi lại!',
+        error:
+            'Bạn vừa gửi lời mời cho người bạn này. Vui lòng đợi ${remaining}s nữa để gửi lại!',
       );
     }
     final res = await ApiClient.createPvpChallengeDetailed(
@@ -144,7 +171,10 @@ class FriendService {
       recordChallengeSent(opponentId);
       return (invite: PvpChallengeInvite.fromJson(res.data!), error: null);
     }
-    return (invite: null, error: res.error ?? 'Không thể gửi lời mời thách đấu lúc này.');
+    return (
+      invite: null,
+      error: res.error ?? 'Không thể gửi lời mời thách đấu lúc này.'
+    );
   }
 
   static Future<PvpChallengeInvite?> respondChallenge({
@@ -160,7 +190,8 @@ class FriendService {
     return res.invite;
   }
 
-  static Future<({PvpChallengeInvite? invite, String? error})> respondChallengeDetailed({
+  static Future<({PvpChallengeInvite? invite, String? error})>
+      respondChallengeDetailed({
     required String challengeId,
     required bool accept,
     String? reason,
@@ -179,7 +210,8 @@ class FriendService {
     return (invite: null, error: res.error ?? 'Không thể phản hồi lời mời.');
   }
 
-  static Future<PvpChallengeInvite?> getChallengeStatus(String challengeId) async {
+  static Future<PvpChallengeInvite?> getChallengeStatus(
+      String challengeId) async {
     if (!AuthService.isAuthenticated || challengeId.isEmpty) return null;
     final raw = await ApiClient.getPvpChallengeStatus(challengeId);
     return raw != null ? PvpChallengeInvite.fromJson(raw) : null;

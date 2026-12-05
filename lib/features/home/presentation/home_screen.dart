@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/theme_picker_sheet.dart';
 import '../../../core/theme/theme_service.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/progress_sync_service.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_ui_kit.dart';
 import '../../ai_mentor/presentation/ai_mentor_screen.dart';
@@ -55,6 +56,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _enrolledCourseCode;
   int _unreadNotifications = 0;
   bool _isLoading = true;
+  Future<void>? _dashboardLoad;
+  bool _isRefreshing = false;
+  String? _loadError;
   int _weakWordsCount = 0;
   Future<List<DailyRoutineStep>>? _routineFuture;
 
@@ -62,17 +66,22 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     AppNavigation.homeTabRequest.addListener(_handleTabRequest);
-    DailyRoutineService.instance.revisionNotifier.addListener(_refreshRoutineFuture);
-    LearnerProfileService.instance.profileNotifier.addListener(_refreshRoutineFuture);
+    DailyRoutineService.instance.revisionNotifier
+        .addListener(_refreshRoutineFuture);
+    LearnerProfileService.instance.profileNotifier
+        .addListener(_refreshRoutineFuture);
     _initAppAndLoadData();
   }
 
   @override
   void dispose() {
     ChallengeInviteWatcher.instance.stop();
+    ProgressSyncService.instance.stop();
     AppNavigation.homeTabRequest.removeListener(_handleTabRequest);
-    DailyRoutineService.instance.revisionNotifier.removeListener(_refreshRoutineFuture);
-    LearnerProfileService.instance.profileNotifier.removeListener(_refreshRoutineFuture);
+    DailyRoutineService.instance.revisionNotifier
+        .removeListener(_refreshRoutineFuture);
+    LearnerProfileService.instance.profileNotifier
+        .removeListener(_refreshRoutineFuture);
     super.dispose();
   }
 
@@ -100,54 +109,87 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _initAppAndLoadData() async {
-    setState(() => _isLoading = true);
-    await AuthService.init();
-    if (AuthService.isAuthenticated) {
-      ChallengeInviteWatcher.instance.start();
+    try {
+      await LearnerProfileService.instance.loadProfile(syncRemote: false);
+      if (!mounted) return;
+      await _fetchDashboard(localOnly: true);
+      if (!mounted) return;
+      if (AuthService.isAuthenticated) ChallengeInviteWatcher.instance.start();
+      if (AuthService.isAuthenticated) ProgressSyncService.instance.start();
+      unawaited(_loadDashboardData());
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Chưa đọc được dữ liệu học tập. Chạm để thử lại.';
+        });
+      }
     }
-    await Future.wait<void>([
-      LearnerProfileService.instance.loadProfile(),
-      _loadDashboardData(),
-    ]);
   }
 
-  Future<void> _loadDashboardData() async {
-    final results = await Future.wait<dynamic>([
-      EconomyService.instance.loadWallet(),
-      ApiClient.getDashboard(),
-      LearningMemoryService.instance.getActiveWeakWords(limit: 50),
-      NotificationCenterService.instance.refreshUnreadCount(),
-    ]);
-    final wallet = EconomyService.instance.current;
-    final data = results[1] as Map<String, dynamic>;
-    final parsedStreak = data['streak'] != null
-        ? StreakModel.fromJson(data['streak'] as Map<String, dynamic>)
-        : null;
-    final streak = parsedStreak?.copyWith(
-      currentStreak: wallet.streakDays > parsedStreak.currentStreak
-          ? wallet.streakDays
-          : parsedStreak.currentStreak,
-      longestStreak: wallet.longestStreak > parsedStreak.longestStreak
-          ? wallet.longestStreak
-          : parsedStreak.longestStreak,
-      freezeShields: wallet.freezeShields,
-      maxFreezeShields: wallet.maxFreezeShields,
-    );
-    final weakWords = results[2] as List<WeakWordEntry>;
-    final unreadCount = results[3] as int;
+  Future<void> _loadDashboardData() => _dashboardLoad ??=
+      _fetchDashboard().whenComplete(() => _dashboardLoad = null);
 
-    if (mounted) {
-      setState(() {
-        _streak = streak;
-        _enrolledCourseCode = data['enrolledCourseCode']; // null nếu học viên chưa vào lớp
-        _weakWordsCount = weakWords.length;
-        _unreadNotifications = unreadCount;
-        _routineFuture = DailyRoutineService.instance.getTodayRoutine(
-          LearnerProfileService.instance.current,
-          weakWordsCount: weakWords.length,
-        );
-        _isLoading = false;
-      });
+  Future<void> _fetchDashboard({bool localOnly = false}) async {
+    if (!mounted) return;
+    setState(() {
+      _isRefreshing = !localOnly;
+      _loadError = null;
+    });
+    try {
+      final results = await Future.wait<dynamic>([
+        EconomyService.instance.loadWallet(syncRemote: !localOnly),
+        ApiClient.getDashboard(localOnly: localOnly),
+        LearningMemoryService.instance.getActiveWeakWords(limit: 50),
+        localOnly
+            ? Future.value(
+                NotificationCenterService.instance.unreadCountNotifier.value)
+            : NotificationCenterService.instance.refreshUnreadCount(),
+      ]);
+      final wallet = EconomyService.instance.current;
+      final data = results[1] as Map<String, dynamic>;
+      final parsedStreak = data['streak'] != null
+          ? StreakModel.fromJson(data['streak'] as Map<String, dynamic>)
+          : null;
+      final streak = parsedStreak?.copyWith(
+        currentStreak: wallet.streakDays > parsedStreak.currentStreak
+            ? wallet.streakDays
+            : parsedStreak.currentStreak,
+        longestStreak: wallet.longestStreak > parsedStreak.longestStreak
+            ? wallet.longestStreak
+            : parsedStreak.longestStreak,
+        freezeShields: wallet.freezeShields,
+        maxFreezeShields: wallet.maxFreezeShields,
+      );
+      final weakWords = results[2] as List<WeakWordEntry>;
+      final unreadCount = results[3] as int;
+
+      if (mounted) {
+        setState(() {
+          _streak = streak;
+          _enrolledCourseCode =
+              data['enrolledCourseCode']; // null nếu học viên chưa vào lớp
+          _weakWordsCount = weakWords.length;
+          _unreadNotifications = unreadCount;
+          _routineFuture = DailyRoutineService.instance.getTodayRoutine(
+            LearnerProfileService.instance.current,
+            weakWordsCount: weakWords.length,
+          );
+          _isLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() =>
+            _loadError = 'Chưa cập nhật được dữ liệu. Bạn có thể thử lại.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _isRefreshing = false;
+        });
+      }
     }
   }
 
@@ -176,10 +218,18 @@ class _HomeScreenState extends State<HomeScreen> {
               index: _currentTabIndex,
               children: [
                 _buildHomeFeedTab(),
-                _visitedTabs.contains(1) ? const StoryLibraryScreen() : const SizedBox.shrink(),
-                _visitedTabs.contains(2) ? const AiMentorScreen() : const SizedBox.shrink(),
-                _visitedTabs.contains(3) ? const AnalyticsScreen() : const SizedBox.shrink(),
-                _visitedTabs.contains(4) ? const ProfileScreen() : const SizedBox.shrink(),
+                _visitedTabs.contains(1)
+                    ? const StoryLibraryScreen()
+                    : const SizedBox.shrink(),
+                _visitedTabs.contains(2)
+                    ? const AiMentorScreen()
+                    : const SizedBox.shrink(),
+                _visitedTabs.contains(3)
+                    ? const AnalyticsScreen()
+                    : const SizedBox.shrink(),
+                _visitedTabs.contains(4)
+                    ? const ProfileScreen()
+                    : const SizedBox.shrink(),
               ],
             ),
       bottomNavigationBar: _buildBottomNav(),
@@ -198,6 +248,12 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             // 1. Mobile Utility App Bar (with quick Light/Dark toggle)
             _buildTopAppBar(),
+            if (_isRefreshing) const LinearProgressIndicator(minHeight: 2),
+            if (_loadError != null)
+              TextButton.icon(
+                  onPressed: _loadDashboardData,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(_loadError!)),
             const SizedBox(height: 12),
 
             // 1b. Spotlight Dictionary Search Pill
@@ -238,7 +294,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   HapticService.selection();
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const StoryLibraryScreen()),
+                    MaterialPageRoute(
+                        builder: (_) => const StoryLibraryScreen()),
                   ).then((_) => _loadDashboardData());
                 }
 
@@ -246,7 +303,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   HapticService.selection();
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const QuickSpeakingScreen()),
+                    MaterialPageRoute(
+                        builder: (_) => const QuickSpeakingScreen()),
                   ).then((_) => _loadDashboardData());
                 }
 
@@ -257,39 +315,45 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         Expanded(
                           child: _buildActionFeatureCard(
-                            iconWidget: Icon(Icons.menu_book_rounded, color: c.readingAccent, size: 22),
+                            iconWidget: Icon(Icons.menu_book_rounded,
+                                color: c.readingAccent, size: 22),
                             iconBgColor: c.readingSoft,
                             pillText: 'A1 – C2 • Song ngữ',
                             pillBgColor: c.readingSoft,
                             pillTextColor: c.readingAccent,
                             title: 'Đọc truyện Song ngữ (Anh - Việt)',
-                            subtitle: 'Chạm từng từ để tra nghĩa và lưu vào Sổ từ vựng.',
+                            subtitle:
+                                'Chạm từng từ để tra nghĩa và lưu vào Sổ từ vựng.',
                             onTap: openStories,
                           ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: _buildActionFeatureCard(
-                            iconWidget: Icon(Icons.style_rounded, color: c.listeningAccent, size: 22),
+                            iconWidget: Icon(Icons.style_rounded,
+                                color: c.listeningAccent, size: 22),
                             iconBgColor: c.listeningSoft,
                             pillText: '5 – 10 Phút',
                             pillBgColor: c.listeningSoft,
                             pillTextColor: c.listeningAccent,
                             title: 'Sổ từ vựng cá nhân',
-                            subtitle: 'Ôn theo chu kỳ lặp lại ngắt quãng SRS ghi nhớ sâu.',
+                            subtitle:
+                                'Ôn theo chu kỳ lặp lại ngắt quãng SRS ghi nhớ sâu.',
                             onTap: openSrs,
                           ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: _buildActionFeatureCard(
-                            iconWidget: Icon(Icons.mic_rounded, color: c.speakingAccent, size: 22),
+                            iconWidget: Icon(Icons.mic_rounded,
+                                color: c.speakingAccent, size: 22),
                             iconBgColor: c.speakingSoft,
                             pillText: 'Phản xạ nói',
                             pillBgColor: c.speakingSoft,
                             pillTextColor: c.speakingAccent,
                             title: 'Luyện Nói Phản Xạ',
-                            subtitle: 'Thực hành nói theo chủ đề và nhận góp ý phát âm.',
+                            subtitle:
+                                'Thực hành nói theo chủ đề và nhận góp ý phát âm.',
                             onTap: openSpeaking,
                           ),
                         ),
@@ -308,7 +372,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       accentColor: c.readingAccent,
                       softColor: c.readingSoft,
                       title: 'Đọc truyện Song ngữ (Anh - Việt)',
-                      subtitle: 'Chạm từng từ tra nghĩa, nghe đọc chuẩn và lưu ôn tập',
+                      subtitle:
+                          'Chạm từng từ tra nghĩa, nghe đọc chuẩn và lưu ôn tập',
                       onTap: openStories,
                     ),
                     _buildStudyModuleRow(
@@ -317,7 +382,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       accentColor: c.listeningAccent,
                       softColor: c.listeningSoft,
                       title: 'Sổ từ vựng cá nhân',
-                      subtitle: 'Ôn theo chu kỳ lặp lại ngắt quãng SRS ghi nhớ sâu',
+                      subtitle:
+                          'Ôn theo chu kỳ lặp lại ngắt quãng SRS ghi nhớ sâu',
                       onTap: openSrs,
                     ),
                     _buildStudyModuleRow(
@@ -336,7 +402,8 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 14),
 
             // 7. Feature Card 3: Bảng xếp hạng Lớp IELTS (Chỉ hiển thị khi học viên THẬT SỰ CÓ LỚP HỌC)
-            if (_enrolledCourseCode != null && _enrolledCourseCode!.isNotEmpty) ...[
+            if (_enrolledCourseCode != null &&
+                _enrolledCourseCode!.isNotEmpty) ...[
               _buildLeaderboardGoldCard(),
               const SizedBox(height: 14),
             ],
@@ -367,7 +434,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final c = AppColors.of(context);
     final wallet = EconomyService.instance.current;
     final backendStreak = _streak?.currentStreak ?? 0;
-    final streakDays = wallet.streakDays > backendStreak ? wallet.streakDays : backendStreak;
+    final streakDays =
+        wallet.streakDays > backendStreak ? wallet.streakDays : backendStreak;
 
     return Row(
       children: [
@@ -394,7 +462,8 @@ class _HomeScreenState extends State<HomeScreen> {
               errorBuilder: (_, __, ___) => Center(
                 child: Text(
                   'S',
-                  style: TextStyle(fontWeight: FontWeight.bold, color: c.primaryAction),
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold, color: c.primaryAction),
                 ),
               ),
             ),
@@ -425,12 +494,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => const MascotOnboardingScreen(isMandatory: false),
+                      builder: (_) =>
+                          const MascotOnboardingScreen(isMandatory: false),
                     ),
                   ).then((_) => _loadDashboardData());
                 },
                 child: ValueListenableBuilder<LearnerProfile>(
-                  valueListenable: LearnerProfileService.instance.profileNotifier,
+                  valueListenable:
+                      LearnerProfileService.instance.profileNotifier,
                   builder: (_, profile, __) => Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -448,7 +519,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      Icon(Icons.chevron_right_rounded, size: 14, color: c.accentStrong),
+                      Icon(Icons.chevron_right_rounded,
+                          size: 14, color: c.accentStrong),
                     ],
                   ),
                 ),
@@ -486,7 +558,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
                         fontFeatures: AppTypography.tabular,
-                        color: c.isDark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8),
+                        color: c.isDark
+                            ? const Color(0xFF93C5FD)
+                            : const Color(0xFF1D4ED8),
                       ),
                     ),
                   ],
@@ -511,7 +585,8 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.local_fire_department_rounded, size: 15, color: c.warning),
+                Icon(Icons.local_fire_department_rounded,
+                    size: 15, color: c.warning),
                 const SizedBox(width: 2),
                 Text(
                   '$streakDays',
@@ -562,16 +637,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
         // Notification Bell Icon
         ValueListenableBuilder<int>(
-          valueListenable: NotificationCenterService.instance.unreadCountNotifier,
+          valueListenable:
+              NotificationCenterService.instance.unreadCountNotifier,
           builder: (_, unread, __) {
-            final badgeCount = unread > _unreadNotifications ? unread : _unreadNotifications;
+            final badgeCount =
+                unread > _unreadNotifications ? unread : _unreadNotifications;
             return InkWell(
               borderRadius: BorderRadius.circular(12),
               onTap: () {
                 HapticService.selection();
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                  MaterialPageRoute(
+                      builder: (_) => const NotificationsScreen()),
                 ).then((_) => _loadDashboardData());
               },
               child: Container(
@@ -663,7 +741,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => PvpArenaScreen(difficulty: cefr.toGameDifficulty()),
+                      builder: (_) =>
+                          PvpArenaScreen(difficulty: cefr.toGameDifficulty()),
                     ),
                   ).then((_) => _loadDashboardData());
                 },
@@ -673,7 +752,9 @@ class _HomeScreenState extends State<HomeScreen> {
               // 1b. Smart Review (Weak Words Vault)
               _buildQuickGameCard(
                 title: 'Ôn Từ Yếu',
-                badgeText: _weakWordsCount > 0 ? '$_weakWordsCount TỪ CẦN NHỚ' : 'CÁ NHÂN HÓA',
+                badgeText: _weakWordsCount > 0
+                    ? '$_weakWordsCount TỪ CẦN NHỚ'
+                    : 'CÁ NHÂN HÓA',
                 subtitle: 'Luyện đúng từ bạn hay sai',
                 actionText: 'Ôn ngay',
                 accentColor: const Color(0xFFD97706),
@@ -682,7 +763,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   HapticService.selection();
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const SmartReviewScreen()),
+                    MaterialPageRoute(
+                        builder: (_) => const SmartReviewScreen()),
                   ).then((_) => _loadDashboardData());
                 },
               ),
@@ -691,7 +773,8 @@ class _HomeScreenState extends State<HomeScreen> {
               // 2. Speed Vocab
               _buildQuickGameCard(
                 title: 'Speed Vocab',
-                badgeText: '15S/TỪ • ${LearnerProfileService.instance.current.cefrLevel.code}',
+                badgeText:
+                    '15S/TỪ • ${LearnerProfileService.instance.current.cefrLevel.code}',
                 subtitle: 'Chọn nhanh nghĩa từ vựng',
                 actionText: 'Chơi ngay',
                 accentColor: c.primaryAction,
@@ -715,7 +798,8 @@ class _HomeScreenState extends State<HomeScreen> {
               // 3. Collocation Hunter
               _buildQuickGameCard(
                 title: 'Collocation',
-                badgeText: '30S • ${LearnerProfileService.instance.current.cefrLevel.code}',
+                badgeText:
+                    '30S • ${LearnerProfileService.instance.current.cefrLevel.code}',
                 subtitle: 'Ghép cụm từ học thuật',
                 actionText: 'Chơi ngay',
                 accentColor: c.success,
@@ -739,7 +823,8 @@ class _HomeScreenState extends State<HomeScreen> {
               // 4. Grammar Detective
               _buildQuickGameCard(
                 title: 'Grammar Detective',
-                badgeText: 'SĂN LỖI • ${LearnerProfileService.instance.current.cefrLevel.code}',
+                badgeText:
+                    'SĂN LỖI • ${LearnerProfileService.instance.current.cefrLevel.code}',
                 subtitle: 'Vạch trần bẫy ngữ pháp',
                 actionText: 'Chơi ngay',
                 accentColor: c.info,
@@ -826,7 +911,8 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Flexible(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3.5),
                     decoration: BoxDecoration(
                       color: badgeBg,
                       borderRadius: BorderRadius.circular(8),
@@ -874,7 +960,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   subtitle,
                   style: TextStyle(
                     fontSize: 11.5,
-                    color: isFeatured ? Colors.white.withOpacity(0.84) : c.textMuted,
+                    color: isFeatured
+                        ? Colors.white.withOpacity(0.84)
+                        : c.textMuted,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -935,11 +1023,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 final doneCount = steps.where((s) => s.completed).length;
                 final totalSteps = steps.isEmpty ? 3 : steps.length;
                 final allDone = steps.isNotEmpty && doneCount == steps.length;
-                final chestClaimed = wallet.claimedRoutineKeysToday.contains('CHEST');
+                final chestClaimed =
+                    wallet.claimedRoutineKeysToday.contains('CHEST');
                 final progress = (doneCount / totalSteps).clamp(0.0, 1.0);
                 final nextStep = steps.isEmpty
                     ? null
-                    : steps.firstWhere((s) => !s.completed, orElse: () => steps.first);
+                    : steps.firstWhere((s) => !s.completed,
+                        orElse: () => steps.first);
 
                 String shortStepLabel(DailyRoutineStep s) {
                   switch (s.stepKey) {
@@ -991,7 +1081,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: Center(
                               child: SpellieMascotWidget(
                                 kind: profile.mascotKind,
-                                pose: allDone ? MascotPose.celebration : MascotPose.encouraging,
+                                pose: allDone
+                                    ? MascotPose.celebration
+                                    : MascotPose.encouraging,
                                 size: 68,
                                 animateFloat: false,
                               ),
@@ -1019,10 +1111,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
                                     const SizedBox(width: 8),
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 2),
                                       decoration: BoxDecoration(
                                         color: Colors.white.withOpacity(0.18),
-                                        borderRadius: BorderRadius.circular(999),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
                                       ),
                                       child: Text(
                                         '$doneCount/$totalSteps',
@@ -1057,8 +1151,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                   child: LinearProgressIndicator(
                                     value: progress,
                                     minHeight: 4,
-                                    backgroundColor: Colors.white.withOpacity(0.20),
-                                    valueColor: const AlwaysStoppedAnimation(Colors.white),
+                                    backgroundColor:
+                                        Colors.white.withOpacity(0.20),
+                                    valueColor: const AlwaysStoppedAnimation(
+                                        Colors.white),
                                   ),
                                 ),
                               ],
@@ -1077,19 +1173,23 @@ class _HomeScreenState extends State<HomeScreen> {
                               Expanded(
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(12),
-                                  onTap: () => _openRoutineStep(steps[i], profile),
+                                  onTap: () =>
+                                      _openRoutineStep(steps[i], profile),
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 8),
                                     decoration: BoxDecoration(
                                       color: steps[i].completed
-                                          ? const Color(0xFF318867).withOpacity(0.45)
+                                          ? const Color(0xFF318867)
+                                              .withOpacity(0.45)
                                           : (nextStep == steps[i]
                                               ? Colors.white.withOpacity(0.22)
                                               : Colors.white.withOpacity(0.10)),
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                     child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
                                         Icon(
                                           steps[i].completed
@@ -1140,12 +1240,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                   _openRoutineStep(nextStep, profile);
                                 }
                               },
-                              icon: const Icon(Icons.play_arrow_rounded, size: 19),
+                              icon: const Icon(Icons.play_arrow_rounded,
+                                  size: 19),
                               label: Text(
                                 'Tiếp tục: ${nextStep?.title ?? 'Bắt đầu ngay'}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                                style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800),
                               ),
                             ),
                           )
@@ -1169,18 +1272,24 @@ class _HomeScreenState extends State<HomeScreen> {
                               onPressed: chestClaimed
                                   ? null
                                   : () async {
-                                      final gems = await EconomyService.instance.claimRoutineReward('CHEST');
+                                      final gems = await EconomyService.instance
+                                          .claimRoutineReward('CHEST');
                                       if (mounted && gems > 0) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
                                           SnackBar(
-                                            content: Text('Đã mở rương thưởng ngày: +$gems Kim cương!'),
-                                            backgroundColor: const Color(0xFF318867),
+                                            content: Text(
+                                                'Đã mở rương thưởng ngày: +$gems Kim cương!'),
+                                            backgroundColor:
+                                                const Color(0xFF318867),
                                           ),
                                         );
                                       }
                                     },
                               icon: Icon(
-                                chestClaimed ? Icons.verified_rounded : Icons.card_giftcard_rounded,
+                                chestClaimed
+                                    ? Icons.verified_rounded
+                                    : Icons.card_giftcard_rounded,
                                 size: 18,
                               ),
                               label: Text(
@@ -1189,7 +1298,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                     : 'Mở Rương thưởng ngày (+25 Kim cương)',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                                style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800),
                               ),
                             ),
                           ),
@@ -1471,7 +1582,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: pillBgColor,
                         borderRadius: BorderRadius.circular(8),
@@ -1538,7 +1650,9 @@ class _HomeScreenState extends State<HomeScreen> {
           color: c.goldSoft,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: c.isDark ? const Color(0xFFF4C430).withOpacity(0.35) : const Color(0xFFF3E8C4),
+            color: c.isDark
+                ? const Color(0xFFF4C430).withOpacity(0.35)
+                : const Color(0xFFF3E8C4),
           ),
         ),
         child: Row(
@@ -1550,7 +1664,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: c.surface,
                 borderRadius: BorderRadius.circular(13),
               ),
-              child: const Icon(Icons.emoji_events_rounded, color: Color(0xFFD97706), size: 24),
+              child: const Icon(Icons.emoji_events_rounded,
+                  color: Color(0xFFD97706), size: 24),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1616,7 +1731,8 @@ class _HomeScreenState extends State<HomeScreen> {
       decoration: BoxDecoration(
         color: c.surface,
         border: Border(
-          top: BorderSide(color: c.isDark ? c.borderSubtle : c.border, width: 1),
+          top:
+              BorderSide(color: c.isDark ? c.borderSubtle : c.border, width: 1),
         ),
       ),
       child: SafeArea(
@@ -1679,7 +1795,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Center(
                           child: SpellieMascotWidget(
                             kind: mentor.mascotKind,
-                            pose: isSelected ? MascotPose.greeting : MascotPose.idle,
+                            pose: isSelected
+                                ? MascotPose.greeting
+                                : MascotPose.idle,
                             size: 28,
                             animateFloat: false,
                           ),
@@ -1707,7 +1825,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
                       color: isSelected ? c.primaryAction : c.textMuted,
                     ),
                   ),
@@ -1744,7 +1863,8 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: BoxDecoration(
                   color: isSelected ? c.accentSoft : Colors.transparent,
                   borderRadius: BorderRadius.circular(14),
@@ -1809,7 +1929,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       color: c.infoSoft,
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Icon(Icons.diamond_rounded, color: Color(0xFF3B82F6), size: 26),
+                    child: const Icon(Icons.diamond_rounded,
+                        color: Color(0xFF3B82F6), size: 26),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1868,7 +1989,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   backgroundColor: c.primaryAction,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
                 ),
                 onPressed: () {
                   Navigator.pop(ctx);
@@ -1890,7 +2012,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _gemEarnRow(IconData icon, Color color, String title, String subtitle) {
+  Widget _gemEarnRow(
+      IconData icon, Color color, String title, String subtitle) {
     final c = AppColors.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),

@@ -20,7 +20,8 @@ enum PvpRankTier {
   final int maxPoints;
   final Color color;
 
-  const PvpRankTier(this.label, this.badge, this.minPoints, this.maxPoints, this.color);
+  const PvpRankTier(
+      this.label, this.badge, this.minPoints, this.maxPoints, this.color);
 
   static PvpRankTier fromPoints(int points) {
     if (points >= master.minPoints) return master;
@@ -58,12 +59,50 @@ class PvpRankResult {
 }
 
 class PvpRankService {
+  static Future<PvpRankResult> applyVerifiedResult(
+      Map<String, dynamic> result) async {
+    if (result['status'] != 'FINISHED' || result['wallet'] is! Map) {
+      throw StateError('Kết quả chưa được máy chủ xác nhận.');
+    }
+    final generation = SessionScope.generation;
+    final rankKey = _keyRankPoints;
+    final old = await getRankPoints();
+    if (generation != SessionScope.generation) {
+      throw StateError('Phiên đã thay đổi.');
+    }
+    final wallet = Map<String, dynamic>.from(result['wallet'] as Map);
+    final points = (wallet['pvpRankPoints'] as num).toInt();
+    await EconomyService.instance.applyVerifiedWallet(wallet);
+    final prefs = await SharedPreferences.getInstance();
+    if (generation != SessionScope.generation) {
+      throw StateError('Phiên đã thay đổi.');
+    }
+    await prefs.setInt(rankKey, points);
+    if (generation != SessionScope.generation) {
+      throw StateError('Phiên đã thay đổi.');
+    }
+    await UserProfileService.updateHighestRankOnPointsChanged(points);
+    return PvpRankResult(
+        oldPoints: old,
+        newPoints: points,
+        deltaPoints: points - old,
+        oldTier: PvpRankTier.fromPoints(old),
+        newTier: PvpRankTier.fromPoints(points),
+        xpEarned: 0,
+        isRankEligible: result['ranked'] == true,
+        note: result['draw'] == true
+            ? 'Hòa trận • Điểm Rank giữ nguyên.'
+            : 'Kết quả và phần thưởng đã được máy chủ xác nhận.');
+  }
+
   static String get _keyRankPoints => SessionScope.scopedKey('pvp_rank_points');
   static const int _initialPoints = 120; // Default: Bronze
 
   static Future<int> getRankPoints() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_keyRankPoints) ?? prefs.getInt('pvp_rank_points') ?? _initialPoints;
+    return prefs.getInt(_keyRankPoints) ??
+        prefs.getInt('pvp_rank_points') ??
+        _initialPoints;
   }
 
   /// Resets local rank cache on sign-out so another user does not inherit points.
@@ -91,7 +130,9 @@ class PvpRankService {
     required int maxCombo,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    final oldPoints = prefs.getInt(_keyRankPoints) ?? prefs.getInt('pvp_rank_points') ?? _initialPoints;
+    final oldPoints = prefs.getInt(_keyRankPoints) ??
+        prefs.getInt('pvp_rank_points') ??
+        _initialPoints;
     final oldTier = PvpRankTier.fromPoints(oldPoints);
 
     int deltaPoints = 0;
@@ -103,62 +144,44 @@ class PvpRankService {
       // Friendly match (practice vs Ignis/Spellie or 1v1 friend invite): never changes Arena Rank!
       isRankEligible = false;
       deltaPoints = 0;
-      xpEarned = isSurrender ? 0 : (isVictory ? 5 : 2);
       note = isSurrender
           ? 'Đã rời trận giao hữu. Điểm Xếp hạng không thay đổi.'
           : 'Đấu giao hữu • Điểm Xếp hạng Đấu trường giữ nguyên.';
     } else {
-      // Public Ranked 1v1 match with real online opponent
-      isRankEligible = true;
-      if (isSurrender) {
-        deltaPoints = -10;
-        xpEarned = 0;
-        note = 'Đã rời trận Xếp hạng (-10 Điểm Rank).';
-      } else if (isVictory) {
-        deltaPoints = 25;
-        xpEarned = 15;
-        note = 'Chiến thắng trận Xếp hạng (+25 Điểm Rank)!';
-      } else if (EconomyService.instance.current.rankShields > 0) {
-        deltaPoints = 0;
-        xpEarned = 5;
-        note = '🛡️ Khiên Bảo Vệ Rank đã giữ nguyên điểm RP cho bạn!';
-      } else {
-        deltaPoints = -10;
-        xpEarned = 5;
-        note = 'Thua trận Xếp hạng (-10 Điểm Rank).';
-      }
+      // Local booleans are never evidence for a ranked result.
+      return PvpRankResult(
+          oldPoints: oldPoints,
+          newPoints: oldPoints,
+          deltaPoints: 0,
+          oldTier: oldTier,
+          newTier: oldTier,
+          xpEarned: 0,
+          isRankEligible: false,
+          note: 'Điểm Rank chờ kết quả đã được máy chủ xác nhận.');
     }
 
     final newPoints = (oldPoints + deltaPoints).clamp(0, 99999);
     final newTier = PvpRankTier.fromPoints(newPoints);
-
-    // Save rank only for ranked matches
-    if (isRankEligible) {
-      await prefs.setInt(_keyRankPoints, newPoints);
-      await UserProfileService.updateHighestRankOnPointsChanged(newPoints);
-      await UserProfileService.recordMatchResult(isVictory: isVictory);
-    }
-    if (xpEarned > 0) {
-      final currentXp = prefs.getInt('today_xp') ?? 0;
-      final totalXp = prefs.getInt('total_xp') ?? 0;
-      await prefs.setInt('today_xp', currentXp + xpEarned);
-      await prefs.setInt('total_xp', totalXp + xpEarned);
-      await QuestService.incrementQuest('quest_daily_xp', xpEarned);
-    }
 
     if (maxCombo >= 5) {
       await QuestService.incrementQuest('quest_mini_game', 1);
     }
 
     // Submit backend analytics
-    try {
-      await ApiClient.submitGameResult(
-        gameType: isPracticeBot ? 'PVP_PRACTICE_BOT' : (isRealPlayer ? 'PVP_REALTIME' : 'PVP_BOT_FALLBACK'),
+    if (!isSurrender) {
+      final receipt = await ApiClient.submitGameResult(
+        gameType: isPracticeBot ? 'PVP_PRACTICE_BOT' : 'PVP_BOT_FALLBACK',
         score: myScore,
         maxCombo: maxCombo,
         timeSpentSeconds: 45,
       );
-    } catch (_) {}
+      xpEarned = (receipt['xpEarned'] as num? ?? 0).toInt();
+      if (receipt['success'] == true) {
+        await QuestService.incrementQuest('quest_daily_xp', xpEarned);
+      } else {
+        note = '$note Hoạt động đang chờ đồng bộ XP.';
+      }
+    }
 
     return PvpRankResult(
       oldPoints: oldPoints,

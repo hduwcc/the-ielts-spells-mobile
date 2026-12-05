@@ -20,68 +20,114 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
   String? _previewTitle;
   String _selectedTab = 'ALL'; // ALL | UTILITY | SKIN | TITLE
   bool _isBusy = false;
+  bool _isLoading = true;
+  final _scrollController = ScrollController();
+  MascotKind? _previewKind;
+  int _poseIndex = 0;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
-    EconomyService.instance.loadWallet();
+    _loadWallet();
+  }
+
+  Future<void> _loadWallet() async {
+    try {
+      await EconomyService.instance.loadWallet();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Chưa tải được cửa hàng. Vui lòng thử lại.')));
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   Future<void> _buyOrEquip(ShopItem item, EconomyWallet wallet) async {
-    if (_isBusy) return;
+    if (_isBusy || _isLoading) return;
     setState(() => _isBusy = true);
     HapticService.selection();
 
-    final cleanTitle = item.name.replaceFirst('Danh hiệu: ', '');
-    final isOwned = !item.consumable && wallet.ownedItems.contains(item.id);
-    if (isOwned) {
-      final isCurrentlyEquipped =
-          (item.category == 'SKIN' && wallet.equippedSkin == item.id) ||
-              (item.category == 'TITLE' && wallet.equippedTitle == cleanTitle);
-      final targetEquipId = isCurrentlyEquipped
-          ? (item.category == 'TITLE' ? 'NONE_TITLE' : 'NONE')
-          : item.id;
-      await EconomyService.instance.equipItem(targetEquipId);
-      if (mounted) {
-        final c = AppColors.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              isCurrentlyEquipped
-                  ? 'Đã tháo ${item.name}'
-                  : 'Đã trang bị ${item.name}',
-            ),
-            backgroundColor: c.primaryAction,
-          ),
-        );
-      }
-    } else {
-      final err = await EconomyService.instance.buyItem(item);
-      if (mounted) {
-        final c = AppColors.of(context);
-        if (err != null) {
-          AudioService.playError();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(err), backgroundColor: c.error),
-          );
-        } else {
-          AudioService.playLevelUp();
-          if (item.category == 'SKIN') {
-            setState(() => _previewSkin = item.id);
-          } else if (item.category == 'TITLE') {
-            setState(() => _previewTitle = cleanTitle);
-          }
+    try {
+      final cleanTitle = item.name.replaceFirst('Danh hiệu: ', '');
+      final isOwned = !item.consumable && wallet.ownedItems.contains(item.id);
+      if (isOwned) {
+        final isCurrentlyEquipped = (item.category == 'SKIN' &&
+                wallet.equippedSkin == item.id) ||
+            (item.category == 'TITLE' && wallet.equippedTitle == cleanTitle);
+        final targetEquipId = isCurrentlyEquipped
+            ? (item.category == 'TITLE' ? 'NONE_TITLE' : 'NONE')
+            : item.id;
+        final ok = await EconomyService.instance.equipItem(targetEquipId);
+        if (!ok) {
+          throw StateError(
+              'Không thể lưu trang bị. Hãy kiểm tra kết nối rồi thử lại.');
+        }
+        if (mounted && item.category == 'SKIN') {
+          setState(() {
+            _previewSkin = isCurrentlyEquipped ? '' : item.id;
+          });
+        }
+        if (mounted && item.category == 'TITLE') {
+          setState(() => _previewTitle = isCurrentlyEquipped ? '' : cleanTitle);
+        }
+        if (mounted) {
+          final c = AppColors.of(context);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Đã mua thành công ${item.name}'),
-              backgroundColor: c.success,
+              content: Text(
+                isCurrentlyEquipped
+                    ? 'Đã tháo ${item.name}'
+                    : 'Đã trang bị ${item.name}',
+              ),
+              backgroundColor: c.primaryAction,
             ),
           );
         }
+      } else {
+        final err = await EconomyService.instance.buyItem(item);
+        if (mounted) {
+          final c = AppColors.of(context);
+          if (err != null) {
+            AudioService.playError();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(err), backgroundColor: c.error),
+            );
+          } else {
+            AudioService.playLevelUp();
+            if (item.category == 'SKIN') {
+              setState(() {
+                _previewSkin = item.id;
+              });
+            } else if (item.category == 'TITLE') {
+              setState(() => _previewTitle = cleanTitle);
+            }
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Đã mua thành công ${item.name}'),
+                backgroundColor: c.success,
+              ),
+            );
+          }
+        }
       }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content:
+              Text('Chưa lưu được thay đổi. Kiểm tra kết nối rồi thử lại.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
     }
-
-    if (mounted) setState(() => _isBusy = false);
   }
 
   Color _rarityColor(AppSemanticColors c, String rarity) {
@@ -133,7 +179,8 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
               appBar: AppBar(
                 backgroundColor: c.surface,
                 foregroundColor: c.textPrimary,
-                title: const Text('Cửa Hàng Kim Cương'),
+                title: const Text('Cửa hàng',
+                    style: TextStyle(fontWeight: FontWeight.w800)),
                 actions: [
                   IconButton(
                     tooltip: 'Hướng dẫn cách dùng vật phẩm',
@@ -157,7 +204,8 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                         ),
                         ModeHelpSection(
                           emoji: '⚡',
-                          title: 'Tinh Thể x2 XP (35 💎) & x2 Kim Cương (40 💎)',
+                          title:
+                              'Tinh Thể x2 XP (35 💎) & x2 Kim Cương (40 💎)',
                           body:
                               'Hiệu lực ngay sau khi mua (x2 Kim cương 15 phút; x2 XP 30 phút, mua thêm sẽ cộng dồn thời gian). Dùng để tăng tốc độ thăng cấp và cày thưởng.',
                         ),
@@ -177,8 +225,10 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                     ),
                   ),
                   Container(
-                    margin: const EdgeInsets.only(right: 14, top: 10, bottom: 10),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    margin:
+                        const EdgeInsets.only(right: 14, top: 10, bottom: 10),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: BoxDecoration(
                       color: c.infoSoft,
                       borderRadius: BorderRadius.circular(14),
@@ -204,96 +254,23 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                 ],
               ),
               body: ListView(
+                controller: _scrollController,
                 padding: const EdgeInsets.all(16),
                 children: [
-                  // Preview Stage for Mascot + Active Inventory
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: c.isDark ? c.surface : profile.mascotKind.subtleBg,
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: mentor.accentColor.withOpacity(0.35),
-                        width: 1.3,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        SpellieMascotWidget(
-                          kind: profile.mascotKind,
-                          pose: MascotPose.celebration,
-                          size: 108,
-                          equippedSkinOverride: _previewSkin ?? wallet.equippedSkin,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${mentor.name} • Tủ Đồ & Vật Phẩm',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 15.5,
-                                  color: mentor.accentColor,
-                                ),
-                              ),
-                              if (displayedTitle != null &&
-                                  displayedTitle.trim().isNotEmpty) ...[
-                                const SizedBox(height: 5),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 9, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: [
-                                        c.gold.withOpacity(0.18),
-                                        mentor.accentColor.withOpacity(0.14),
-                                      ],
-                                    ),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                        color: c.gold.withOpacity(0.5)),
-                                  ),
-                                  child: Text(
-                                    displayedTitle,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: c.isDark
-                                          ? const Color(0xFFFCD34D)
-                                          : const Color(0xFFB45309),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  _miniBadge(c,
-                                      '🛡️ Khiên: ${wallet.freezeShields}/${wallet.maxFreezeShields}'),
-                                  _miniBadge(c,
-                                      '⚜️ Bảo vệ Rank: ${wallet.rankShields}/${wallet.maxRankShields}'),
-                                  _miniBadge(
-                                      c, '🔍 Gợi ý 50/50: ${wallet.arenaHints}'),
-                                  if (wallet.doubleGemActive)
-                                    _miniBadge(c,
-                                        '💎 x2 Gem (${wallet.doubleGemRemainingMinutes}p)'),
-                                  if (wallet.xpBoostActive)
-                                    _miniBadge(c,
-                                        '⚡ x2 XP (${wallet.xpBoostRemainingMinutes}p)'),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                  SizedBox(
+                    height: 3,
+                    child: _isLoading || _isBusy
+                        ? const LinearProgressIndicator(minHeight: 3)
+                        : null,
                   ),
+                  const SizedBox(height: 12),
+                  _buildWardrobeStage(c, wallet, profile.mascotKind, skins),
+                  if (displayedTitle != null && displayedTitle.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Center(child: _miniBadge(c, displayedTitle)),
+                    ),
                   const SizedBox(height: 14),
-
                   // Category Filter Tabs
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -302,8 +279,8 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                         _tabChip(c, mentor, 'ALL',
                             'Tất cả (${wallet.catalog.length})'),
                         const SizedBox(width: 8),
-                        _tabChip(
-                            c, mentor, 'UTILITY', 'Hỗ trợ (${utilities.length})'),
+                        _tabChip(c, mentor, 'UTILITY',
+                            'Hỗ trợ (${utilities.length})'),
                         const SizedBox(width: 8),
                         _tabChip(
                             c, mentor, 'SKIN', 'Trang phục (${skins.length})'),
@@ -314,20 +291,6 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
-                  if (_selectedTab == 'ALL' || _selectedTab == 'UTILITY') ...[
-                    Text(
-                      'Vật phẩm Hỗ trợ Học & Thi đấu',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: c.textPrimary),
-                    ),
-                    const SizedBox(height: 10),
-                    ...utilities.map(
-                        (item) => _buildItemTile(c, item, wallet, mentor)),
-                    const SizedBox(height: 16),
-                  ],
 
                   if (_selectedTab == 'ALL' || _selectedTab == 'SKIN') ...[
                     Text(
@@ -343,8 +306,7 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                       style: TextStyle(fontSize: 12, color: c.textMuted),
                     ),
                     const SizedBox(height: 10),
-                    ...skins
-                        .map((item) => _buildItemTile(c, item, wallet, mentor)),
+                    _buildOutfitGrid(c, skins, wallet),
                     const SizedBox(height: 16),
                   ],
 
@@ -365,6 +327,19 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
                     ...titles
                         .map((item) => _buildItemTile(c, item, wallet, mentor)),
                   ],
+                  if (_selectedTab == 'ALL' || _selectedTab == 'UTILITY') ...[
+                    Text(
+                      'Vật phẩm Hỗ trợ Học & Thi đấu',
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: c.textPrimary),
+                    ),
+                    const SizedBox(height: 10),
+                    ...utilities
+                        .map((item) => _buildItemTile(c, item, wallet, mentor)),
+                    const SizedBox(height: 16),
+                  ],
                 ],
               ),
             );
@@ -374,8 +349,235 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
     );
   }
 
-  Widget _tabChip(AppSemanticColors c, ActiveCompanion mentor, String key,
-      String label) {
+  void _tryOutfit(String id) {
+    HapticService.selection();
+    setState(() {
+      _previewSkin = id;
+    });
+    if (_scrollController.hasClients) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _scrollController.jumpTo(0);
+      } else {
+        _scrollController.animateTo(0,
+            duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+      }
+    }
+  }
+
+  Widget _buildWardrobeStage(AppSemanticColors c, EconomyWallet wallet,
+      MascotKind defaultKind, List<ShopItem> skins) {
+    final selectedKind = _previewKind ?? defaultKind;
+    final previewSkin = _previewSkin ?? wallet.equippedSkin;
+    final confirmed = previewSkin == wallet.equippedSkin;
+    const poseNames = [
+      'Thư giãn',
+      'Chào bạn',
+      'Suy nghĩ',
+      'Giảng bài',
+      'Đọc sách',
+      'Viết bài',
+      'Luyện nghe',
+      'Cổ vũ',
+      'Ăn mừng'
+    ];
+    final previewItem =
+        skins.where((item) => item.id == previewSkin).firstOrNull;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: c.isDark ? c.surface : const Color(0xFFFFF0F5),
+        borderRadius: BorderRadius.circular(24),
+        border:
+            Border.all(color: c.isDark ? c.border : const Color(0xFFE8CEDC)),
+      ),
+      child: Column(children: [
+        Row(children: [
+          Icon(Icons.checkroom_rounded, color: c.textPrimary, size: 22),
+          const SizedBox(width: 8),
+          Expanded(
+              child: Text('Phòng thử đồ',
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: c.textPrimary))),
+          TextButton(
+              onPressed: () => _tryOutfit(''), child: const Text('Đồ gốc')),
+        ]),
+        LayoutBuilder(builder: (context, constraints) {
+          final size = (constraints.maxWidth / 2 - 14).clamp(80.0, 188.0);
+          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final kind in [MascotKind.owl, MascotKind.dragon])
+              Expanded(
+                  child: Column(children: [
+                Semantics(
+                  label: '${kind.displayName}, ${poseNames[_poseIndex]}',
+                  image: true,
+                  child: SpellieMascotWidget(
+                      kind: kind,
+                      pose: kind == selectedKind
+                          ? MascotAssets.wardrobePoses[_poseIndex]
+                          : MascotPose.idle,
+                      size: size,
+                      equippedSkinOverride: previewSkin,
+                      animateFloat: false),
+                ),
+                ChoiceChip(
+                    label: Text(kind.displayName),
+                    selected: selectedKind == kind,
+                    onSelected: (_) => setState(() => _previewKind = kind)),
+              ])),
+          ]);
+        }),
+        const SizedBox(height: 6),
+        Row(children: [
+          IconButton(
+              tooltip: 'Tư thế trước',
+              onPressed: () =>
+                  setState(() => _poseIndex = (_poseIndex + 8) % 9),
+              icon: const Icon(Icons.chevron_left_rounded)),
+          Expanded(
+              child: Text('${poseNames[_poseIndex]} · ${_poseIndex + 1}/9',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: c.textPrimary))),
+          IconButton(
+              tooltip: 'Tư thế tiếp theo',
+              onPressed: () =>
+                  setState(() => _poseIndex = (_poseIndex + 1) % 9),
+              icon: const Icon(Icons.chevron_right_rounded)),
+        ]),
+        Text(previewItem?.name ?? 'Bộ đồ của ${selectedKind.displayName}',
+            textAlign: TextAlign.center,
+            style:
+                TextStyle(fontWeight: FontWeight.w800, color: c.textPrimary)),
+        const SizedBox(height: 4),
+        Text(confirmed ? 'Đang trang bị' : 'Đang thử · chưa thay đổi trang bị',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: c.textMuted)),
+        const SizedBox(height: 12),
+        SizedBox(
+            height: 64,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: skins.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final item = skins[index];
+                return Tooltip(
+                    message: 'Thử ${item.name}',
+                    child: Semantics(
+                      button: true,
+                      selected: previewSkin == item.id,
+                      label: 'Thử ${item.name}',
+                      child: InkWell(
+                        onTap: () => _tryOutfit(item.id),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                            width: 64,
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                                color: c.surface,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                    width: previewSkin == item.id ? 2 : 1,
+                                    color: previewSkin == item.id
+                                        ? c.primaryAction
+                                        : c.border)),
+                            child: _itemImage(item, 52)),
+                      ),
+                    ));
+              },
+            )),
+        const SizedBox(height: 10),
+        Text('Mỗi lần trang bị một món cho Spellie và Ignis.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: c.textMuted)),
+      ]),
+    );
+  }
+
+  Widget _itemImage(ShopItem item, double size) => Image.asset(
+        item.resolvedImageAsset!,
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        cacheWidth: (size * 2).round(),
+        errorBuilder: (_, __, ___) =>
+            Icon(Icons.checkroom_rounded, size: size / 2),
+      );
+
+  Widget _buildOutfitGrid(
+      AppSemanticColors c, List<ShopItem> items, EconomyWallet wallet) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final columns = constraints.maxWidth >= 328 &&
+              MediaQuery.textScalerOf(context).scale(14) <= 18.2
+          ? 2
+          : 1;
+      final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
+      return Wrap(spacing: 12, runSpacing: 12, children: [
+        for (final item in items)
+          SizedBox(width: width, child: _buildOutfitCard(c, item, wallet)),
+      ]);
+    });
+  }
+
+  Widget _buildOutfitCard(
+      AppSemanticColors c, ShopItem item, EconomyWallet wallet) {
+    final owned = wallet.ownedItems.contains(item.id);
+    final equipped = wallet.equippedSkin == item.id;
+    final affordable = wallet.gems >= item.priceGems;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color: equipped ? c.primaryAction : c.border,
+              width: equipped ? 2 : 1)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Center(child: _itemImage(item, 88)),
+        const SizedBox(height: 8),
+        Text(item.name,
+            style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 15,
+                color: c.textPrimary)),
+        const SizedBox(height: 4),
+        Text(_rarityLabel(item.rarity),
+            style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: _rarityColor(c, item.rarity))),
+        const SizedBox(height: 6),
+        Text(item.description,
+            style: TextStyle(fontSize: 12, color: c.textMuted, height: 1.4)),
+        const SizedBox(height: 8),
+        Text(
+            owned
+                ? (equipped ? 'Đang trang bị' : 'Đã sở hữu')
+                : '💎 ${item.priceGems}',
+            style:
+                TextStyle(fontWeight: FontWeight.w800, color: c.textPrimary)),
+        if (!owned && !affordable)
+          Text('Thiếu ${item.priceGems - wallet.gems} kim cương',
+              style: TextStyle(fontSize: 12, color: c.textMuted)),
+        TextButton(
+            onPressed: () => _tryOutfit(item.id),
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            child: const Text('Thử đồ')),
+        FilledButton(
+          onPressed: _isBusy || _isLoading || (!owned && !affordable)
+              ? null
+              : () => _buyOrEquip(item, wallet),
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+          child: Text(
+              owned ? (equipped ? 'Tháo ra' : 'Trang bị') : 'Đổi kim cương'),
+        ),
+      ]),
+    );
+  }
+
+  Widget _tabChip(
+      AppSemanticColors c, ActiveCompanion mentor, String key, String label) {
     final selected = _selectedTab == key;
     return ChoiceChip(
       label: Text(
@@ -418,172 +620,64 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
       EconomyWallet wallet, ActiveCompanion mentor) {
     final owned = !item.consumable && wallet.ownedItems.contains(item.id);
     final cleanTitle = item.name.replaceFirst('Danh hiệu: ', '');
-    final equipped = (item.category == 'SKIN' && wallet.equippedSkin == item.id) ||
-        (item.category == 'TITLE' && wallet.equippedTitle == cleanTitle);
-    final previewing =
-        (item.category == 'SKIN' && _previewSkin == item.id && !equipped) ||
-            (item.category == 'TITLE' &&
-                _previewTitle == cleanTitle &&
-                !equipped);
+    final equipped =
+        (item.category == 'SKIN' && wallet.equippedSkin == item.id) ||
+            (item.category == 'TITLE' && wallet.equippedTitle == cleanTitle);
     final affordable = wallet.gems >= item.priceGems;
     final rarityColor = _rarityColor(c, item.rarity);
-    final imgAsset = item.resolvedImageAsset;
-
-    return GestureDetector(
-      onTap: item.category == 'SKIN'
-          ? () {
-              HapticService.selection();
-              setState(() => _previewSkin = item.id);
-            }
-          : (item.category == 'TITLE'
-              ? () {
-                  HapticService.selection();
-                  setState(() => _previewTitle = cleanTitle);
-                }
-              : null),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
           color: c.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: equipped
-                ? mentor.accentColor
-                : (previewing ? rarityColor : c.border),
-            width: (equipped || previewing) ? 1.8 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 60,
-              height: 60,
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: c.isDark
-                    ? c.surfaceSoft
-                    : rarityColor.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: rarityColor.withOpacity(0.22),
-                ),
-              ),
-              child: imgAsset != null
-                  ? Image.asset(
-                      imgAsset,
-                      fit: BoxFit.contain,
-                      cacheWidth: 160,
-                      cacheHeight: 160,
-                      errorBuilder: (_, __, ___) => Center(
-                        child: Text(
-                          item.badgeEmoji,
-                          style: const TextStyle(fontSize: 28),
-                        ),
-                      ),
-                    )
-                  : Center(
-                      child: Text(
-                        item.badgeEmoji,
-                        style: const TextStyle(fontSize: 28),
-                      ),
-                    ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          item.name,
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                              color: c.textPrimary),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 1.5),
-                        decoration: BoxDecoration(
-                          color: rarityColor.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          _rarityLabel(item.rarity),
-                          style: TextStyle(
-                            fontSize: 10,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: equipped ? mentor.accentColor : c.border)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: item.category == 'TITLE'
+            ? () => setState(() => _previewTitle = cleanTitle)
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              if (item.resolvedImageAsset != null) _itemImage(item, 60),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    Text(item.name,
+                        style: TextStyle(
                             fontWeight: FontWeight.w800,
-                            color: rarityColor,
-                          ),
-                        ),
-                      ),
-                      if (item.category == 'TITLE') ...[
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: c.goldSoft,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              '${item.badgeEmoji} $cleanTitle',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: c.isDark
-                                    ? const Color(0xFFFCD34D)
-                                    : const Color(0xFFB45309),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    item.description,
-                    style:
-                        TextStyle(fontSize: 12, color: c.textMuted, height: 1.3),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: owned
-                    ? (equipped ? c.success : mentor.accentColor)
-                    : (affordable ? c.primaryAction : c.surfaceSoft),
-                foregroundColor:
-                    owned || affordable ? Colors.white : c.textSoft,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: _isBusy ? null : () => _buyOrEquip(item, wallet),
-              child: Text(
-                owned
-                    ? (equipped ? 'Đang dùng' : 'Trang bị')
-                    : '💎 ${item.priceGems}',
+                            fontSize: 15,
+                            color: c.textPrimary)),
+                    const SizedBox(height: 4),
+                    Text(_rarityLabel(item.rarity),
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: rarityColor)),
+                  ])),
+            ]),
+            const SizedBox(height: 8),
+            Text(item.description,
                 style:
-                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
-              ),
-            ),
-          ],
+                    TextStyle(fontSize: 12, height: 1.4, color: c.textMuted)),
+            const SizedBox(height: 8),
+            Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  style:
+                      FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: _isBusy || _isLoading || (!owned && !affordable)
+                      ? null
+                      : () => _buyOrEquip(item, wallet),
+                  child: Text(owned
+                      ? (equipped ? 'Tháo ra' : 'Trang bị')
+                      : '💎 ${item.priceGems}'),
+                )),
+          ]),
         ),
       ),
     );

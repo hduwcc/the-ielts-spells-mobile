@@ -108,6 +108,7 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
     setState(() => _savingItemId = itemId);
 
     final ok = await ApiClient.saveCuratedItemToNotebook(itemId);
+    if (!mounted) return;
     if (ok) {
       setState(() {
         _savedItemIds.add(itemId);
@@ -123,6 +124,11 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
       }
     }
     setState(() => _savingItemId = null);
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Chưa lưu được từ vựng. Vui lòng kiểm tra kết nối và thử lại.')));
+    }
   }
 
   @override
@@ -193,13 +199,21 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
           ? ListView(
               padding: const EdgeInsets.all(16),
               children: const [
-                AppSkeletonBox(height: 120, borderRadius: BorderRadius.all(Radius.circular(18))),
+                AppSkeletonBox(
+                    height: 120,
+                    borderRadius: BorderRadius.all(Radius.circular(18))),
                 SizedBox(height: 14),
-                AppSkeletonBox(height: 48, borderRadius: BorderRadius.all(Radius.circular(14))),
+                AppSkeletonBox(
+                    height: 48,
+                    borderRadius: BorderRadius.all(Radius.circular(14))),
                 SizedBox(height: 12),
-                AppSkeletonBox(height: 92, borderRadius: BorderRadius.all(Radius.circular(16))),
+                AppSkeletonBox(
+                    height: 92,
+                    borderRadius: BorderRadius.all(Radius.circular(16))),
                 SizedBox(height: 12),
-                AppSkeletonBox(height: 92, borderRadius: BorderRadius.all(Radius.circular(16))),
+                AppSkeletonBox(
+                    height: 92,
+                    borderRadius: BorderRadius.all(Radius.circular(16))),
               ],
             )
           : CustomScrollView(
@@ -213,12 +227,14 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
                           child: AppEmptyState(
                             icon: Icons.search_off_rounded,
                             title: 'Không tìm thấy từ vựng nào',
-                            subtitle: 'Thử từ khóa khác hoặc xóa bộ lọc tìm kiếm.',
+                            subtitle:
+                                'Thử từ khóa khác hoặc xóa bộ lọc tìm kiếm.',
                           ),
                         )
                       : SliverList(
                           delegate: SliverChildBuilderDelegate(
-                            (context, index) => _buildWordItemCard(c, filteredItems[index]),
+                            (context, index) =>
+                                _buildWordItemCard(c, filteredItems[index]),
                             childCount: filteredItems.length,
                           ),
                         ),
@@ -251,7 +267,8 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: _deck.category == 'BASIC'
                         ? c.infoSoft
@@ -285,12 +302,16 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
                 const SizedBox(height: 4),
                 Text(
                   '${_deck.totalWords} từ • ${_deck.description}',
-                  style: TextStyle(fontSize: 13, color: c.textMuted, height: 1.35),
+                  style:
+                      TextStyle(fontSize: 13, color: c.textMuted, height: 1.35),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'Mỗi lượt học 10 từ theo chu kỳ nhớ sâu',
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.accentStrong),
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.accentStrong),
                 ),
               ],
             ),
@@ -336,7 +357,8 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
         style: TextStyle(color: c.textPrimary),
         decoration: InputDecoration(
           hintText: 'Tìm từ trong bộ từ...',
-          prefixIcon: Icon(Icons.search_rounded, size: 20, color: c.accentStrong),
+          prefixIcon:
+              Icon(Icons.search_rounded, size: 20, color: c.accentStrong),
           filled: true,
           fillColor: c.surface,
           contentPadding: const EdgeInsets.symmetric(vertical: 12),
@@ -443,7 +465,9 @@ class _CuratedDeckDetailScreenState extends State<CuratedDeckDetailScreen> {
               ),
               IconButton(
                 icon: Icon(
-                  isSaved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                  isSaved
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_border_rounded,
                   size: 21,
                   color: isSaved ? c.primaryAction : c.textSoft,
                 ),

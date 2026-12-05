@@ -19,6 +19,7 @@ class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController _pulseController;
   late Animation<double> _scaleAnimation;
+  bool _startupFailed = false;
 
   @override
   void initState() {
@@ -42,6 +43,15 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _performVersionCheckAndProceed() async {
+    if (mounted) setState(() => _startupFailed = false);
+    try {
+      await _checkVersionAndSession();
+    } catch (_) {
+      if (mounted) setState(() => _startupFailed = true);
+    }
+  }
+
+  Future<void> _checkVersionAndSession() async {
     // Check app remote config + initialize auth status from local storage
     final results = await Future.wait([
       ApiClient.checkAppVersion(),
@@ -58,9 +68,11 @@ class _SplashScreenState extends State<SplashScreen>
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (_) => MaintenanceScreen(
+          builder: (maintenanceContext) => MaintenanceScreen(
             versionInfo: versionInfo,
-            onRetry: _performVersionCheckAndProceed,
+            onRetry: () => Navigator.of(maintenanceContext).pushReplacement(
+              MaterialPageRoute(builder: (_) => const SplashScreen()),
+            ),
           ),
         ),
       );
@@ -74,16 +86,16 @@ class _SplashScreenState extends State<SplashScreen>
         ),
       );
     } else if (versionInfo.action == AppVersionAction.optionalUpdate) {
-      showDialog(
+      await showDialog(
         context: context,
         builder: (_) => ForceUpdateDialog(
           versionInfo: versionInfo,
           onContinue: () {
             Navigator.pop(context);
-            _navigateToNextScreen();
           },
         ),
       );
+      if (mounted) _navigateToNextScreen();
     } else {
       _navigateToNextScreen();
     }
@@ -130,7 +142,8 @@ class _SplashScreenState extends State<SplashScreen>
                       border: Border.all(color: c.border, width: 2),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(c.isDark ? 0.35 : 0.08),
+                          color:
+                              Colors.black.withOpacity(c.isDark ? 0.35 : 0.08),
                           blurRadius: 24,
                           spreadRadius: 2,
                         ),
@@ -147,7 +160,9 @@ class _SplashScreenState extends State<SplashScreen>
                         errorBuilder: (_, __, ___) => Center(
                           child: Text(
                             'S',
-                            style: TextStyle(fontWeight: FontWeight.bold, color: c.primaryAction),
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: c.primaryAction),
                           ),
                         ),
                       ),
@@ -176,14 +191,21 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
             const SizedBox(height: 48),
-            SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(c.primaryAction),
+            if (_startupFailed)
+              TextButton.icon(
+                onPressed: _performVersionCheckAndProceed,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Không thể khởi động. Thử lại'),
+              )
+            else
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  valueColor: AlwaysStoppedAnimation<Color>(c.primaryAction),
+                ),
               ),
-            ),
           ],
         ),
       ),

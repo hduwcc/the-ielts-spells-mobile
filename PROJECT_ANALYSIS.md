@@ -1,3 +1,144 @@
+# Đánh giá lại Mobile sau khi cập nhật main — 05/12/2026
+
+## Cập nhật sau sửa lỗi ưu tiên cao
+
+Đã sửa session/PKCE storage bảo mật, refresh và cô lập phiên; chuyển PvP online sang backend xác nhận điểm/kết quả/thưởng; bảo toàn outbox khi sync đồng thời và logout; bỏ các fallback báo lưu/nhận thưởng thành công sai; tối ưu cache Home và polling Friends/challenge. Chi tiết hợp đồng API, migration, kiểm chứng và giới hạn nằm trong [MOBILE_HARDENING.md](MOBILE_HARDENING.md).
+
+Phần đánh giá bên dưới giữ lại làm **snapshot trước sửa**, không mô tả toàn bộ trạng thái hiện tại. Các probe cũ xác nhận lỗi lịch sử không phải regression suite cho bản sửa. Chưa triển khai hoặc chứng nhận hiệu năng trên thiết bị thật.
+
+## Phạm vi và kết luận
+
+Đã fast-forward `main` từ `ba37328` lên `60ff2af2ec372463857fa73531877f835f659466` từ `origin/main`. Giữ các thay đổi local có trước; bản dự phòng nằm trong stash `codex-before-main-mobile-audit-20261205`. Xung đột duy nhất ở nút đổi đề Quick Speaking đã được kết hợp: giữ lịch sử đề mới của main và các chặn thao tác thu âm của local. Không commit hoặc push.
+
+Đánh giá này áp dụng cho **main mới cộng các sửa local đang được giữ lại**. Các vấn đề ghi dưới đây vẫn tồn tại trong snapshot đó. Những sửa API URL, vòng đời thu âm, điều hướng Splash và Android runner từ lần trước chưa nằm trong commit main; không được xem checkout main sạch là tương đương snapshot đang kiểm tra.
+
+**Kết luận:** nội dung và giao diện học đã phong phú hơn, nhưng chưa đủ cơ sở phát hành ổn định rộng rãi. Ưu tiên hiện tại là tính đúng đắn dữ liệu, xác thực kết quả PvP và bảo vệ session; sau đó mới tối ưu polling và loading. Chưa có benchmark chịu tải, FPS, RAM hoặc pin trên thiết bị thật.
+
+| Hạng mục | Đánh giá |
+| --- | --- |
+| Tổ chức code | Có chia theo feature và có service/model; orchestration và state vẫn tập trung quá nhiều trong các màn hình lớn và API singleton. |
+| Bảo mật | Có SecureStorage cho token riêng và kiểm tra phiên; OAuth còn storage mặc định chưa mã hóa, PvP thiếu kiểm chứng nguồn sự kiện/kết quả. |
+| Chịu tải | Polling nền khi app foreground và request lặp tạo lượng truy cập đáng kể; chưa có số đo năng lực backend. |
+| Loading | Có skeleton, tải song song, cache và lazy-init tab; khởi động còn chờ nhiều bước, thiếu phân biệt lỗi/empty/offline và một số thao tác báo thành công sai. |
+| Mức hoàn thiện | Main mới thêm shop/achievement/onboarding, nhưng hợp đồng backend cho nhiều tính năng mới chưa có trong backend checkout hiện tại. Native STT, iOS và quy trình phát hành còn thiếu. |
+
+## Kiểm chứng đã thực hiện
+
+- `flutter analyze`: **No issues found**. Log: `build/audit-main-20261205-analyze.log`.
+- `flutter test`: **51/51 đạt**, gồm suite hiện có và các kiểm tra mobile local. Log: `build/audit-main-20261205-tests.log`.
+- Sáu probe cục bộ trong `build/audit_main_probe_test.dart` tái hiện sáu hành vi có vấn đề bên dưới. Các assertion cố ý xác nhận hành vi hiện tại; **probe đạt không có nghĩa kiểm tra bảo mật đạt**. Log: `build/audit-main-20261205-probes.log`.
+- Probe dùng SharedPreferences mock, credential giả, HTTP bị chặn bởi flutter_test. Không đăng nhập tài khoản thật, không thao tác API nghiệp vụ/live transaction và không chạy load test lên production.
+- `adb devices` không có thiết bị kết nối trong đợt đánh giá này. Không chạy lại native E2E hoặc đo hiệu năng thực tế. Không dùng APK build ở đợt trước để chứng nhận commit mới.
+- Backend chỉ được đọc để đối chiếu hợp đồng API, tại HEAD `78f0067`; hai file EconomyController/EconomyService được kiểm tra không có thay đổi local. Chưa xác minh phiên bản đang triển khai hay chính sách Supabase RLS/Realtime trên dịch vụ thật.
+
+## 1. Tổ chức code
+
+Snapshot có 105 file Dart trong `lib`, khoảng 46.431 dòng, bao gồm cả dataset. Không coi dataset lớn là lỗi kiến trúc. Các điểm nên cải thiện nằm ở code thực thi:
+
+- `lib/features/mini_games/presentation/pvp_arena_screen.dart`: khoảng 2.627 dòng; cùng giữ matchmaking, timer, Realtime, tính kết quả, ghi thưởng và UI.
+- `lib/features/vocab_srs/presentation/curated_study_session_screen.dart`: khoảng 2.163 dòng; nhiều giai đoạn học và lưu dữ liệu trong cùng State.
+- `lib/features/home/presentation/home_screen.dart`: khoảng 1.931 dòng; dashboard, điều hướng và orchestration dữ liệu.
+- `lib/core/network/api_client.dart`: khoảng 1.114 dòng; gom endpoint của nhiều feature, cache và một phần xử lý XP. Import từ `core/network` sang feature personalization và vòng phụ thuộc với AuthService làm việc test/cô lập khó hơn.
+- Khai báo cả Riverpod và BLoC, nhưng `lib` chỉ dùng `ProviderScope`; state thực tế chủ yếu là singleton, ValueNotifier và setState. Chưa có lợi ích tương xứng với hai dependency state management.
+
+Hướng xử lý nhỏ nhất: tách điều phối phiên PvP và phiên học khỏi widget, chia API theo feature khi chạm tới feature đó, thống nhất cách biểu diễn kết quả API. Tiếp tục dùng cơ chế state hiện có nếu đáp ứng; chưa cần đổi framework hay viết lại toàn bộ ứng dụng.
+
+## 2. Bảo mật
+
+### SEC-01 — P1: Session OAuth còn bản lưu đọc được
+
+`lib/main.dart:23` và các nhánh `Supabase.initialize` trong AuthService không truyền `authOptions.localStorage`. SDK đang cài là `supabase_flutter 2.18.3`; trong `lib/src/supabase.dart:137` nó chọn `SharedPreferencesLocalStorage`, và `lib/src/local_storage.dart:110` ghi nguyên JSON session vào preferences. SecureStorage của AuthService chỉ bảo vệ các key riêng `student_access_token`/`student_refresh_token`, không thay storage của SDK.
+
+Probe xác nhận session JSON chứa token giả có thể đọc nguyên vẹn từ preferences. Đây là rủi ro dữ liệu lưu trên thiết bị, không phải kết luận token đã bị lấy cắp từ xa. Cần thống nhất storage bảo mật cho session SDK và token riêng, bao gồm migration/logout/backup.
+
+### SEC-02 — P1: PvP nhận dữ liệu của người không phải đối thủ
+
+`lib/features/mini_games/presentation/pvp_arena_screen.dart:325` dùng lobby theo difficulty cho ranked; callback score ở dòng 384 gọi parser mà không đối chiếu `_opponentId` hay match ID. `pvp_realtime_coordinator.dart:24` chỉ bỏ sự kiện có `fromId == myId`; điểm không bị kiểm tra giới hạn. `isOpponentSurrender` ở dòng 37 cũng chấp nhận bất kỳ sender khác mình.
+
+Probe xác nhận sender `stranger` được nhận với điểm 999999/combo âm và được coi là đối thủ đầu hàng. Không cần giả định người ngoài có thể vào private room để thấy lỗi: nhiều cặp ranked cùng difficulty đã dùng chung tên lobby. Cần room riêng từng trận, kiểm tra sender đối thủ/match/version/state, kiểm chứng payload và quyền Realtime. Chính sách live chưa được kiểm tra.
+
+### SEC-03 — P1: Kết quả rank/gems do client tự khai báo
+
+Mobile gửi `isVictory` và `isRankedMatch` qua `lib/core/network/api_client.dart:840`. Backend checkout hiện tại, `StudentEconomyController.java:75`, lấy hai boolean đó rồi gọi `StudentEconomyService.recordPvpMatch` ở dòng 291 để cộng/trừ rank và gems. Không thấy ràng buộc match đã hoàn thành, ID kết quả dùng một lần hay xác thực điểm đối thủ trong đường gọi này. Các trường `roomCode`, `myScore`, `isDraw`, `isSurrender` mobile gửi không được controller đó dùng.
+
+Đây là vấn đề tính toàn vẹn hệ thống xếp hạng và thưởng trò chơi. Cần server quyết định kết quả, kiểm tra thành viên trận và chống ghi lặp. Không thử khai thác API thật. Không thay đổi các luồng tài chính/hóa đơn/thanh toán.
+
+### SEC-04 — P2: Lỗi retry có thể làm mất phiên hợp lệ
+
+`api_client.dart:31` xử lý 401 bằng refresh rồi retry trong cùng `try`. Nếu đã có token mới nhưng request retry gặp 500/timeout, exception rơi vào catch rồi vẫn gọi `onUnauthorized` ở dòng 49. Đồng thời chưa có future refresh dùng chung cho nhiều request cùng gặp 401. Cần phân biệt refresh thất bại với request nghiệp vụ thất bại, tránh sign-out vì lỗi mạng và gom refresh đồng thời.
+
+### SEC-05 — Điều kiện phát hành: không đóng gói Gemini secret vào app
+
+`lib/features/dictionary/data/hybrid_dictionary_repository.dart:22` đọc `GEMINI_API_KEY` từ build environment; nhánh dịch trực tiếp ở dòng 443 đưa key vào request Google. Nếu build có cấp key, key sẽ nằm trong client và có thể bị trích xuất. Chưa xác nhận build nào đã có secret. Nên đưa lời gọi này qua backend có giới hạn truy cập. Supabase anon key trong AppConfig là khóa public dành cho client, không tự nó chứng minh lộ secret; quyền dữ liệu phải được đánh giá qua RLS/API riêng.
+
+## 3. Khả năng chịu tải và độ bền dữ liệu
+
+### LOAD-01 — P2: Polling và request lặp
+
+`ChallengeInviteWatcher` chạy mỗi 3 giây (`challenge_invite_watcher.dart:73`), mỗi vòng gọi challenge feed và notification feed (dòng 124, 128). Nó có chặn vòng chồng và tạm dừng khi app không active, là điểm tốt.
+
+Màn Friends có timer 5 giây (`friends_screen.dart:45`), gọi ba request mỗi vòng: hai lần cùng `/student/friends` thông qua getFriends/getFriendRequests và một search. Màn này chưa có chặn request chồng, observer pause khi app vào nền hoặc debounce tìm kiếm.
+
+Ước tính từ code khi request trả nhanh: watcher khoảng `2/3` request/giây/người; người đang mở Friends cộng thêm `3/5`, tổng khoảng `1,27`. Với 1.000 client đều mở Friends, khoảng 1.267 request/giây, chưa tính thao tác và presence. **Đây là ước tính lưu lượng, không phải kết quả load test hay cam kết năng lực server.** Nên dùng một response friends để tách hai danh sách, debounce/cancel search, chặn overlap, backoff và dùng Realtime hoặc push cho sự kiện phù hợp.
+
+### DATA-01 — P1: Sync offline có thể xóa cập nhật mới hoặc chạy sai scope
+
+`api_client.dart:322` lấy snapshot queue, gửi tuần tự rồi `replacePendingQueue(remaining)`. `offline_cache_manager.dart:135` thay toàn bộ queue mà không hợp nhất item vừa thêm sau snapshot. Probe tái hiện: snapshot item A, thêm item B, thay queue bằng remaining rỗng của A thì B biến mất.
+
+Ngoài ra sync chưa có khóa chạy đồng thời/cố định account scope. Nếu đổi tài khoản trong khi đang await, request sau dùng header Dio hiện tại và bước thay queue dùng SessionScope hiện tại. Nên giữ user scope cho toàn phiên sync, xóa theo ID đã ACK, chặn sync chồng và chỉ retry lỗi có thể phục hồi. Logout hiện xóa pending queue; cần chính sách rõ cho tiến độ chưa gửi.
+
+### DATA-02 — P2, mới trong main: XP boost lọt sang tài khoản khác
+
+`economy_service.dart:527` ghi `active_xp_boost_until` vào key chung. `auth_service.dart:630` dùng key đó để nhân XP; danh sách xóa trong signOut dòng 700 không có key này. Probe: logout tài khoản A đang boost, chuyển scope sang B, cộng 10 XP nhận 20 XP. Cần scope key theo user và làm sạch state khi đổi phiên.
+
+## 4. Loading và độ trơn tru
+
+Các điểm đã có: skeleton dashboard, Future.wait cho các nguồn độc lập, cache offline, lazy-init tab trong IndexedStack, giới hạn decode ảnh ở nhiều widget và có timeout HTTP. Chưa có bằng chứng để gọi app là 60/120 FPS hoặc đã tối ưu pin/RAM.
+
+### UX-01 — P1: Báo lưu thành công khi thực tế không lưu
+
+`api_client.dart:289` trả `true` ở catch của save-to-notebook, không lưu pending operation cho hành động này. Hai màn dùng kết quả đó để đánh dấu đã lưu/toast thành công (`curated_deck_detail_screen.dart:110`, `curated_study_session_screen.dart:188`). Probe xác nhận HTTP bị chặn vẫn nhận `true`. Sau khi mạng trở lại, từ đã báo lưu có thể không xuất hiện. Cần phân biệt confirmed/pending/error và chỉ dùng pending khi thật sự có queue bền vững.
+
+### UX-02 — P2: Khởi động còn chờ nhiều bước, thiếu trạng thái lỗi phục hồi
+
+`main.dart:13` chờ theme, audio/TTS rồi Supabase trước runApp. Splash chờ version/auth; Home lại gọi AuthService.init (`home_screen.dart:102`) rồi chờ wallet/dashboard/notification trước bỏ skeleton. Lỗi hoặc mạng chậm ở nguồn phụ có thể kéo dài thời gian nhìn thấy nội dung chính. Home chưa có nhánh error/retry/finally bao quanh pipeline; nếu một future throw thay vì trả fallback, skeleton không được giải phóng.
+
+Nên render sớm, defer audio không thiết yếu, dùng auth state đã khôi phục, hiển thị cache trước rồi refresh từng phần. Không biến lỗi mạng thành dữ liệu rỗng/0 mà không báo trạng thái. Các GoogleFonts trong `app_theme.dart:13` chưa có font asset đi kèm; nên đóng gói font dùng chính nếu cần khởi động ổn định offline. Hiệu quả thực tế cần đo profile build trên máy tầm trung.
+
+### UX-03 — P2: Một số đường async còn thiếu mounted guard
+
+`curated_deck_detail_screen.dart:110` và `curated_study_session_screen.dart:188` await lưu notebook rồi setState/use context trước khi kiểm tra mounted đầy đủ. Người dùng quay lại trong lúc request còn chạy có thể gặp setState sau dispose. Sửa vòng đời ghi âm ở local không giải quyết các màn này.
+
+## 5. Các phần chưa hoàn thiện
+
+1. **Thành tựu mới chưa nối đầy đủ backend.** Mobile gọi `/student/economy/achievements/claim` (`api_client.dart:780`); không tìm thấy endpoint này trong `src/main` backend checkout hiện tại. `EconomyService.claimAchievementReward:715` bỏ qua cả response error và tự cộng thưởng local nếu thiếu wallet. Lần sync wallet sau có thể ghi đè thưởng/claimed/title vừa hiện. Cần triển khai hợp đồng server hoặc thể hiện rõ chế độ local, không coi đây là đã đồng bộ.
+2. **Shop mở rộng chưa đồng bộ catalog/schema server.** Backend catalog hiện chưa có Rank Shield, Double XP và một số skin mới. `loadWallet` dùng catalog server khi server có trả danh sách, trong khi test mới chủ yếu chứng minh catalog/artwork local tồn tại. Một phần hàng mới có thể mất khỏi UI khi kết nối backend hoặc bị backend từ chối.
+3. **Rank Shield hoạt động chưa đúng.** `pvp_rank_service.dart:121` thấy số khiên >0 thì giữ RP nhưng không tiêu hao khiên; probe xác nhận một khiên bảo vệ được hai lần thua. Đường cập nhật server vẫn áp dụng -10 RP và không hiểu khiên, gây lệch điểm giữa UI/local/server.
+4. **Giọng nói trong chat mentor chưa hỗ trợ native.** Conditional import trong `ai_mentor_screen.dart:25` chọn implementation web chỉ cho js_interop. Android/iOS dùng `in_chat_speech_stub.dart` với `isSupported == false`. Không nhầm tính năng này với Quick Speaking vốn đã có recorder thật.
+5. **Nhắc học mới có cấu hình/feed trong app.** Mobile lưu schedule qua API nhưng chưa thấy tích hợp native push/local notification, quyền POST_NOTIFICATIONS hay cơ chế đặt lịch OS. Chưa thể xác nhận lời nhắc hoạt động khi app đóng; phần scheduler dịch vụ triển khai chưa được kiểm chứng.
+6. **iOS chưa có runner hoàn chỉnh.** Thư mục hiện thiếu project/workspace Xcode, Podfile và native entry point cần thiết. Chưa đủ điều kiện build/test iPhone từ repository.
+7. **main sạch chưa chứa các sửa native local.** Gradle wrapper, MainActivity/resources và integration tests vẫn là untracked local; `android/local.properties` trong main chứa đường dẫn SDK của máy khác. Cấu hình release đang ký bằng debug key (`android/app/build.gradle:53`). Chưa có pipeline CI trong main. Cần đưa các file cần thiết vào version control, loại cấu hình máy cá nhân và thiết lập ký phát hành/môi trường API đúng trước phân phối.
+8. **Tài liệu cũ có kết luận hết hiệu lực.** Phần khảo sát lịch sử bên dưới từng ghi Speaking là thu âm giả và nhiều feature chưa có; hiện Quick Speaking đã dùng recorder thật. Dùng phần đánh giá 05/12/2026 này cho trạng thái mobile hiện tại, không cộng gộp các kết luận lịch sử.
+
+## Thứ tự xử lý đề xuất
+
+1. Chặn kết quả PvP tự khai báo và event không thuộc trận; thống nhất secure session storage.
+2. Sửa false-success, queue offline, account scope và các nhánh async sau dispose.
+3. Hoàn thiện hợp đồng achievement/shop/boost/rank shield, kiểm tra tích hợp mobile–backend bằng account QA.
+4. Giảm request polling/lặp, hiển thị cache sớm và bổ sung error/retry/loading từng phần.
+5. Hoàn thiện runner/CI/release; đo startup, frame time, memory và pin trên Android thật; thực hiện native tests cho microphone/OAuth/offline/reconnect. iOS cần môi trường macOS và runner đầy đủ.
+
+## Tài liệu đối chiếu
+
+- [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys): phân biệt khóa public với secret.
+- [Supabase sessions](https://supabase.com/docs/guides/auth/sessions): session, access/refresh token và vòng đời phiên.
+- [OWASP MASVS](https://mas.owasp.org/MASVS/): nhóm kiểm tra storage, auth, network và code; đây không phải chứng nhận đã đạt MASVS.
+- [Flutter performance best practices](https://docs.flutter.dev/perf/best-practices): cơ sở lựa chọn các bước đo và tối ưu; chưa phải số đo ứng dụng này.
+
+---
+
+# Khảo sát lịch sử — giữ nguyên để đối chiếu
+
 # Báo Cáo Khảo Sát & Đánh Giá Hiện Trạng Hệ Thống The IELTS Spells
 
 > **Ngày thực hiện:** 12/11/2026  
