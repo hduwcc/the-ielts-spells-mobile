@@ -15,6 +15,7 @@ import 'secure_session_storage.dart';
 import '../../features/bilingual_stories/data/bilingual_story_repository.dart';
 import '../../features/gamification/services/economy_service.dart';
 import '../../features/gamification/services/quest_service.dart';
+import '../../features/gamification/services/xp_service.dart';
 import '../../features/mini_games/services/pvp_rank_service.dart';
 import '../../features/personalization/services/learner_profile_service.dart';
 import '../../features/personalization/services/learning_memory_service.dart';
@@ -730,6 +731,8 @@ class AuthService {
           {..._currentUser!.toJson(), 'totalXp': total, 'streakDays': streak});
       await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
     }
+    await XpService.instance
+        .loadFromStorage(overrideTotalXp: total, overrideTodayXp: today);
   }
 
   /// Cộng điểm kinh nghiệm (XP) và cập nhật chuỗi học (Streak) thật cho học viên
@@ -806,6 +809,10 @@ class AuthService {
         );
         await prefs.setString(_userKey, jsonEncode(_currentUser!.toJson()));
       }
+      await XpService.instance.loadFromStorage(
+        overrideTotalXp: totalXp,
+        overrideTodayXp: currentTodayXp,
+      );
     } catch (_) {}
   }
 
@@ -819,6 +826,7 @@ class AuthService {
 
     LearnerProfileService.instance.resetInMemory();
     EconomyService.instance.resetInMemory();
+    XpService.instance.resetInMemory();
     await LearningMemoryService.instance.clearAll();
     await UserProfileService.clearAll();
     await PvpRankService.clearLocalRank();

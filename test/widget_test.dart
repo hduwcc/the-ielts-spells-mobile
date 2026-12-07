@@ -49,14 +49,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
-    expect(find.text('The IELTS Spells'), findsNothing);
+    expect(find.text('The IELTS Spells'), findsOneWidget);
     expect(find.text('Luyện tập'), findsOneWidget);
     expect(find.text('Spellie'), findsOneWidget);
     expect(find.textContaining('Hôm nay cùng'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Học nhanh'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Học nhanh'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Cửa hàng'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Cửa hàng'), findsOneWidget);
     expect(find.text('Bạn bè'), findsOneWidget);
     expect(find.text('Xếp hạng'), findsOneWidget);
-    expect(find.text('Trung tâm luyện tập'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Truyện song ngữ'),
       100,

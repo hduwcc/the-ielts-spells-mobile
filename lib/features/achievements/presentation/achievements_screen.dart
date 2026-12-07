@@ -6,17 +6,16 @@ import '../../../core/services/audio_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/app_ui_kit.dart';
+import '../../../core/widgets/illustrated_surface.dart';
 import '../../analytics/presentation/analytics_screen.dart';
 import '../../bilingual_stories/data/bilingual_story_repository.dart';
 import '../../gamification/presentation/daily_quests_widget.dart';
 import '../../gamification/services/economy_service.dart';
 import '../../mini_games/services/pvp_rank_service.dart';
 import '../../personalization/models/personalization_models.dart';
-import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
 import '../../personalization/services/daily_routine_service.dart';
-import '../../personalization/services/learner_profile_service.dart';
 import '../../personalization/services/learning_memory_service.dart';
+import '../../gamification/services/xp_service.dart';
 
 class _AchievementTier {
   final String milestoneId;
@@ -38,20 +37,24 @@ class _AchievementTier {
 
 class _AchievementTrack {
   final String id;
+  final String category; // STUDY | HABIT | SPECIAL
   final String title;
   final String unitLabel;
   final String descriptionPrefix;
   final IconData icon;
+  final String? imageAsset;
   final Color iconColor;
   final int currentValue;
   final List<_AchievementTier> tiers;
 
   const _AchievementTrack({
     required this.id,
+    required this.category,
     required this.title,
     required this.unitLabel,
     required this.descriptionPrefix,
     required this.icon,
+    this.imageAsset,
     required this.iconColor,
     required this.currentValue,
     required this.tiers,
@@ -77,7 +80,7 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   int _storiesDone = 0;
   SkillStats _skillStats = const SkillStats();
   PvpRankTier _rankTier = PvpRankTier.bronze;
-  String _filter = 'ALL'; // ALL | CLAIMABLE | COMPLETED
+  String _filter = 'ALL'; // ALL | STUDY | HABIT | SPECIAL
   String? _claimingId;
 
   @override
@@ -142,13 +145,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
   }
 
   String get _levelTitle {
-    if (_totalXp >= 3000) return 'Cấp 7 • Huyền thoại IELTS';
-    if (_totalXp >= 1800) return 'Cấp 6 • Đại pháp sư Ngôn từ';
-    if (_totalXp >= 1000) return 'Cấp 5 • Phù thủy Bậc thầy';
-    if (_totalXp >= 600) return 'Cấp 4 • Chuyên cần';
-    if (_totalXp >= 300) return 'Cấp 3 • Phù thủy Tập sự';
-    if (_totalXp >= 100) return 'Cấp 2 • Người đồng hành';
-    return 'Cấp 1 • Khởi đầu mới';
+    final state = XpService.computeState(
+      totalXp: _totalXp,
+      todayXp: _todayXp,
+      claimed: const {},
+    );
+    return state.currentLevel.fullName.replaceFirst(' · ', ' • ');
   }
 
   List<_AchievementTrack> _buildTracks(AppSemanticColors c) {
@@ -159,10 +161,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     return [
       _AchievementTrack(
         id: 'STREAK',
-        title: 'Ngọn lửa Kiên trì',
+        category: 'HABIT',
+        title: 'Chuỗi bền bỉ',
         unitLabel: 'ngày',
         descriptionPrefix: 'Duy trì kỷ lục chuỗi ngày học liên tục',
         icon: Icons.local_fire_department_rounded,
+        imageAsset: 'assets/shop/freeze_shield.png',
         iconColor: c.warning,
         currentValue: _bestStreak,
         tiers: const [
@@ -193,11 +197,13 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
       ),
       _AchievementTrack(
         id: 'VOCAB',
-        title: 'Kho tàng Từ vựng',
+        category: 'STUDY',
+        title: 'Từ vựng thủ',
         unitLabel: 'từ',
         descriptionPrefix: 'Tích lũy & chinh phục từ vựng SRS',
         icon: Icons.auto_stories_rounded,
-        iconColor: c.info,
+        imageAsset: StudyArt.flashcards,
+        iconColor: c.primaryAction,
         currentValue: _vocabProgress,
         tiers: const [
           _AchievementTier(
@@ -227,10 +233,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
       ),
       _AchievementTrack(
         id: 'GAME',
+        category: 'STUDY',
         title: 'Bậc thầy Phản xạ',
         unitLabel: 'câu đúng',
-        descriptionPrefix: 'Trả lời chuẩn xác trong Mini-Games & Ôn tập',
+        descriptionPrefix: 'Trả lời chuẩn xác trong Mini-Games',
         icon: Icons.bolt_rounded,
+        imageAsset: StudyArt.games,
         iconColor: c.gold,
         currentValue: totalGameCorrect,
         tiers: const [
@@ -260,45 +268,13 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         ],
       ),
       _AchievementTrack(
-        id: 'PVP_WIN',
-        title: 'Chiến binh Đấu trường',
-        unitLabel: 'trận thắng',
-        descriptionPrefix: 'Giành chiến thắng trong Đấu trường Xếp hạng 1v1',
-        icon: Icons.sports_mma_rounded,
-        iconColor: c.accentStrong,
-        currentValue: _pvpWins,
-        tiers: const [
-          _AchievementTier(
-              milestoneId: 'PVP_WIN_T1',
-              tierLabel: 'Bậc I · Đồng',
-              target: 1,
-              rewardGems: 15),
-          _AchievementTier(
-              milestoneId: 'PVP_WIN_T2',
-              tierLabel: 'Bậc II · Bạc',
-              target: 10,
-              rewardGems: 25),
-          _AchievementTier(
-              milestoneId: 'PVP_WIN_T3',
-              tierLabel: 'Bậc III · Vàng',
-              target: 30,
-              rewardGems: 50),
-          _AchievementTier(
-            milestoneId: 'PVP_WIN_T4',
-            tierLabel: 'Bậc IV · Master',
-            target: 75,
-            rewardGems: 90,
-            exclusiveTitleId: 'ACH_TITLE_UNDEFEATED',
-            exclusiveTitleName: 'Độc Cô Cầu Bại 1v1',
-          ),
-        ],
-      ),
-      _AchievementTrack(
         id: 'SPEAK',
-        title: 'Nhà Hùng biện Tự tin',
+        category: 'STUDY',
+        title: 'Nhà Hùng biện',
         unitLabel: 'bài nói',
-        descriptionPrefix: 'Hoàn thành các phiên Luyện nói & Shadowing AI',
+        descriptionPrefix: 'Hoàn thành phiên Luyện nói AI',
         icon: Icons.mic_rounded,
+        imageAsset: StudyArt.speaking,
         iconColor: c.speakingAccent,
         currentValue: _speakingCount,
         tiers: const [
@@ -329,10 +305,12 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
       ),
       _AchievementTrack(
         id: 'STORY',
+        category: 'STUDY',
         title: 'Độc giả Song ngữ',
         unitLabel: 'truyện',
-        descriptionPrefix: 'Đọc trọn vẹn truyện song ngữ theo cấp độ CEFR',
+        descriptionPrefix: 'Đọc trọn vẹn truyện song ngữ CEFR',
         icon: Icons.menu_book_rounded,
+        imageAsset: 'assets/shop/title_scroll.png',
         iconColor: c.success,
         currentValue: _storiesDone,
         tiers: const [
@@ -362,11 +340,49 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         ],
       ),
       _AchievementTrack(
+        id: 'PVP_WIN',
+        category: 'SPECIAL',
+        title: 'Chiến binh 1v1',
+        unitLabel: 'trận thắng',
+        descriptionPrefix: 'Chiến thắng Đấu trường Xếp hạng',
+        icon: Icons.sports_mma_rounded,
+        imageAsset: StudyArt.pvp,
+        iconColor: c.accentStrong,
+        currentValue: _pvpWins,
+        tiers: const [
+          _AchievementTier(
+              milestoneId: 'PVP_WIN_T1',
+              tierLabel: 'Bậc I · Đồng',
+              target: 1,
+              rewardGems: 15),
+          _AchievementTier(
+              milestoneId: 'PVP_WIN_T2',
+              tierLabel: 'Bậc II · Bạc',
+              target: 10,
+              rewardGems: 25),
+          _AchievementTier(
+              milestoneId: 'PVP_WIN_T3',
+              tierLabel: 'Bậc III · Vàng',
+              target: 30,
+              rewardGems: 50),
+          _AchievementTier(
+            milestoneId: 'PVP_WIN_T4',
+            tierLabel: 'Bậc IV · Master',
+            target: 75,
+            rewardGems: 90,
+            exclusiveTitleId: 'ACH_TITLE_UNDEFEATED',
+            exclusiveTitleName: 'Độc Cô Cầu Bại 1v1',
+          ),
+        ],
+      ),
+      _AchievementTrack(
         id: 'RANK',
-        title: 'Vinh Quang Bảng Vàng',
+        category: 'SPECIAL',
+        title: 'Vinh quang Bảng vàng',
         unitLabel: 'RP',
-        descriptionPrefix: 'Chinh phục các bậc Rank Đấu Trường 1v1',
+        descriptionPrefix: 'Chinh phục Rank Đấu Trường 1v1',
         icon: Icons.emoji_events_rounded,
+        imageAsset: 'assets/shop/crown_85.png',
         iconColor: _rankTier.color,
         currentValue: _rankPoints,
         tiers: const [
@@ -431,6 +447,20 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     }
   }
 
+  Future<void> _equipExclusiveTitle(
+      String titleId, String titleName, AppSemanticColors c) async {
+    final ok = await EconomyService.instance.equipItem(titleId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: ok ? c.success : c.error,
+        content: Text(ok
+            ? 'Đã trang bị danh hiệu "$titleName"!'
+            : 'Chưa thể trang bị danh hiệu lúc này.'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
@@ -443,186 +473,176 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         int totalMilestones = 0;
         int achievedCount = 0;
         int claimableCount = 0;
+        _AchievementTrack? highlightTrack;
+        _AchievementTier? highlightTier;
 
         for (final t in tracks) {
           for (final tier in t.tiers) {
             totalMilestones++;
-            if (t.currentValue >= tier.target ||
-                claimedSet.contains(tier.milestoneId)) {
+            final done = t.currentValue >= tier.target ||
+                claimedSet.contains(tier.milestoneId);
+            if (done) {
               achievedCount++;
               if (!claimedSet.contains(tier.milestoneId)) {
                 claimableCount++;
+                highlightTrack ??= t;
+                highlightTier ??= tier;
               }
             }
           }
         }
 
-        final visibleTracks = tracks.where((t) {
-          if (_filter == 'CLAIMABLE') {
-            return t.tiers.any(
-              (tier) =>
-                  t.currentValue >= tier.target &&
-                  !claimedSet.contains(tier.milestoneId),
+        // Fallback highlight = nearest track to unlocking or rank track
+        if (highlightTrack == null) {
+          double bestRatio = -1;
+          for (final t in tracks) {
+            final next = t.tiers.firstWhere(
+              (x) => !claimedSet.contains(x.milestoneId),
+              orElse: () => t.tiers.last,
             );
+            final r = (t.currentValue / next.target).clamp(0.0, 1.0);
+            if (r > bestRatio) {
+              bestRatio = r;
+              highlightTrack = t;
+              highlightTier = next;
+            }
           }
-          if (_filter == 'COMPLETED') {
-            return t.tiers
-                .every((tier) => claimedSet.contains(tier.milestoneId));
-          }
-          return true;
+        }
+
+        final visibleTracks = tracks.where((t) {
+          if (_filter == 'ALL') return true;
+          return t.category == _filter;
         }).toList();
 
-        return Scaffold(
-          backgroundColor: c.canvas,
-          appBar: AppBar(
-            title: const Text('Thành tựu & Huy hiệu'),
-            centerTitle: false,
-            actions: [
-              Container(
-                margin: const EdgeInsets.only(right: 14, top: 10, bottom: 10),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: c.infoSoft,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.diamond_rounded, size: 15, color: c.info),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${wallet.gems}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: c.isDark
-                            ? const Color(0xFF93C5FD)
-                            : const Color(0xFF1D4ED8),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
+        return MagicalBackdrop(
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              foregroundColor: c.textPrimary,
+              elevation: 0,
+              centerTitle: true,
+              title: Text(
+                'Thành tựu',
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-            ],
-          ),
-          body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.all(18),
-              children: [
-                // Hero Progress Stage with Equipped Mascot
+              actions: [
                 Container(
-                  padding: const EdgeInsets.all(18),
+                  margin: const EdgeInsets.only(right: 14, top: 10, bottom: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: c.goldSoft,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: c.gold.withValues(alpha: 0.35)),
+                    color: c.infoSoft,
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: Row(
                     children: [
-                      ValueListenableBuilder<LearnerProfile>(
-                        valueListenable:
-                            LearnerProfileService.instance.profileNotifier,
-                        builder: (_, profile, __) => SpellieMascotWidget(
-                          kind: profile.mascotKind,
-                          pose: MascotPose.celebration,
-                          size: 76,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 9, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: c.surface,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.emoji_events_rounded,
-                                      size: 14, color: c.gold),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      _levelTitle,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: c.gold,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Đã đạt $achievedCount / $totalMilestones cột mốc',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: c.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              claimableCount > 0
-                                  ? 'Có $claimableCount mốc sẵn sàng nhận Kim cương!'
-                                  : 'Chuỗi: $_streakDays ngày • Hạng: ${_rankTier.label} ($_rankPoints RP)',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: claimableCount > 0
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: claimableCount > 0
-                                    ? c.success
-                                    : c.textMuted,
-                              ),
-                            ),
-                          ],
+                      Icon(Icons.diamond_rounded, size: 15, color: c.info),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${wallet.gems}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: c.isDark
+                              ? const Color(0xFF93C5FD)
+                              : const Color(0xFF1D4ED8),
+                          fontSize: 13,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 14),
+              ],
+            ),
+            body: SafeArea(
+              top: false,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                children: [
+                  // 1. Featured Highlight Card (Trophy + Active/Claimable Milestone)
+                  _buildFeaturedCard(
+                    c: c,
+                    achievedCount: achievedCount,
+                    totalMilestones: totalMilestones,
+                    claimableCount: claimableCount,
+                    track: highlightTrack ?? tracks.first,
+                    tier: highlightTier ?? tracks.first.tiers.first,
+                    claimedSet: claimedSet,
+                  ),
+                  const SizedBox(height: 14),
 
-                // Daily Quests entry card
-                GestureDetector(
-                  onTap: () {
-                    DailyQuestsWidget.showModal(
-                      context,
-                      todayXp: _todayXp,
-                      onQuestsUpdated: () => _loadMetrics(),
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.all(15),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: c.borderCard),
+                  // 2. Four Category Filter Tabs
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _filterPill(c, 'ALL', 'Tất cả'),
+                        const SizedBox(width: 8),
+                        _filterPill(c, 'STUDY', 'Học tập'),
+                        const SizedBox(width: 8),
+                        _filterPill(c, 'HABIT', 'Thói quen'),
+                        const SizedBox(width: 8),
+                        _filterPill(c, 'SPECIAL', 'Đặc biệt'),
+                      ],
                     ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 3. Two-Column Badge Grid
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      final cols = box.maxWidth < 300 ? 1 : 2;
+                      const spacing = 10.0;
+                      final itemWidth =
+                          (box.maxWidth - (cols - 1) * spacing) / cols;
+                      return Wrap(
+                        spacing: spacing,
+                        runSpacing: spacing,
+                        children: [
+                          for (final track in visibleTracks)
+                            SizedBox(
+                              width: itemWidth,
+                              child: _buildBadgeGridTile(
+                                c: c,
+                                track: track,
+                                claimedSet: claimedSet,
+                                wallet: wallet,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 4. Daily Quests & Chest Entry (existing core functionality)
+                  MagicalCard(
+                    radius: 19,
+                    onTap: () {
+                      DailyQuestsWidget.showModal(
+                        context,
+                        todayXp: _todayXp,
+                        onQuestsUpdated: _loadMetrics,
+                      );
+                    },
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 12),
                     child: Row(
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(10),
+                          padding: const EdgeInsets.all(9),
                           decoration: BoxDecoration(
                             color: c.goldSoft,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Icon(
-                            Icons.military_tech_rounded,
-                            color: c.gold,
-                            size: 22,
-                          ),
+                          child: Icon(Icons.military_tech_rounded,
+                              color: c.gold, size: 22),
                         ),
-                        const SizedBox(width: 14),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -630,89 +650,27 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
                               Text(
                                 'Nhiệm vụ hàng ngày & Rương thưởng',
                                 style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
                                   color: c.textPrimary,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 'Kiếm thêm Kim cương & Khiên Đóng Băng mỗi ngày',
-                                style:
-                                    TextStyle(fontSize: 12, color: c.textMuted),
+                                style: TextStyle(
+                                    fontSize: 11.5, color: c.textMuted),
                               ),
                             ],
                           ),
                         ),
-                        Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          size: 15,
-                          color: c.textSoft,
-                        ),
+                        Icon(Icons.chevron_right_rounded,
+                            size: 20, color: c.textSoft),
                       ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 18),
-
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const AppSectionHeader(title: 'Huy hiệu đa tầng (7 nhánh)'),
-                    Text(
-                      'Mốc IV mở Danh hiệu',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: c.gold,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-
-                // Filter Tabs
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _filterChip(c, 'ALL', 'Tất cả (${tracks.length})'),
-                      const SizedBox(width: 8),
-                      _filterChip(
-                          c, 'CLAIMABLE', 'Có thể nhận ($claimableCount)'),
-                      const SizedBox(width: 8),
-                      _filterChip(c, 'COMPLETED', 'Đã tối đa'),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                if (visibleTracks.isEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: c.borderCard),
-                    ),
-                    child: Center(
-                      child: Text(
-                        _filter == 'CLAIMABLE'
-                            ? 'Hiện chưa có mốc thưởng mới để nhận — tiếp tục luyện tập nhé!'
-                            : 'Bạn chưa hoàn tất hết 4 bậc của nhánh nào — hãy chinh phục dần từng bậc!',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 13, color: c.textMuted),
-                      ),
-                    ),
-                  )
-                else
-                  ...visibleTracks.map(
-                    (track) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _buildTrackCard(c, track, claimedSet),
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -720,35 +678,256 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
     );
   }
 
-  Widget _filterChip(AppSemanticColors c, String key, String label) {
-    final selected = _filter == key;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: selected ? Colors.white : c.textPrimary,
+  Widget _buildFeaturedCard({
+    required AppSemanticColors c,
+    required int achievedCount,
+    required int totalMilestones,
+    required int claimableCount,
+    required _AchievementTrack track,
+    required _AchievementTier tier,
+    required Set<String> claimedSet,
+  }) {
+    final canClaim = !claimedSet.contains(tier.milestoneId) &&
+        track.currentValue >= tier.target;
+    final overallRatio = totalMilestones > 0
+        ? (achievedCount / totalMilestones).clamp(0.0, 1.0)
+        : 0.0;
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: c.isDark
+              ? c.border
+              : const Color(0xFFF7CEE0).withValues(alpha: 0.9),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: c.isDark
+                ? Colors.black26
+                : c.primaryAction.withValues(alpha: 0.14),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(23),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Image.asset(
+                StudyArt.achievementHeroBg,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+              ),
+            ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: c.isDark
+                        ? [
+                            const Color(0xFF1E102F).withValues(alpha: 0.55),
+                            const Color(0xFF28163E).withValues(alpha: 0.78),
+                          ]
+                        : [
+                            Colors.transparent,
+                            const Color(0xFFFFECF6).withValues(alpha: 0.25),
+                          ],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 16, 16, 16),
+              child: Column(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Image.asset(
+                        StudyArt.achievementTrophy,
+                        width: 90,
+                        height: 90,
+                        fit: BoxFit.contain,
+                        excludeFromSemantics: true,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: canClaim
+                                    ? c.successSoft
+                                    : (c.isDark
+                                        ? c.surface
+                                        : Colors.white
+                                            .withValues(alpha: 0.92)),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Text(
+                                claimableCount > 0
+                                    ? 'Sẵn sàng nhận ($claimableCount)'
+                                    : 'Thành tựu nổi bật',
+                                style: TextStyle(
+                                  color:
+                                      canClaim ? c.success : c.accentStrong,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              _levelTitle,
+                              style: TextStyle(
+                                color: c.isDark
+                                    ? c.textPrimary
+                                    : const Color(0xFF2B1222),
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              canClaim
+                                  ? '${track.title} (${tier.tierLabel}) đã đạt mốc · +${tier.rewardGems} 💎'
+                                  : 'Chuỗi $_streakDays ngày · Đã đạt $achievedCount / $totalMilestones cột mốc',
+                              style: TextStyle(
+                                color: c.isDark
+                                    ? c.textMuted
+                                    : const Color(0xFF6B3E5A),
+                                fontSize: 12,
+                                height: 1.3,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: LinearProgressIndicator(
+                                      value: overallRatio,
+                                      minHeight: 7,
+                                      backgroundColor: c.isDark
+                                          ? c.surface
+                                          : Colors.white
+                                              .withValues(alpha: 0.85),
+                                      color: c.primaryAction,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '$achievedCount/$totalMilestones',
+                                  style: TextStyle(
+                                    color: c.isDark
+                                        ? c.textPrimary
+                                        : const Color(0xFF2B1222),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 16,
+                                  color: achievedCount > 0
+                                      ? c.success
+                                      : c.border,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (canClaim) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: c.success,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: _claimingId == tier.milestoneId
+                            ? null
+                            : () => _claimTier(tier),
+                        icon:
+                            const Icon(Icons.card_giftcard_rounded, size: 18),
+                        label: Text(_claimingId == tier.milestoneId
+                            ? 'Đang nhận...'
+                            : 'Nhận ngay ${track.title} (+${tier.rewardGems} 💎)'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
-      selected: selected,
-      selectedColor: c.primaryAction,
-      backgroundColor: c.surface,
-      side: BorderSide(color: selected ? c.primaryAction : c.border),
-      showCheckmark: false,
-      onSelected: (_) {
-        HapticService.selection();
-        setState(() => _filter = key);
-      },
     );
   }
 
-  Widget _buildTrackCard(
-    AppSemanticColors c,
-    _AchievementTrack track,
-    Set<String> claimedSet,
-  ) {
-    // Active focus tier = first unclaimed tier, or last tier if all claimed
+  Widget _filterPill(AppSemanticColors c, String key, String label) {
+    final active = _filter == key;
+    return GestureDetector(
+      onTap: () {
+        HapticService.selection();
+        setState(() => _filter = key);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+        decoration: BoxDecoration(
+          gradient: active
+              ? LinearGradient(colors: [c.primaryAction, c.accentStrong])
+              : null,
+          color: active
+              ? null
+              : (c.isDark
+                  ? c.surface.withValues(alpha: 0.88)
+                  : Colors.white.withValues(alpha: 0.92)),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: active
+                ? c.primaryAction
+                : (c.isDark
+                    ? c.border
+                    : const Color(0xFFF3D5E4).withValues(alpha: 0.85)),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: active ? Colors.white : c.textPrimary,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBadgeGridTile({
+    required AppSemanticColors c,
+    required _AchievementTrack track,
+    required Set<String> claimedSet,
+    required EconomyWallet wallet,
+  }) {
     final activeTier = track.tiers.firstWhere(
       (t) => !claimedSet.contains(t.milestoneId),
       orElse: () => track.tiers.last,
@@ -757,212 +936,292 @@ class _AchievementsScreenState extends State<AchievementsScreen> {
         track.tiers.every((t) => claimedSet.contains(t.milestoneId));
     final canClaimActive =
         !allClaimed && track.currentValue >= activeTier.target;
-    final progress = (track.currentValue / activeTier.target).clamp(0.0, 1.0);
     final claimedInTrack =
         track.tiers.where((t) => claimedSet.contains(t.milestoneId)).length;
+    final unlockedAny = claimedInTrack > 0 || canClaimActive;
+    final progress = (track.currentValue / activeTier.target).clamp(0.0, 1.0);
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: canClaimActive
-              ? c.success
-              : (allClaimed
-                  ? track.iconColor.withValues(alpha: 0.45)
-                  : c.borderCard),
-          width: canClaimActive ? 1.8 : 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return MagicalCard(
+      radius: 20,
+      tint: canClaimActive ? c.successSoft : null,
+      borderColor: canClaimActive ? c.success : null,
+      onTap: () => _openTrackDetailSheet(c, track, claimedSet, wallet),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      child: Stack(
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: claimedInTrack > 0 || canClaimActive
-                      ? track.iconColor.withValues(alpha: 0.14)
-                      : c.surfaceMuted,
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                child: Icon(
-                  track.icon,
-                  color: claimedInTrack > 0 || canClaimActive
-                      ? track.iconColor
-                      : c.textSoft,
-                  size: 26,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            track.title,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: c.textPrimary,
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: allClaimed ? c.goldSoft : c.accentSoft,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            allClaimed ? 'Hoàn hảo 4/4' : activeTier.tierLabel,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: allClaimed ? c.gold : c.accentStrong,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${track.descriptionPrefix}: Mục tiêu ${activeTier.target} ${track.unitLabel}',
-                      style: TextStyle(fontSize: 12, color: c.textMuted),
-                    ),
-                    if (activeTier.exclusiveTitleName != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        '🎁 Mốc này mở khóa Danh hiệu: "${activeTier.exclusiveTitleName}"',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: c.gold,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // 4-step tier progress pills
-          Row(
-            children: List.generate(track.tiers.length, (i) {
-              final t = track.tiers[i];
-              final claimed = claimedSet.contains(t.milestoneId);
-              final ready = !claimed && track.currentValue >= t.target;
-              return Expanded(
-                child: Container(
-                  margin: EdgeInsets.only(right: i < 3 ? 6 : 0),
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  decoration: BoxDecoration(
-                    color: claimed
-                        ? c.successSoft
-                        : (ready ? c.goldSoft : c.surfaceMuted),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: claimed
-                          ? c.success.withValues(alpha: 0.45)
-                          : (ready ? c.gold : c.borderSubtle),
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        '${t.target}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: claimed
-                              ? c.success
-                              : (ready ? c.gold : c.textMuted),
-                        ),
-                      ),
-                      Text(
-                        claimed ? '✓ +${t.rewardGems}' : '+${t.rewardGems}💎',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: claimed ? c.success : c.textSoft,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
-          ),
-          const SizedBox(height: 10),
-
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: allClaimed ? 1.0 : progress,
-                        minHeight: 6,
-                        backgroundColor: c.borderSoft,
-                        valueColor: AlwaysStoppedAnimation(
-                          allClaimed || canClaimActive
-                              ? c.success
-                              : track.iconColor,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      allClaimed
-                          ? 'Đã mở khóa & nhận đủ 4 bậc (${track.currentValue} ${track.unitLabel})'
-                          : '${track.currentValue} / ${activeTier.target} ${track.unitLabel}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: canClaimActive ? c.success : c.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (canClaimActive) ...[
-                const SizedBox(width: 12),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: c.success,
-                    foregroundColor: Colors.white,
+          Positioned(
+            top: 0,
+            right: 0,
+            child: canClaimActive
+                ? Container(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: c.success,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '+${activeTier.rewardGems}💎',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  )
+                : CircleAvatar(
+                    radius: 10,
+                    backgroundColor:
+                        unlockedAny ? c.success : c.surfaceMuted,
+                    child: Icon(
+                      unlockedAny
+                          ? Icons.check_rounded
+                          : Icons.lock_outline_rounded,
+                      size: 12,
+                      color: unlockedAny ? Colors.white : c.textSoft,
+                    ),
                   ),
-                  onPressed: _claimingId == activeTier.milestoneId
-                      ? null
-                      : () => _claimTier(activeTier),
-                  child: Text(
-                    _claimingId == activeTier.milestoneId
-                        ? '...'
-                        : 'Nhận +${activeTier.rewardGems} 💎',
-                    style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w800),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const SizedBox(height: 6),
+              Opacity(
+                opacity: unlockedAny ? 1.0 : 0.72,
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: track.iconColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Center(
+                    child: track.imageAsset != null
+                        ? Image.asset(
+                            track.imageAsset!,
+                            width: 42,
+                            height: 42,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => Icon(
+                              track.icon,
+                              size: 30,
+                              color: track.iconColor,
+                            ),
+                          )
+                        : Icon(track.icon, size: 30, color: track.iconColor),
                   ),
                 ),
-              ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                track.title,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                allClaimed
+                    ? 'Hoàn hảo 4/4 bậc'
+                    : '${track.currentValue}/${activeTier.target} ${track.unitLabel}',
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: canClaimActive ? c.success : c.textMuted,
+                  fontSize: 11.5,
+                  fontWeight:
+                      canClaimActive ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(5),
+                child: LinearProgressIndicator(
+                  value: allClaimed ? 1.0 : progress,
+                  minHeight: 5,
+                  backgroundColor: c.surfaceSoft,
+                  color: canClaimActive ? c.success : track.iconColor,
+                ),
+              ),
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  void _openTrackDetailSheet(
+    AppSemanticColors c,
+    _AchievementTrack track,
+    Set<String> claimedSet,
+    EconomyWallet wallet,
+  ) {
+    HapticService.selection();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: c.border,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  if (track.imageAsset != null)
+                    Image.asset(track.imageAsset!,
+                        width: 44, height: 44, fit: BoxFit.contain)
+                  else
+                    Icon(track.icon, color: track.iconColor, size: 36),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          track.title,
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          '${track.descriptionPrefix} · Hiện có ${track.currentValue} ${track.unitLabel}',
+                          style: TextStyle(color: c.textMuted, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              for (final tier in track.tiers) ...[
+                Builder(builder: (_) {
+                  final claimed = claimedSet.contains(tier.milestoneId);
+                  final canClaim =
+                      !claimed && track.currentValue >= tier.target;
+                  final hasTitle = tier.exclusiveTitleId != null &&
+                      wallet.ownedItems.contains(tier.exclusiveTitleId);
+                  final isEquipped = tier.exclusiveTitleName != null &&
+                      wallet.equippedTitle == tier.exclusiveTitleName;
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: claimed
+                          ? c.successSoft
+                          : (canClaim ? c.goldSoft : c.surfaceMuted),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: claimed
+                            ? c.success.withValues(alpha: 0.4)
+                            : (canClaim ? c.gold : c.borderSubtle),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${tier.tierLabel} · ${tier.target} ${track.unitLabel}',
+                                style: TextStyle(
+                                  color: c.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                tier.exclusiveTitleName != null
+                                    ? '+${tier.rewardGems} 💎 · Danh hiệu: "${tier.exclusiveTitleName}"'
+                                    : 'Thưởng +${tier.rewardGems} 💎',
+                                style: TextStyle(
+                                  color: c.textMuted,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (canClaim)
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: c.success,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(0, 34),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                            ),
+                            onPressed: _claimingId == tier.milestoneId
+                                ? null
+                                : () {
+                                    Navigator.pop(ctx);
+                                    _claimTier(tier);
+                                  },
+                            child: Text('Nhận +${tier.rewardGems}💎',
+                                style: const TextStyle(fontSize: 12)),
+                          )
+                        else if (claimed && hasTitle)
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 34),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                            ),
+                            onPressed: isEquipped
+                                ? null
+                                : () {
+                                    Navigator.pop(ctx);
+                                    _equipExclusiveTitle(
+                                      tier.exclusiveTitleId!,
+                                      tier.exclusiveTitleName!,
+                                      c,
+                                    );
+                                  },
+                            child: Text(
+                              isEquipped ? 'Đang đeo' : 'Trang bị',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          )
+                        else if (claimed)
+                          Icon(Icons.check_circle_rounded,
+                              color: c.success, size: 22)
+                        else
+                          Icon(Icons.lock_outline_rounded,
+                              color: c.textSoft, size: 20),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -977,17 +977,24 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
             duration: const Duration(milliseconds: 300),
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(20),
+              gradient: LinearGradient(
+                colors: [
+                  c.surface,
+                  c.isDark ? c.surfaceRaised : const Color(0xFFFFF8FA),
+                ],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+              borderRadius: BorderRadius.circular(26),
               border: Border.all(
                 color: _isFlipped ? c.borderHighlight : c.borderCard,
                 width: 1.5,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: c.isDark ? 0.25 : 0.04),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
+                  color: c.primaryAction.withValues(alpha: c.isDark ? 0.18 : 0.08),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
@@ -999,9 +1006,9 @@ class _CuratedStudySessionScreenState extends State<CuratedStudySessionScreen> {
                     item.term,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 32,
+                      fontSize: 33,
                       fontWeight: FontWeight.w800,
-                      color: c.textPrimary,
+                      color: c.primaryAction,
                       letterSpacing: -0.5,
                     ),
                   ),

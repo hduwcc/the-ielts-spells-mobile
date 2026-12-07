@@ -17,13 +17,17 @@ import 'package:the_ielts_spells_mobile/core/network/api_client.dart';
 import 'package:the_ielts_spells_mobile/core/services/audio_service.dart';
 import 'package:the_ielts_spells_mobile/core/services/auth_service.dart';
 import 'package:the_ielts_spells_mobile/core/theme/app_theme.dart';
+import 'package:the_ielts_spells_mobile/features/achievements/presentation/achievements_screen.dart';
 import 'package:the_ielts_spells_mobile/features/ai_mentor/presentation/ai_mentor_screen.dart';
 import 'package:the_ielts_spells_mobile/features/analytics/presentation/analytics_screen.dart';
+import 'package:the_ielts_spells_mobile/features/analytics/presentation/study_stats_screen.dart';
+import 'package:the_ielts_spells_mobile/features/habit_streak/presentation/streak_detail_screen.dart';
 import 'package:the_ielts_spells_mobile/features/bilingual_stories/data/bilingual_story_repository.dart';
 import 'package:the_ielts_spells_mobile/features/bilingual_stories/presentation/story_library_screen.dart';
 import 'package:the_ielts_spells_mobile/features/friends/presentation/friends_screen.dart';
 import 'package:the_ielts_spells_mobile/features/gamification/presentation/spells_shop_screen.dart';
 import 'package:the_ielts_spells_mobile/features/gamification/services/economy_service.dart';
+import 'package:the_ielts_spells_mobile/features/gamification/services/xp_service.dart';
 import 'package:the_ielts_spells_mobile/features/home/presentation/home_screen.dart';
 import 'package:the_ielts_spells_mobile/features/home/presentation/practice_hub_screen.dart';
 import 'package:the_ielts_spells_mobile/features/leaderboard/presentation/leaderboard_screen.dart';
@@ -173,16 +177,21 @@ void main() {
     });
   }
 
-  testWidgets('home exposes all four practice entries in first viewport',
+  testWidgets('home exposes quick practice entries and hero cards',
       (tester) async {
     await pump(tester, const HomeScreen());
+    expect(find.text('The IELTS Spells').hitTestable(), findsOneWidget);
+    expect(find.text('Chuỗi học tập').hitTestable(), findsOneWidget);
+    expect(find.text('Tiến độ IELTS').hitTestable(), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Học nhanh'), 180,
+        scrollable: find.byType(Scrollable).first);
     for (final label in [
-      'Quick Speaking',
       'Từ vựng & SRS',
+      'Truyện song ngữ',
+      'Quick Speaking',
       'Mini-games',
-      'Đấu trường 1v1'
     ]) {
-      expect(find.text(label).hitTestable(), findsOneWidget);
+      expect(find.text(label), findsOneWidget);
     }
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -222,17 +231,14 @@ void main() {
       (tester) async {
     await ThemeService.instance.setThemeMode(ThemeMode.light);
     await pump(tester, const HomeScreen());
-    expect(find.text('The IELTS Spells'), findsNothing);
-    expect(find.textContaining('Học mỗi ngày'), findsNothing);
-    expect(find.text('3 việc nhỏ mỗi ngày'), findsOneWidget);
-    final tasksRect =
-        tester.getRect(find.byKey(const ValueKey('daily-tasks-panel')));
-    final streakRect =
-        tester.getRect(find.byKey(const ValueKey('daily-streak-panel')));
-    expect(tasksRect.top, streakRect.top);
-    expect(tasksRect.bottom, streakRect.bottom);
+    expect(find.text('The IELTS Spells'), findsOneWidget);
+    expect(
+        find.text('Hoàn thành 3 nhiệm vụ duy trì chuỗi học tập!'),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('daily-tasks-panel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('daily-streak-panel')), findsOneWidget);
     expect(find.byType(Switch), findsOneWidget);
-    expect(find.text('Chuỗi học tập'), findsNothing);
+    expect(find.text('Chuỗi học tập'), findsOneWidget);
     expect(find.byTooltip('Chuyển sang giao diện tối'), findsOneWidget);
     await tester.tap(find.byTooltip('Chuyển sang giao diện tối'));
     await tester.pumpAndSettle();
@@ -329,6 +335,9 @@ void main() {
     'practice': const PracticeHubScreen(),
     'shop': const SpellsShopScreen(),
     'progress': const AnalyticsScreen(),
+    'stats': const StudyStatsScreen(),
+    'streak': const StreakDetailScreen(),
+    'achievements': const AchievementsScreen(),
     'profile': const ProfileScreen(),
     'friends': const FriendsScreen(),
     'rank': const LeaderboardScreen(),
@@ -341,7 +350,7 @@ void main() {
       testWidgets(
           '${screen.key} redesign ${large ? '320px dark 200%' : '390px light'}',
           (tester) async {
-        if (['stories', 'progress', 'mentor'].contains(screen.key)) {
+        if (['stories', 'progress', 'mentor', 'stats'].contains(screen.key)) {
           await tester
               .runAsync(() => BilingualStoryRepository.instance.loadStories());
         }
@@ -418,6 +427,8 @@ void main() {
     final adapter = _RankAdapter();
     ApiClient.testingDio.httpClientAdapter = adapter;
     await pump(tester, const LeaderboardScreen());
+    await tester.tap(find.text('Đấu trường 1v1'));
+    await tester.pumpAndSettle();
     expect(find.text('#1 · 900 RP'), findsOneWidget);
     expect(find.text('#2 · 600 RP'), findsOneWidget);
     expect(find.text('#3 · 120 RP'), findsOneWidget);
@@ -444,12 +455,55 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Mục tiêu'), 220,
         scrollable: find.byType(Scrollable).first);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -140));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Mục tiêu'));
     await tester.pumpAndSettle();
     expect(find.text('Mục tiêu hôm nay'), findsOneWidget);
-    expect(find.textContaining('Đã hoàn thành 0/3'), findsWidgets);
+    expect(find.textContaining('Đã hoàn thành: 0/3'), findsWidgets);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+  });
+
+  test('weekly streak challenge claims +30 gems and +1 shield once per week',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    await EconomyService.instance.loadWallet(syncRemote: false);
+    final beforeGems = EconomyService.instance.current.gems;
+    final beforeShields = EconomyService.instance.current.freezeShields;
+
+    final first = await EconomyService.instance.claimWeeklyChallengeReward();
+    expect(first['alreadyClaimed'], false);
+    expect(first['awardedGems'], 30);
+    expect(first['awardedShield'], true);
+    expect(EconomyService.instance.current.gems, beforeGems + 30);
+    expect(EconomyService.instance.current.freezeShields, beforeShields + 1);
+
+    final second = await EconomyService.instance.claimWeeklyChallengeReward();
+    expect(second['alreadyClaimed'], true);
+    expect(second['awardedGems'], 0);
+  });
+
+  test('XpService computes 50 levels and awards level-up gifts once per level',
+      () async {
+    SharedPreferences.setMockInitialValues({'student_total_xp': 320});
+    await EconomyService.instance.loadWallet(syncRemote: false);
+    final beforeGems = EconomyService.instance.current.gems;
+
+    final state = await XpService.instance.loadFromStorage();
+    expect(XpService.levels.length, 50);
+    expect(XpService.levels.last.level, 50);
+    expect(state.currentLevel.level, 3);
+    expect(state.unclaimedLevelGifts.map((e) => e.level), [2, 3]);
+
+    final lv2 = await XpService.instance.claimLevelGift(2);
+    expect(lv2['alreadyClaimed'], false);
+    expect(lv2['awardedGems'], 20);
+    expect(EconomyService.instance.current.gems, beforeGems + 20);
+    expect(EconomyService.instance.current.arenaHints, greaterThanOrEqualTo(1));
+
+    final lv2Again = await XpService.instance.claimLevelGift(2);
+    expect(lv2Again['alreadyClaimed'], true);
   });
 }

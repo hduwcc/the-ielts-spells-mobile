@@ -4,6 +4,7 @@ import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_ui_kit.dart';
+import '../../../core/widgets/illustrated_surface.dart';
 import '../../dictionary/presentation/widgets/quick_lookup_sheet.dart';
 import '../models/curated_vocab_models.dart';
 import 'curated_deck_detail_screen.dart';
@@ -37,6 +38,9 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   bool _isPersonalStudyMode = false;
   int _studyIndex = 0;
   bool _isStudyCardFlipped = false;
+  String _studyFilter = 'ALL'; // ALL, REVIEW, NEW, MASTERED
+  bool _showMeaningDirectly = true;
+  final Set<String> _starredCardIds = {};
 
   // Overall metrics
   int _totalWordsCount = 0;
@@ -159,23 +163,25 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
     }
 
     final c = AppColors.of(context);
-    return Scaffold(
-      backgroundColor: c.canvas,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeaderWithMetrics(),
-            _buildTabNav(),
-            Expanded(
-              child: _isLoading
-                  ? Center(
-                      child: CircularProgressIndicator(color: c.accentStrong),
-                    )
-                  : _activeTab == 1
-                      ? _buildCuratedVocabTab()
-                      : _buildPersonalNotebookTab(),
-            ),
-          ],
+    return MagicalBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _buildHeaderWithMetrics(),
+              _buildTabNav(),
+              Expanded(
+                child: _isLoading
+                    ? Center(
+                        child: CircularProgressIndicator(color: c.accentStrong),
+                      )
+                    : _activeTab == 1
+                        ? _buildCuratedVocabTab()
+                        : _buildPersonalNotebookTab(),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -187,7 +193,7 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   Widget _buildHeaderWithMetrics() {
     final c = AppColors.of(context);
     return Container(
-      color: c.surface,
+      color: c.surface.withValues(alpha: c.isDark ? 0.72 : 0.78),
       padding: const EdgeInsets.fromLTRB(12, 10, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -827,10 +833,17 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                     ),
                     onPressed: () {
                       HapticService.selection();
+                      final hasDue = _personalCards.any((card) {
+                        final st = (card['masteryStatus'] ?? 'NOT_LEARNED')
+                            .toString()
+                            .toUpperCase();
+                        return st == 'FAMILIAR' || st == 'NOT_LEARNED';
+                      });
                       setState(() {
                         _isPersonalStudyMode = true;
+                        _studyFilter = hasDue ? 'REVIEW' : 'ALL';
                         _studyIndex = 0;
-                        _isStudyCardFlipped = false;
+                        _isStudyCardFlipped = _showMeaningDirectly;
                       });
                     },
                     icon: const Icon(Icons.style_rounded, size: 18),
@@ -1021,250 +1034,866 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   // ==========================================
   // 5. PERSONAL STUDY MODE (FLASHCARD SRS)
   // ==========================================
-  Widget _buildPersonalStudyModeScreen() {
-    final c = AppColors.of(context);
-    if (_personalCards.isEmpty || _studyIndex >= _personalCards.length) {
-      return Scaffold(
-        backgroundColor: c.canvas,
-        appBar: AppBar(title: const Text('Hoàn thành ôn tập')),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.check_circle_rounded, color: c.success, size: 64),
-                const SizedBox(height: 16),
-                Text(
-                  'Bạn đã ôn hết các từ trong sổ cá nhân!',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: c.textPrimary),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: c.primaryAction,
-                    foregroundColor: Colors.white,
+  List<Map<String, dynamic>> get _filteredStudyCards {
+    return _personalCards.where((card) {
+      final st =
+          (card['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
+      switch (_studyFilter) {
+        case 'REVIEW':
+          return st == 'FAMILIAR' || st == 'NOT_LEARNED';
+        case 'NEW':
+          return st == 'NOT_LEARNED';
+        case 'MASTERED':
+          return st == 'MASTERED';
+        case 'ALL':
+        default:
+          return true;
+      }
+    }).toList();
+  }
+
+  void _showStudySettingsSheet() {
+    HapticService.selection();
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final c = AppColors.of(ctx);
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Tùy chỉnh Flashcard SRS',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: c.textPrimary,
+                    ),
                   ),
-                  onPressed: () {
-                    setState(() => _isPersonalStudyMode = false);
-                    _loadAllData();
-                  },
-                  child: const Text('Quay lại sổ từ'),
+                  const SizedBox(height: 12),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: _showMeaningDirectly,
+                    activeTrackColor: c.primaryAction,
+                    title: Text(
+                      'Hiển thị nghĩa & ví dụ ngay',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Tắt để ẩn nghĩa và chạm thẻ để lật mặt sau',
+                      style: TextStyle(fontSize: 12, color: c.textMuted),
+                    ),
+                    onChanged: (val) {
+                      setSheetState(() {});
+                      setState(() {
+                        _showMeaningDirectly = val;
+                        _isStudyCardFlipped = val;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        setState(() {
+                          _studyFilter = 'ALL';
+                          _studyIndex = 0;
+                          _isStudyCardFlipped = _showMeaningDirectly;
+                        });
+                      },
+                      icon: const Icon(Icons.restart_alt_rounded),
+                      label: const Text('Học lại từ đầu danh sách'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showSrsStatsSheet() {
+    HapticService.selection();
+    final reviewCount = _personalCards.where((c) {
+      final st = (c['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
+      return st == 'FAMILIAR' || st == 'NOT_LEARNED';
+    }).length;
+    final newCount = _personalCards.where((c) {
+      final st = (c['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
+      return st == 'NOT_LEARNED';
+    }).length;
+    final masteredCount = _personalCards.where((c) {
+      final st = (c['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
+      return st == 'MASTERED';
+    }).length;
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        final c = AppColors.of(ctx);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Thống kê Sổ từ SRS',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                AppStatStrip(
+                  items: [
+                    AppStatItem(
+                      label: 'Cần ôn tập',
+                      value: '$reviewCount',
+                      accent: c.primaryAction,
+                    ),
+                    AppStatItem(
+                      label: 'Học mới',
+                      value: '$newCount',
+                      accent: c.warning,
+                    ),
+                    AppStatItem(
+                      label: 'Đã thuộc',
+                      value: '$masteredCount',
+                      accent: c.success,
+                    ),
+                  ],
                 ),
               ],
             ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPersonalStudyModeScreen() {
+    final c = AppColors.of(context);
+    final reviewCount = _personalCards.where((card) {
+      final st =
+          (card['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
+      return st == 'FAMILIAR' || st == 'NOT_LEARNED';
+    }).length;
+    final newCount = _personalCards.where((card) {
+      final st =
+          (card['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
+      return st == 'NOT_LEARNED';
+    }).length;
+    final masteredCount = _personalCards.where((card) {
+      final st =
+          (card['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
+      return st == 'MASTERED';
+    }).length;
+    final studyList = _filteredStudyCards;
+
+    Widget buildFilterBar() => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _buildStudyFilterChip(
+                  c: c,
+                  keyId: 'REVIEW',
+                  label: 'Ôn tập ($reviewCount)',
+                ),
+                const SizedBox(width: 8),
+                _buildStudyFilterChip(
+                  c: c,
+                  keyId: 'NEW',
+                  label: 'Học mới ($newCount)',
+                ),
+                const SizedBox(width: 8),
+                _buildStudyFilterChip(
+                  c: c,
+                  keyId: 'MASTERED',
+                  label: 'Đã thuộc ($masteredCount)',
+                ),
+              ],
+            ),
+          ),
+        );
+
+    if (studyList.isEmpty || _studyIndex >= studyList.length) {
+      return MagicalBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            centerTitle: true,
+            title: const Text('Flashcard SRS'),
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+              onPressed: () => setState(() => _isPersonalStudyMode = false),
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Cài đặt thẻ',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: _showStudySettingsSheet,
+              ),
+              IconButton(
+                tooltip: 'Thống kê',
+                icon: const Icon(Icons.bar_chart_rounded),
+                onPressed: _showSrsStatsSheet,
+              ),
+            ],
+          ),
+          body: Column(
+            children: [
+              buildFilterBar(),
+              Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.check_circle_rounded,
+                            color: c.success, size: 64),
+                        const SizedBox(height: 16),
+                        Text(
+                          _personalCards.isEmpty
+                              ? 'Sổ từ cá nhân hiện chưa có thẻ nào'
+                              : 'Bạn đã ôn hết các từ trong mục này!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary),
+                        ),
+                        const SizedBox(height: 20),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            if (_studyFilter != 'ALL')
+                              OutlinedButton(
+                                onPressed: () => setState(() {
+                                  _studyFilter = 'ALL';
+                                  _studyIndex = 0;
+                                  _isStudyCardFlipped = _showMeaningDirectly;
+                                }),
+                                child: const Text('Xem tất cả thẻ'),
+                              ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: c.primaryAction,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: () {
+                                setState(() => _isPersonalStudyMode = false);
+                                _loadAllData();
+                              },
+                              child: const Text('Quay lại sổ từ'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
     }
 
-    final card = _personalCards[_studyIndex];
-    final term = card['term'] ?? '';
-    final meaning = card['meaning'] ?? '';
-    final exampleEn = card['exampleSentence'] ?? '';
-    final pos = card['partOfSpeech'] ?? '';
+    final card = studyList[_studyIndex];
+    final cardId = (card['id'] ?? '').toString();
+    final term = (card['term'] ?? '').toString();
+    final phonetic = (card['phonetic'] ?? '').toString();
+    final meaning = (card['meaning'] ?? '').toString();
+    final exampleEn = (card['exampleSentence'] ?? '').toString();
+    final pos = (card['partOfSpeech'] ?? '').toString();
+    final isStarred = _starredCardIds.contains(cardId);
+    final showBack = _showMeaningDirectly || _isStudyCardFlipped;
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(
-        title: Text('Ôn tập ${_studyIndex + 1}/${_personalCards.length}'),
-        leading: IconButton(
-          icon: const Icon(Icons.close_rounded),
-          onPressed: () => setState(() => _isPersonalStudyMode = false),
+    return MagicalBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          centerTitle: true,
+          title: const Text('Flashcard SRS'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+            onPressed: () => setState(() => _isPersonalStudyMode = false),
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Cài đặt thẻ',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: _showStudySettingsSheet,
+            ),
+            IconButton(
+              tooltip: 'Thống kê',
+              icon: const Icon(Icons.bar_chart_rounded),
+              onPressed: _showSrsStatsSheet,
+            ),
+          ],
         ),
-      ),
-      body: Column(
-        children: [
-          Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-              child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                      value: (_studyIndex + 1) / _personalCards.length,
-                      minHeight: 6,
-                      backgroundColor: c.borderSubtle,
-                      color: c.primaryAction))),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: GestureDetector(
-                onTap: () {
-                  HapticService.selection();
-                  AudioService.playCardFlip();
-                  setState(() => _isStudyCardFlipped = !_isStudyCardFlipped);
-                },
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                        colors: [c.surface, c.surfaceRaised],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter),
-                    borderRadius: BorderRadius.circular(28),
-                    border: Border.all(color: c.borderCard),
+        body: Column(
+          children: [
+            buildFilterBar(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
+              child: Column(
+                children: [
+                  Text(
+                    '${_studyIndex + 1} / ${studyList.length}',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: c.textPrimary,
+                    ),
                   ),
-                  child: Center(
-                    child: SingleChildScrollView(
-                        child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (!_isStudyCardFlipped) ...[
-                          Text(
-                            term,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 32,
-                              fontWeight: FontWeight.w800,
-                              color: c.textPrimary,
-                            ),
-                          ),
-                          if (pos.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              '[$pos]',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: c.textMuted,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 24),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: c.accentSoft,
-                              foregroundColor: c.accentStrong,
-                              elevation: 0,
-                            ),
-                            onPressed: () => AudioService.speak(term),
-                            icon: const Icon(Icons.volume_up_rounded, size: 20),
-                            label: const Text('Phát âm'),
-                          ),
-                          const SizedBox(height: 30),
-                          Text(
-                            'Chạm để lật xem nghĩa',
-                            style: TextStyle(fontSize: 13, color: c.textSoft),
-                          ),
-                        ] else ...[
-                          Text(
-                            term,
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: c.textSoft,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            meaning,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                              color: c.accentStrong,
-                            ),
-                          ),
-                          if (exampleEn.isNotEmpty) ...[
-                            const SizedBox(height: 20),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: c.canvas,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: c.borderCard),
-                              ),
-                              child: Text(
-                                exampleEn,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontStyle: FontStyle.italic,
-                                  color: c.textPrimary,
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: (_studyIndex + 1) / studyList.length,
+                      minHeight: 6,
+                      backgroundColor:
+                          c.surface.withValues(alpha: c.isDark ? 0.35 : 0.7),
+                      color: c.primaryAction,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(22, 8, 22, 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.bottomCenter,
+                        children: [
+                          Positioned(
+                            bottom: -82,
+                            left: -6,
+                            right: -6,
+                            child: IgnorePointer(
+                              child: Opacity(
+                                opacity: c.isDark ? 0.65 : 1.0,
+                                child: Image.asset(
+                                  StudyArt.flashcardBookBase,
+                                  height: 102,
+                                  fit: BoxFit.contain,
+                                  excludeFromSemantics: true,
                                 ),
                               ),
                             ),
-                          ],
-                        ],
+                          ),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: 236,
+                              maxHeight: 332,
+                            ),
+                            child: GestureDetector(
+                          onTap: () {
+                            HapticService.selection();
+                            AudioService.playCardFlip();
+                            setState(() {
+                              if (_showMeaningDirectly) {
+                                _showMeaningDirectly = false;
+                                _isStudyCardFlipped = false;
+                              } else {
+                                _isStudyCardFlipped = !_isStudyCardFlipped;
+                              }
+                            });
+                          },
+                          child: Container(
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  c.isDark
+                                      ? c.surface.withValues(alpha: 0.94)
+                                      : const Color(0xFFFFFEFC)
+                                          .withValues(alpha: 0.97),
+                                  c.isDark
+                                      ? c.surfaceRaised.withValues(alpha: 0.92)
+                                      : const Color(0xFFFFF7FA)
+                                          .withValues(alpha: 0.96),
+                                ],
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                              ),
+                              borderRadius: BorderRadius.circular(26),
+                              border: Border.all(
+                                color: c.isDark
+                                    ? c.border
+                                    : Colors.white.withValues(alpha: 0.98),
+                                width: 2,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: c.isDark
+                                      ? Colors.black45
+                                      : c.primaryAction.withValues(alpha: .15),
+                                  blurRadius: 26,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(7),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        borderRadius:
+                                            BorderRadius.circular(20),
+                                        border: Border.all(
+                                          color: c.borderSubtle.withValues(
+                                              alpha: c.isDark ? 0.6 : 0.92),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 8,
+                                  right: 8,
+                                  child: IconButton(
+                                    tooltip: isStarred
+                                        ? 'Bỏ đánh dấu'
+                                        : 'Đánh dấu từ',
+                                    onPressed: () {
+                                      HapticService.light();
+                                      setState(() {
+                                        if (isStarred) {
+                                          _starredCardIds.remove(cardId);
+                                        } else {
+                                          _starredCardIds.add(cardId);
+                                        }
+                                      });
+                                    },
+                                    icon: Icon(
+                                      isStarred
+                                          ? Icons.star_rounded
+                                          : Icons.star_outline_rounded,
+                                      color: const Color(0xFFF5B727),
+                                      size: 24,
+                                    ),
+                                  ),
+                                ),
+                                Center(
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        18, 22, 18, 18),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          term,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 31,
+                                            fontWeight: FontWeight.w800,
+                                            color: c.primaryAction,
+                                            letterSpacing: -0.6,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (phonetic.isNotEmpty) ...[
+                                              Text(
+                                                phonetic,
+                                                style: TextStyle(
+                                                  fontSize: 15,
+                                                  color: c.textMuted,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                            ],
+                                            InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(18),
+                                              onTap: () {
+                                                HapticService.light();
+                                                AudioService.speak(term);
+                                              },
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.all(5),
+                                                decoration: BoxDecoration(
+                                                  color: c.accentSoft,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                                child: Icon(
+                                                    Icons.volume_up_rounded,
+                                                    size: 18,
+                                                    color: c.primaryAction),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        if (pos.isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 12, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: c.accentSoft
+                                                  .withValues(alpha: 0.78),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                            ),
+                                            child: Text(
+                                              pos.endsWith('.') ? pos : '$pos.',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: c.primaryAction,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                        const SizedBox(height: 10),
+                                        if (showBack) ...[
+                                          Text(
+                                            meaning,
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 16.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: c.textPrimary,
+                                              height: 1.32,
+                                            ),
+                                          ),
+                                          if (exampleEn.isNotEmpty) ...[
+                                            const SizedBox(height: 14),
+                                            Container(
+                                              width: double.infinity,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 12,
+                                                      vertical: 11),
+                                              decoration: BoxDecoration(
+                                                color: c.isDark
+                                                    ? c.surfaceSoft
+                                                        .withValues(alpha: 0.5)
+                                                    : const Color(0xFFFCEEF5),
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                                border: Border.all(
+                                                    color: c.isDark
+                                                        ? c.borderSubtle
+                                                        : const Color(
+                                                            0xFFF7DCEB)),
+                                              ),
+                                              child: _buildHighlightedExample(
+                                                  c, exampleEn, term),
+                                            ),
+                                          ],
+                                        ] else ...[
+                                          const SizedBox(height: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 14, vertical: 7),
+                                            decoration: BoxDecoration(
+                                              color: c.surfaceSoft,
+                                              borderRadius:
+                                                  BorderRadius.circular(18),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(Icons.touch_app_outlined,
+                                                    size: 15,
+                                                    color: c.accentStrong),
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  'Chạm vào thẻ để xem nghĩa',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: c.accentStrong,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                       ],
-                    )),
-                  ),
+                    ),
+                    const SizedBox(height: 82),
+                  ],
                 ),
               ),
             ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _buildSrsRatingButton(
+                        c: c,
+                        icon: Icons.close_rounded,
+                        title: 'Học lại',
+                        intervalHint: '(< 1 ngày)',
+                        bg: c.isDark
+                            ? c.errorSoft
+                            : const Color(0xFFFFF4F6).withValues(alpha: 0.94),
+                        ink: c.error,
+                        onTap: () async {
+                          HapticService.selection();
+                          await ApiClient.updatePersonalVocabularyMastery(
+                            cardId: card['id'],
+                            masteryStatus: 'NOT_LEARNED',
+                          );
+                          _nextStudyCard();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildSrsRatingButton(
+                        c: c,
+                        icon: Icons.waves_rounded,
+                        title: 'Khá',
+                        intervalHint: '(1 ngày)',
+                        bg: c.isDark
+                            ? c.warningSoft
+                            : const Color(0xFFFFF8EE).withValues(alpha: 0.94),
+                        ink: c.warning,
+                        customSymbol: '~',
+                        onTap: () async {
+                          HapticService.selection();
+                          await ApiClient.updatePersonalVocabularyMastery(
+                            cardId: card['id'],
+                            masteryStatus: 'FAMILIAR',
+                          );
+                          _nextStudyCard();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildSrsRatingButton(
+                        c: c,
+                        icon: Icons.check_rounded,
+                        title: 'Tốt',
+                        intervalHint: '(3 ngày)',
+                        bg: c.isDark
+                            ? c.successSoft
+                            : const Color(0xFFF0FAF5).withValues(alpha: 0.94),
+                        ink: c.success,
+                        onTap: () async {
+                          HapticService.selection();
+                          AudioService.playSuccess();
+                          await ApiClient.updatePersonalVocabularyMastery(
+                            cardId: card['id'],
+                            masteryStatus: 'MASTERED',
+                          );
+                          _nextStudyCard();
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStudyFilterChip({
+    required AppSemanticColors c,
+    required String keyId,
+    required String label,
+  }) {
+    final selected = _studyFilter == keyId;
+    return GestureDetector(
+      onTap: () {
+        HapticService.selection();
+        setState(() {
+          _studyFilter = selected ? 'ALL' : keyId;
+          _studyIndex = 0;
+          _isStudyCardFlipped = _showMeaningDirectly;
+        });
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? c.primaryAction : c.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? c.primaryAction : c.border,
           ),
-          AppBottomActionDock(
-            child: Row(
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.white : c.textPrimary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHighlightedExample(
+      AppSemanticColors c, String sentence, String term) {
+    final lowerSentence = sentence.toLowerCase();
+    final lowerTerm = term.trim().toLowerCase();
+    final idx = lowerTerm.isEmpty ? -1 : lowerSentence.indexOf(lowerTerm);
+    if (idx < 0) {
+      return Text(
+        sentence,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 14,
+          color: c.textPrimary,
+          height: 1.45,
+        ),
+      );
+    }
+    return Text.rich(
+      TextSpan(
+        style: TextStyle(fontSize: 14, color: c.textPrimary, height: 1.45),
+        children: [
+          TextSpan(text: sentence.substring(0, idx)),
+          TextSpan(
+            text: sentence.substring(idx, idx + lowerTerm.length),
+            style: TextStyle(
+              color: c.primaryAction,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          TextSpan(text: sentence.substring(idx + lowerTerm.length)),
+        ],
+      ),
+      textAlign: TextAlign.center,
+    );
+  }
+
+  Widget _buildSrsRatingButton({
+    required AppSemanticColors c,
+    required IconData icon,
+    required String title,
+    required String intervalHint,
+    required Color bg,
+    required Color ink,
+    String? customSymbol,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: c.isDark
+              ? ink.withValues(alpha: .28)
+              : Colors.white.withValues(alpha: 0.96),
+          width: 1.5,
+        ),
+        boxShadow: c.isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: c.primaryAction.withValues(alpha: 0.08),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      side: BorderSide(color: c.error),
-                      foregroundColor: c.error,
-                    ),
-                    onPressed: () async {
-                      HapticService.selection();
-                      await ApiClient.updatePersonalVocabularyMastery(
-                        cardId: card['id'],
-                        masteryStatus: 'NOT_LEARNED',
-                      );
-                      _nextStudyCard();
-                    },
-                    child: const Text('Quên',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
+                customSymbol != null
+                    ? SizedBox(
+                        height: 22,
+                        child: Center(
+                          child: Text(
+                            customSymbol,
+                            style: TextStyle(
+                              fontSize: 22,
+                              height: 1.0,
+                              fontWeight: FontWeight.w800,
+                              color: ink,
+                            ),
+                          ),
+                        ),
+                      )
+                    : Icon(icon, color: ink, size: 22),
+                const SizedBox(height: 3),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: c.textPrimary,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      side: BorderSide(color: c.warning),
-                      foregroundColor: c.warning,
-                    ),
-                    onPressed: () async {
-                      HapticService.selection();
-                      await ApiClient.updatePersonalVocabularyMastery(
-                        cardId: card['id'],
-                        masteryStatus: 'FAMILIAR',
-                      );
-                      _nextStudyCard();
-                    },
-                    child: const Text('Nhớ sơ sơ',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      backgroundColor: c.success,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () async {
-                      HapticService.selection();
-                      AudioService.playSuccess();
-                      await ApiClient.updatePersonalVocabularyMastery(
-                        cardId: card['id'],
-                        masteryStatus: 'MASTERED',
-                      );
-                      _nextStudyCard();
-                    },
-                    child: const Text('Đã thuộc',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                  intervalHint,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: c.textMuted,
                   ),
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1272,7 +1901,7 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   void _nextStudyCard() {
     setState(() {
       _studyIndex++;
-      _isStudyCardFlipped = false;
+      _isStudyCardFlipped = _showMeaningDirectly;
     });
   }
 }

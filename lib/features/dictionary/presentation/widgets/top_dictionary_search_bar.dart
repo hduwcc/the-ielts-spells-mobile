@@ -120,16 +120,16 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
                   onChanged: _onChanged,
                   onSubmitted: _submitQuery,
                   textInputAction: TextInputAction.search,
-                  style: TextStyle(fontSize: 14, color: c.textPrimary),
+                  style: TextStyle(fontSize: 13.5, color: c.textPrimary),
                   decoration: InputDecoration(
-                    hintText: 'Tra từ hoặc gõ câu để dịch...',
-                    hintStyle: TextStyle(fontSize: 13.5, color: c.textMuted),
+                    hintText: 'Tra từ, dịch câu, tìm bài luyện tập...',
+                    hintStyle: TextStyle(fontSize: 12.5, color: c.textSoft),
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
                     filled: false,
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 9),
                   ),
                 ),
               ),
@@ -143,45 +143,37 @@ class _TopDictionarySearchBarState extends State<TopDictionarySearchBar> {
                   },
                 ),
               Padding(
-                padding: const EdgeInsets.only(right: 5),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(22),
-                  onTap: () {
-                    HapticService.selection();
-                    _focusNode.unfocus();
-                    final pendingText = _controller.text.trim();
-                    setState(() => _suggestions = const []);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => DictionaryScreen(
-                          initialTab: 1,
-                          initialTranslateText: pendingText.isNotEmpty ? pendingText : null,
-                          autoTranslate: pendingText.isNotEmpty,
-                        ),
-                      ),
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: c.accentSoft,
-                      borderRadius: BorderRadius.circular(22),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.translate_rounded, size: 14, color: c.accentStrong),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Dịch',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: c.accentStrong,
+                padding: const EdgeInsets.only(right: 6),
+                child: Tooltip(
+                  message: 'Dịch câu nhanh',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () {
+                      HapticService.selection();
+                      _focusNode.unfocus();
+                      final pendingText = _controller.text.trim();
+                      setState(() => _suggestions = const []);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => DictionaryScreen(
+                            initialTab: 1,
+                            initialTranslateText:
+                                pendingText.isNotEmpty ? pendingText : null,
+                            autoTranslate: pendingText.isNotEmpty,
                           ),
                         ),
-                      ],
+                      );
+                    },
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: c.surfaceSoft.withValues(alpha: 0.75),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(Icons.translate_rounded,
+                          size: 17, color: c.accentStrong),
                     ),
                   ),
                 ),

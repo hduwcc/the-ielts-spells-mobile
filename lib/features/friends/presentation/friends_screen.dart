@@ -201,59 +201,129 @@ class _FriendsScreenState extends State<FriendsScreen>
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(
-        backgroundColor: c.surface,
-        foregroundColor: c.textPrimary,
-        title: const Text('Bạn bè'),
-        actions: [
-          IconButton(
-            tooltip: 'Làm mới',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: _loadData,
+    return MagicalBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          foregroundColor: c.textPrimary,
+          elevation: 0,
+          title: const Text(
+            'Bạn bè',
+            style: TextStyle(fontWeight: FontWeight.w800),
           ),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: c.primaryAction,
-          indicatorWeight: 3,
-          labelColor: c.accentStrong,
-          unselectedLabelColor: c.textMuted,
-          labelStyle:
-              const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-          tabs: [
-            Tab(text: 'Bạn bè (${_friends.length})'),
-            Tab(text: 'Kết nối (${_requests.length + _challenges.length})'),
+          actions: [
+            IconButton(
+              tooltip: 'Tìm & thêm bạn bè',
+              icon: const Icon(Icons.person_add_alt_1_outlined),
+              onPressed: () => _tabController.animateTo(1),
+            ),
+            IconButton(
+              tooltip: 'Làm mới',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: _loadData,
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: AnimatedBuilder(
+                animation: _tabController,
+                builder: (_, __) {
+                  final idx = _tabController.index;
+                  Widget pill(int tabIndex, String text) {
+                    final selected = idx == tabIndex;
+                    return Expanded(
+                      child: GestureDetector(
+                        onTap: () => _tabController.animateTo(tabIndex),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 9, horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: selected ? c.primaryAction : c.surface,
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(
+                              color: selected ? c.primaryAction : c.borderSoft,
+                            ),
+                            boxShadow: selected
+                                ? [
+                                    BoxShadow(
+                                      color: c.primaryAction
+                                          .withValues(alpha: 0.24),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                text,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: selected
+                                      ? Colors.white
+                                      : c.textPrimary,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+
+                  return Row(
+                    children: [
+                      pill(0, 'Bạn bè (${_friends.length})'),
+                      const SizedBox(width: 10),
+                      pill(1, 'Kết nối (${_requests.length + _challenges.length})'),
+                    ],
+                  );
+                },
+              ),
+            ),
+            Expanded(
+              child: _isLoading
+                  ? const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Column(
+                        children: [
+                          AppSkeletonBox(
+                              height: 68,
+                              borderRadius:
+                                  BorderRadius.all(Radius.circular(16))),
+                          SizedBox(height: 12),
+                          AppSkeletonBox(
+                              height: 68,
+                              borderRadius:
+                                  BorderRadius.all(Radius.circular(16))),
+                          SizedBox(height: 12),
+                          AppSkeletonBox(
+                              height: 68,
+                              borderRadius:
+                                  BorderRadius.all(Radius.circular(16))),
+                        ],
+                      ),
+                    )
+                  : TabBarView(
+                      controller: _tabController,
+                      children: [
+                        _buildFriendsTab(),
+                        _buildSearchAndRequestsTab(),
+                      ],
+                    ),
+            ),
           ],
         ),
       ),
-      body: _isLoading
-          ? const Padding(
-              padding: EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  AppSkeletonBox(
-                      height: 68,
-                      borderRadius: BorderRadius.all(Radius.circular(16))),
-                  SizedBox(height: 12),
-                  AppSkeletonBox(
-                      height: 68,
-                      borderRadius: BorderRadius.all(Radius.circular(16))),
-                  SizedBox(height: 12),
-                  AppSkeletonBox(
-                      height: 68,
-                      borderRadius: BorderRadius.all(Radius.circular(16))),
-                ],
-              ),
-            )
-          : TabBarView(
-              controller: _tabController,
-              children: [
-                _buildFriendsTab(),
-                _buildSearchAndRequestsTab(),
-              ],
-            ),
     );
   }
 
@@ -263,8 +333,33 @@ class _FriendsScreenState extends State<FriendsScreen>
     return RefreshIndicator(
       onRefresh: _loadData,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
         children: [
+          // Search trigger pill matching design (taps switch directly to Kết nối tab search)
+          GestureDetector(
+            onTap: () => _tabController.animateTo(1),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: c.borderSoft),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.search_rounded, color: c.textMuted, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Tìm bạn theo tên, ID...',
+                      style: TextStyle(color: c.textMuted, fontSize: 13.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           if (_challenges.isNotEmpty) ...[
             Text(
               'Lời mời thách đấu giao hữu',
@@ -275,7 +370,7 @@ class _FriendsScreenState extends State<FriendsScreen>
             ),
             const SizedBox(height: 8),
             ..._challenges.map(_buildChallengeCard),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
           ],
           ..._friends.map((f) {
             return Padding(
@@ -353,37 +448,134 @@ class _FriendsScreenState extends State<FriendsScreen>
               ),
             );
           }),
-          if (_friends.length <= 1) ...[
-            const SizedBox(height: 16),
-            IllustratedSurface(
-              padding: const EdgeInsets.all(18),
-              child: Column(
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Gợi ý kết bạn',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => _tabController.animateTo(1),
+                child: Text(
+                  'Xem thêm >',
+                  style: TextStyle(
+                    color: c.primaryAction,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_requests.isNotEmpty)
+            Row(
+              children: [
+                for (final req in _requests.take(3)) ...[
+                  Expanded(
+                    child: Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: c.borderSoft),
+                      ),
+                      child: Column(
+                        children: [
+                          RankAvatarFrame(
+                            tier: req.currentRank,
+                            size: 42,
+                            avatarId: req.avatarId,
+                            avatarUrl: req.avatarUrl,
+                            initialLetter: req.fullName,
+                            showBadge: false,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            req.fullName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            height: 28,
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: c.accentSoft,
+                                foregroundColor: c.primaryAction,
+                                elevation: 0,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10)),
+                              ),
+                              onPressed: () => _acceptRequest(req),
+                              child: const Text('Kết bạn',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            )
+          else
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: c.borderSoft),
+              ),
+              child: Row(
                 children: [
-                  Text(
-                    'Kết nối thêm bạn bè',
-                    style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14.5,
-                        color: c.textPrimary),
+                  Image.asset(
+                    StudyArt.utilFriends,
+                    width: 38,
+                    height: 38,
+                    fit: BoxFit.contain,
+                    excludeFromSemantics: true,
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Tìm bạn học để cùng giữ chuỗi và đấu giao hữu mỗi ngày.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, color: c.textMuted),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Tìm thêm bạn học để so tài 1v1 và giữ chuỗi mỗi ngày.',
+                      style: TextStyle(fontSize: 12.5, color: c.textMuted),
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: c.primaryAction),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.primaryAction,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
                     onPressed: () => _tabController.animateTo(1),
-                    icon: const Icon(Icons.person_search_rounded, size: 18),
-                    label: const Text('Tìm bạn bè'),
+                    child: const Text('Tìm bạn',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
                 ],
               ),
             ),
-          ],
         ],
       ),
     );

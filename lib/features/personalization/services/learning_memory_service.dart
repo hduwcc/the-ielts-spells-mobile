@@ -11,9 +11,15 @@ class LearningMemoryService {
   static const String _weakWordsBase = 'weak_words_vault_v1';
   static const String _skillStatsBase = 'skill_accuracy_stats_v1';
   static const String _studySecondsBase = 'mobile_daily_study_seconds_v1';
+  static const String _totalStudySecondsBase = 'mobile_total_study_seconds_v1';
+  static const String _totalSessionsBase = 'mobile_total_study_sessions_v1';
   static String get _weakWordsKey => SessionScope.scopedKey(_weakWordsBase);
   static String get _skillStatsKey => SessionScope.scopedKey(_skillStatsBase);
   static String get _studySecondsKey => SessionScope.scopedKey(_studySecondsBase);
+  static String get _totalStudySecondsKey =>
+      SessionScope.scopedKey(_totalStudySecondsBase);
+  static String get _totalSessionsKey =>
+      SessionScope.scopedKey(_totalSessionsBase);
   static const int _maxStoredEntries = 150;
 
   final ValueNotifier<int> revisionNotifier = ValueNotifier<int>(0);
@@ -233,31 +239,50 @@ class LearningMemoryService {
     if (seconds <= 0) return;
     final prefs = await SharedPreferences.getInstance();
     final map = await _readStudySecondsMap(prefs);
+    final mapSum = map.values.fold<int>(0, (a, b) => a + b);
+    final prevTotal = prefs.getInt(_totalStudySecondsKey) ?? mapSum;
+    final prevSessions = prefs.getInt(_totalSessionsKey) ?? 0;
+
     final todayKey = _dateKey(DateTime.now());
     map[todayKey] = (map[todayKey] ?? 0) + seconds;
 
-    final cutoff = DateTime.now().subtract(const Duration(days: 30));
+    final cutoff = DateTime.now().subtract(const Duration(days: 35));
     map.removeWhere((k, _) {
       final parsed = DateTime.tryParse(k);
       return parsed == null || parsed.isBefore(cutoff);
     });
     await prefs.setString(_studySecondsKey, jsonEncode(map));
+    await prefs.setInt(_totalStudySecondsKey, prevTotal + seconds);
+    await prefs.setInt(_totalSessionsKey, prevSessions + 1);
     revisionNotifier.value++;
   }
 
-  Future<Map<String, int>> getDailyStudySecondsLast7Days() async {
+  Future<Map<String, int>> getDailyStudySecondsLastDays(int days) async {
     final prefs = await SharedPreferences.getInstance();
     final map = await _readStudySecondsMap(prefs);
     final now = DateTime.now();
     final todayOnly = DateTime(now.year, now.month, now.day);
     final result = <String, int>{};
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < days; i++) {
       final key = _dateKey(todayOnly.subtract(Duration(days: i)));
       if (map.containsKey(key) && map[key]! > 0) {
         result[key] = map[key]!;
       }
     }
     return result;
+  }
+
+  Future<Map<String, int>> getDailyStudySecondsLast7Days() =>
+      getDailyStudySecondsLastDays(7);
+
+  Future<({int totalSeconds, int totalSessions})> getLifetimeStudySummary() async {
+    final prefs = await SharedPreferences.getInstance();
+    final map = await _readStudySecondsMap(prefs);
+    final mapSum = map.values.fold<int>(0, (a, b) => a + b);
+    final totalSecs = prefs.getInt(_totalStudySecondsKey) ?? mapSum;
+    final totalSessions =
+        prefs.getInt(_totalSessionsKey) ?? map.values.where((v) => v > 0).length;
+    return (totalSeconds: totalSecs, totalSessions: totalSessions);
   }
 
   Future<Map<String, int>> _readStudySecondsMap(SharedPreferences prefs) async {
@@ -280,6 +305,8 @@ class LearningMemoryService {
     await prefs.remove(_weakWordsKey);
     await prefs.remove(_skillStatsKey);
     await prefs.remove(_studySecondsKey);
+    await prefs.remove(_totalStudySecondsKey);
+    await prefs.remove(_totalSessionsKey);
     revisionNotifier.value++;
   }
 }

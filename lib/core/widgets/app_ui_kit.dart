@@ -152,9 +152,13 @@ class AppGroupedSection extends StatelessWidget {
     return Container(
       margin: margin,
       decoration: BoxDecoration(
-        color: backgroundColor ?? c.surface,
+        color: backgroundColor ??
+            c.surface.withValues(alpha: c.isDark ? 0.86 : 0.90),
         borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: c.isDark ? c.borderSubtle : c.border),
+        border: Border.all(
+            color: c.isDark
+                ? c.border
+                : Colors.white.withValues(alpha: 0.94)),
         boxShadow: c.isDark
             ? null
             : [
@@ -303,9 +307,13 @@ class AppStatStrip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
       decoration: BoxDecoration(
-        color: backgroundColor ?? c.surface,
+        color: backgroundColor ??
+            c.surface.withValues(alpha: c.isDark ? 0.86 : 0.90),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
+        border: Border.all(
+            color: c.isDark
+                ? c.border
+                : Colors.white.withValues(alpha: 0.94)),
       ),
       child: MediaQuery.textScalerOf(context).scale(1) > 1.3
           ? Column(children: [
@@ -394,7 +402,7 @@ class AppBottomActionDock extends StatelessWidget {
     final c = AppColors.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: c.surface,
+        color: c.surface.withValues(alpha: c.isDark ? 0.90 : 0.92),
         border: Border(top: BorderSide(color: c.border)),
         boxShadow: [
           BoxShadow(

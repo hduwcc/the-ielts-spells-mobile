@@ -122,6 +122,7 @@ class EconomyWallet {
     'ACH_TITLE_ORATOR': 'Hùng Biện Bản Xứ',
     'ACH_TITLE_STORYTELLER': 'Học Giả Đa Văn Hóa',
     'ACH_TITLE_GRAND_CHAMPION': 'Huyền Thoại Đấu Trường',
+    'ACH_TITLE_XP_LEGEND': 'Huyền Thoại XP',
   };
 
   static const List<ShopItem> defaultCatalog = [
@@ -841,6 +842,113 @@ class EconomyService {
     return {
       'awardedGems': rewardGems,
       'alreadyClaimed': false,
+      'unlockedTitle': unlockedTitle,
+    };
+  }
+
+  static String currentWeekKey([DateTime? now]) {
+    final d = now ?? DateTime.now();
+    final monday = DateTime(d.year, d.month, d.day - (d.weekday - 1));
+    return 'WEEK_${monday.year}_${monday.month.toString().padLeft(2, '0')}_${monday.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<bool> isWeeklyChallengeClaimed([DateTime? now]) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = SessionScope.scopedKey('weekly_streak_rewards_v1');
+    final claimed = prefs.getStringList(key) ?? const <String>[];
+    return claimed.contains(currentWeekKey(now));
+  }
+
+  /// Claims the 5-session weekly streak challenge gift (+30 Gems & +1 Freeze Shield,
+  /// or +45 Gems if freeze shields are already full).
+  Future<Map<String, dynamic>> claimWeeklyChallengeReward() async {
+    final weekKey = currentWeekKey();
+    final prefs = await SharedPreferences.getInstance();
+    final storageKey = SessionScope.scopedKey('weekly_streak_rewards_v1');
+    final claimed = List<String>.from(prefs.getStringList(storageKey) ?? const []);
+    if (claimed.contains(weekKey)) {
+      return {
+        'alreadyClaimed': true,
+        'awardedGems': 0,
+        'awardedShield': false,
+      };
+    }
+
+    final bool canAddShield = current.freezeShields < current.maxFreezeShields;
+    final int awardedGems = canAddShield ? 30 : 45;
+    final int nextShields =
+        canAddShield ? current.freezeShields + 1 : current.freezeShields;
+
+    claimed.add(weekKey);
+    await prefs.setStringList(storageKey, claimed.take(16).toList());
+    await _saveLocal(current.copyWith(
+      gems: current.gems + awardedGems,
+      freezeShields: nextShields,
+    ));
+    return {
+      'alreadyClaimed': false,
+      'awardedGems': awardedGems,
+      'awardedShield': canAddShield,
+    };
+  }
+
+  /// Applies rewards unlocked upon crossing a Wizard XP level milestone.
+  Future<Map<String, dynamic>> applyLevelUpGift({
+    required int gems,
+    int arenaHints = 0,
+    int freezeShields = 0,
+    int rankShields = 0,
+    bool activateDoubleXp = false,
+    bool activateDoubleGem = false,
+    String? exclusiveTitleId,
+  }) async {
+    int extraGems = 0;
+    int nextFreeze = current.freezeShields;
+    if (freezeShields > 0) {
+      if (current.freezeShields < current.maxFreezeShields) {
+        nextFreeze = (current.freezeShields + freezeShields)
+            .clamp(0, current.maxFreezeShields);
+      } else {
+        extraGems += 15;
+      }
+    }
+    int nextRank = current.rankShields;
+    if (rankShields > 0) {
+      if (current.rankShields < current.maxRankShields) {
+        nextRank =
+            (current.rankShields + rankShields).clamp(0, current.maxRankShields);
+      } else {
+        extraGems += 15;
+      }
+    }
+
+    final nextOwned = [...current.ownedItems];
+    String unlockedTitle = '';
+    if (exclusiveTitleId != null && !nextOwned.contains(exclusiveTitleId)) {
+      nextOwned.add(exclusiveTitleId);
+      unlockedTitle =
+          EconomyWallet.achievementExclusiveTitles[exclusiveTitleId] ?? '';
+    }
+
+    final totalAwardedGems = gems + extraGems;
+    await _saveLocal(current.copyWith(
+      gems: current.gems + totalAwardedGems,
+      arenaHints: current.arenaHints + arenaHints,
+      freezeShields: nextFreeze,
+      rankShields: nextRank,
+      xpBoostActive: activateDoubleXp ? true : null,
+      xpBoostUntil: activateDoubleXp
+          ? DateTime.now().add(const Duration(minutes: 30))
+          : null,
+      doubleGemActive: activateDoubleGem ? true : null,
+      doubleGemUntil: activateDoubleGem
+          ? DateTime.now().add(const Duration(minutes: 15))
+          : null,
+      ownedItems: nextOwned,
+    ));
+
+    return {
+      'awardedGems': totalAwardedGems,
       'unlockedTitle': unlockedTitle,
     };
   }

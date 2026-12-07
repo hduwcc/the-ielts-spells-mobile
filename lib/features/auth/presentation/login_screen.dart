@@ -149,14 +149,6 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _fillDemoAccount() {
-    setState(() {
-      _emailController.text = 'student@theieltsspells.vn';
-      _passwordController.text = 'Student123!@#';
-      _errorMessage = null;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
@@ -449,21 +441,6 @@ class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
                         ),
                       ),
                     ],
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // Quick test fill button for reviewers / examiners
-                  Center(
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(foregroundColor: c.textSoft),
-                      onPressed: _fillDemoAccount,
-                      icon: const Icon(Icons.flash_on_rounded, size: 16),
-                      label: const Text(
-                        'Điền nhanh tài khoản kiểm thử (Demo)',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ),
                   ),
                 ],
               ),

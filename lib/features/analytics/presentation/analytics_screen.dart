@@ -1,23 +1,29 @@
-import '../../../core/widgets/illustrated_surface.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/audio_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_skeleton.dart';
-import '../../../core/widgets/app_ui_kit.dart';
+import '../../../core/widgets/illustrated_surface.dart';
+import '../../achievements/presentation/achievements_screen.dart';
 import '../../bilingual_stories/data/bilingual_story_repository.dart';
 import '../../gamification/services/economy_service.dart';
+import '../../gamification/services/xp_service.dart';
+import '../../habit_streak/models/streak_model.dart';
+import '../../habit_streak/presentation/streak_detail_screen.dart';
 import '../../mini_games/presentation/smart_review_screen.dart';
 import '../../personalization/models/personalization_models.dart';
-import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
 import '../../personalization/presentation/mascot_onboarding_screen.dart';
 import '../../personalization/services/learner_profile_service.dart';
 import '../../personalization/services/learning_memory_service.dart';
-import '../../quick_speaking/presentation/quick_speaking_screen.dart';
+import 'study_stats_screen.dart';
 
 class AnalyticsScreen extends StatefulWidget {
-  const AnalyticsScreen({super.key});
+  const AnalyticsScreen({super.key, this.showBackButton});
+
+  final bool? showBackButton;
 
   /// Parses SRS counts from Backend `VocabularyNotebookResponse` (`summary`) with flat-key fallback.
   static ({int mastered, int reviewing, int learning, int newWords})
@@ -163,21 +169,13 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   int _learningWords = 0;
   int _newWords = 0;
   int _streakDays = 0;
-  SkillStats _skillStats = const SkillStats();
-  List<WeakWordEntry> _weakWords = const [];
-  int _resolvedWeakCount = 0;
   int _completedStoriesCount = 0;
   int _totalStoriesCount = 91;
-
-  final Map<String, int> _dailyMinutes = {
-    'T2': 0,
-    'T3': 0,
-    'T4': 0,
-    'T5': 0,
-    'T6': 0,
-    'T7': 0,
-    'CN': 0,
-  };
+  int _resolvedWeakCount = 0;
+  bool _claimingLevelGift = false;
+  SkillStats _skillStats = const SkillStats();
+  List<WeakWordEntry> _weakWords = const [];
+  StreakModel? _streak;
 
   @override
   void initState() {
@@ -197,9 +195,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   void _onMemoryChanged() {
-    if (mounted) {
-      _loadAnalytics(silent: true);
-    }
+    if (mounted) _loadAnalytics(silent: true);
   }
 
   void _onWalletChanged() {
@@ -229,54 +225,56 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         LearningMemoryService.instance.getDailyStudySecondsLast7Days(),
         EconomyService.instance.loadWallet(),
         LearningMemoryService.instance.getAllEntries(),
+        ApiClient.getDashboard(),
       ]);
 
       final overview = results[0] as Map<String, dynamic>?;
       final notebook = results[1] as Map<String, dynamic>;
       final mobileLocalSeconds = results[6] as Map<String, int>;
-      final wallet = EconomyService.instance.current;
+      final wallet = results[7] as EconomyWallet;
+      final dash = results[9] as Map<String, dynamic>;
 
-      if (overview != null) {
-        final metrics = overview['metrics'] as Map<String, dynamic>?;
-        final activityCalendar =
-            overview['activityCalendar'] as List<dynamic>? ?? [];
+      _streak = dash['streak'] is Map
+          ? StreakModel.fromJson(
+              Map<String, dynamic>.from(dash['streak'] as Map))
+          : null;
 
-        final backendStreak =
-            (metrics?['currentStreakDays'] as num?)?.toInt() ?? 0;
-        _streakDays = max(
-          max(backendStreak, wallet.streakDays),
-          AuthService.currentUser?.streakDays ?? 0,
-        );
+      final fetchedXp = max(
+        AuthService.currentUser?.totalXp ?? 0,
+        ((overview?['metrics'] as Map<String, dynamic>?)?['totalXp'] as num?)
+                ?.toInt() ??
+            0,
+      );
+      final fetchedTodayXp = (dash['todayXp'] as num?)?.toInt() ?? 0;
+      await XpService.instance.loadFromStorage(
+        overrideTotalXp: fetchedXp,
+        overrideTodayXp: fetchedTodayXp,
+      );
 
-        final merged = AnalyticsScreen.mergeWeeklyStudyMinutes(
-          activityCalendar: activityCalendar,
-          mobileLocalSeconds: mobileLocalSeconds,
-        );
-        _weeklyMinutes = merged.totalMinutes;
-        _dailyMinutes
-          ..clear()
-          ..addAll(merged.dailyMinutes);
-      } else {
-        _streakDays =
-            max(wallet.streakDays, AuthService.currentUser?.streakDays ?? 0);
-        final merged = AnalyticsScreen.mergeWeeklyStudyMinutes(
-          activityCalendar: const [],
-          mobileLocalSeconds: mobileLocalSeconds,
-        );
-        _weeklyMinutes = merged.totalMinutes;
-        _dailyMinutes
-          ..clear()
-          ..addAll(merged.dailyMinutes);
-      }
+      final activityCalendar =
+          overview?['activityCalendar'] as List<dynamic>? ?? [];
+      final backendStreak =
+          ((overview?['metrics'] as Map<String, dynamic>?)?['currentStreakDays']
+                  as num?)
+              ?.toInt() ??
+              0;
+      _streakDays = max(
+        max(backendStreak, wallet.streakDays),
+        AuthService.currentUser?.streakDays ?? 0,
+      );
 
-      // Read real words count from VocabularyNotebookResponse (`summary`) or fallback
+      final merged = AnalyticsScreen.mergeWeeklyStudyMinutes(
+        activityCalendar: activityCalendar,
+        mobileLocalSeconds: mobileLocalSeconds,
+      );
+      _weeklyMinutes = merged.totalMinutes;
+
       final srsCounts = AnalyticsScreen.parseNotebookSrsCounts(notebook);
       _masteredWords = srsCounts.mastered;
       _reviewingWords = srsCounts.reviewing;
       _learningWords = srsCounts.learning;
       _newWords = srsCounts.newWords;
 
-      // Personalization & 4-pillar memory stats
       _skillStats = results[2] as SkillStats;
       _weakWords = results[3] as List<WeakWordEntry>;
       final allEntries = results[8] as List<WeakWordEntry>;
@@ -290,653 +288,988 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     } catch (_) {
       final walletStreak = EconomyService.instance.current.streakDays;
       _streakDays = max(walletStreak, AuthService.currentUser?.streakDays ?? 0);
+      await XpService.instance.loadFromStorage();
     }
 
-    if (mounted) {
-      setState(() => _isLoading = false);
+    if (mounted) setState(() => _isLoading = false);
+  }
+
+  Future<void> _claimLevelGift(int level, AppSemanticColors c) async {
+    if (_claimingLevelGift) return;
+    setState(() => _claimingLevelGift = true);
+    HapticService.medium();
+
+    final res = await XpService.instance.claimLevelGift(level);
+    if (!mounted) return;
+    setState(() => _claimingLevelGift = false);
+
+    if (res['error'] != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(res['error'].toString())));
+      return;
     }
+
+    final gems = (res['awardedGems'] as num?)?.toInt() ?? 0;
+    final bonus = res['bonusText']?.toString() ?? '+$gems 💎';
+    final levelName = res['levelName']?.toString() ?? 'Cấp $level';
+    if (gems > 0) {
+      AudioService.playLevelUp();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: c.success,
+          content: Text('Chúc mừng đạt $levelName! Đã nhận $bonus'),
+        ),
+      );
+    }
+  }
+
+  void _openLevelRoadmapSheet(AppSemanticColors c, XpState xpState) {
+    HapticService.selection();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: ValueListenableBuilder<XpState>(
+          valueListenable: XpService.instance.stateNotifier,
+          builder: (_, liveXp, __) => Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: c.border,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Icon(Icons.auto_awesome_rounded,
+                          color: c.primaryAction, size: 22),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Lộ trình 50 Cấp độ XP & Quà tặng',
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Hiện có ${liveXp.totalXp} XP · Kiếm XP từ Mini-Games, Ôn từ SRS, Truyện & Luyện nói.',
+                    style: TextStyle(color: c.textMuted, fontSize: 12),
+                  ),
+                  const SizedBox(height: 14),
+                  for (final tier in XpService.levels) ...[
+                    Builder(builder: (_) {
+                      final unlocked = liveXp.totalXp >= tier.minXp;
+                      final claimed =
+                          liveXp.claimedLevels.contains(tier.level);
+                      final canClaim =
+                          tier.level >= 2 && unlocked && !claimed;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: canClaim
+                              ? c.goldSoft
+                              : (unlocked ? c.successSoft : c.surfaceMuted),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: canClaim
+                                ? c.gold
+                                : (unlocked
+                                    ? c.success.withValues(alpha: 0.4)
+                                    : c.borderSubtle),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 15,
+                              backgroundColor: unlocked
+                                  ? c.primaryAction
+                                  : c.borderSubtle,
+                              child: Text(
+                                '${tier.level}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${tier.fullName} (${tier.minXp} XP)',
+                                    style: TextStyle(
+                                      color: c.textPrimary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    tier.bonusLabel,
+                                    style: TextStyle(
+                                      color: c.textMuted,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (canClaim)
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: c.primaryAction,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(0, 34),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12),
+                                ),
+                                onPressed: () =>
+                                    _claimLevelGift(tier.level, c),
+                                child: const Text('Nhận quà',
+                                    style: TextStyle(fontSize: 12)),
+                              )
+                            else if (claimed || tier.level == 1)
+                              Icon(Icons.check_circle_rounded,
+                                  color: c.success, size: 22)
+                            else
+                              Icon(Icons.lock_outline_rounded,
+                                  color: c.textSoft, size: 20),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
+    final bool showBack =
+        widget.showBackButton ?? Navigator.canPop(context);
+
     if (_isLoading) {
-      return Scaffold(
-        backgroundColor: c.canvas,
-        appBar: AppBar(
-          backgroundColor: c.surface,
-          foregroundColor: c.textPrimary,
-          title: const Text('Tiến độ học tập'),
-          centerTitle: false,
-        ),
-        body: ListView(
-          padding: const EdgeInsets.all(20),
-          children: const [
-            AppSkeletonBox(
-                height: 136,
-                borderRadius: BorderRadius.all(Radius.circular(20))),
-            SizedBox(height: 20),
-            AppSkeletonBox(
-                height: 185,
-                borderRadius: BorderRadius.all(Radius.circular(18))),
-            SizedBox(height: 20),
-            AppSkeletonBox(
-                height: 210,
-                borderRadius: BorderRadius.all(Radius.circular(18))),
-          ],
+      return MagicalBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: const [
+                AppSkeletonBox(
+                    height: 36,
+                    borderRadius: BorderRadius.all(Radius.circular(14))),
+                SizedBox(height: 14),
+                AppSkeletonBox(
+                    height: 300,
+                    borderRadius: BorderRadius.all(Radius.circular(24))),
+                SizedBox(height: 14),
+                AppSkeletonBox(
+                    height: 92,
+                    borderRadius: BorderRadius.all(Radius.circular(18))),
+              ],
+            ),
+          ),
         ),
       );
     }
 
-    final int totalWords =
+    final totalStrongWords = _masteredWords + _resolvedWeakCount;
+    final totalWordsInSrs =
         _masteredWords + _reviewingWords + _learningWords + _newWords;
-    final bool hasActivity = _weeklyMinutes > 0;
-    final profile = LearnerProfileService.instance.current;
-    const weekdayLabels = <int, String>{
-      DateTime.monday: 'T2',
-      DateTime.tuesday: 'T3',
-      DateTime.wednesday: 'T4',
-      DateTime.thursday: 'T5',
-      DateTime.friday: 'T6',
-      DateTime.saturday: 'T7',
-      DateTime.sunday: 'CN',
-    };
-    final String todayLabel = weekdayLabels[DateTime.now().weekday] ?? 'CN';
-    final int maxChartMinutes = _dailyMinutes.values.fold<int>(
-      5,
-      (prev, v) => v > prev ? v : prev,
-    );
-    final int totalQuizAttempts = _skillStats.vocabTotal +
-        _skillStats.collocationTotal +
-        _skillStats.grammarTotal;
-    final int totalQuizCorrect = _skillStats.vocabCorrect +
-        _skillStats.collocationCorrect +
-        _skillStats.grammarCorrect;
-    final int overallAccuracy = totalQuizAttempts > 0
-        ? ((totalQuizCorrect / totalQuizAttempts) * 100).round()
-        : 0;
-    final int totalStrongWords = _masteredWords + _resolvedWeakCount;
 
-    return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(
-        backgroundColor: c.surface,
-        foregroundColor: c.textPrimary,
-        title: const Text('Tiến độ học tập'),
-        centerTitle: false,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Làm mới thống kê',
-            onPressed: _loadAnalytics,
+    return ValueListenableBuilder<LearnerProfile>(
+      valueListenable: LearnerProfileService.instance.profileNotifier,
+      builder: (context, profile, _) => ValueListenableBuilder<XpState>(
+        valueListenable: XpService.instance.stateNotifier,
+        builder: (context, xpState, _) => MagicalBackdrop(
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            body: SafeArea(
+              bottom: false,
+              child: RefreshIndicator(
+                color: c.primaryAction,
+                onRefresh: _loadAnalytics,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                  children: [
+                    // 1. Top Header: optional < Back + "Tiến độ" + Goal Pill
+                    _buildHeader(c, profile, showBack),
+                    const SizedBox(height: 12),
+
+                    // 2. Scenic Mountain Castle Stage + XP Milestone Card
+                    _buildMountainRoadmapCard(c, profile, xpState),
+                    const SizedBox(height: 12),
+
+                    // 3. Level-Up Gift Banner if user reached a new XP level
+                    if (xpState.unclaimedLevelGifts.isNotEmpty) ...[
+                      _buildLevelUpGiftCard(
+                          c, xpState.unclaimedLevelGifts.first),
+                      const SizedBox(height: 12),
+                    ],
+
+                    // 4. Three Real Summary Tiles matching design
+                    _buildThreeMetricTiles(
+                      c: c,
+                      profile: profile,
+                      xpState: xpState,
+                      totalStrongWords: totalStrongWords,
+                    ),
+                    const SizedBox(height: 14),
+
+                    // 5. Quick Navigation Cards to Thống kê / Chuỗi / Thành tựu / XP
+                    _buildSubScreenHub(c, xpState, totalWordsInSrs),
+                  ],
+                ),
+              ),
+            ),
           ),
-        ],
+        ),
       ),
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: c.primaryAction,
-          onRefresh: _loadAnalytics,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+    );
+  }
+
+  Widget _buildHeader(
+      AppSemanticColors c, LearnerProfile profile, bool showBack) {
+    final pill = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const MascotOnboardingScreen(isMandatory: false),
+          ),
+        ).then((_) => _loadAnalytics()),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: c.isDark
+                ? c.surface.withValues(alpha: 0.9)
+                : Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: c.isDark
+                  ? c.border
+                  : const Color(0xFFF3D5E4).withValues(alpha: 0.85),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: c.primaryAction.withValues(alpha: 0.08),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // 1. Unified Top Stat Strip
-              AppStatStrip(
-                items: [
-                  AppStatItem(
-                    label: 'Thời gian tuần',
-                    illustration: Icon(Icons.schedule_rounded,
-                        color: c.accentStrong, size: 26),
-                    value: '${_weeklyMinutes}p',
-                    accent: c.accentStrong,
+              Icon(Icons.track_changes_rounded,
+                  size: 16, color: c.primaryAction),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  'Mục tiêu: ${profile.cefrLevel.name.toUpperCase()} · ${profile.dailyTargetXp} XP',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                   ),
-                  AppStatItem(
-                    illustration: Icon(Icons.auto_graph_rounded,
-                        color: c.success, size: 26),
-                    label:
-                        totalQuizAttempts > 0 ? 'Độ chính xác' : 'Từ đã vững',
-                    value: totalQuizAttempts > 0
-                        ? '$overallAccuracy%'
-                        : '$totalStrongWords từ',
-                    accent: c.success,
-                  ),
-                  AppStatItem(
-                    label: 'Chuỗi Streak',
-                    illustration: Icon(Icons.local_fire_department_rounded,
-                        color: c.warning, size: 26),
-                    value: '$_streakDays ngày',
-                    accent: c.warning,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // 2. Actionable Coach Insight Card (tells learner what data means & next step)
-              _buildCoachInsightCard(
-                c: c,
-                profile: profile,
-                totalQuizAttempts: totalQuizAttempts,
-                overallAccuracy: overallAccuracy,
-              ),
-              const SizedBox(height: 22),
-
-              // 3. Weekly Study Activity Chart (synced to actual weekday + user's chosen goal)
-              const AppSectionHeader(
-                title: 'Nhịp học 7 ngày gần nhất',
-                subtitle: 'Thời gian thực hành trong 7 ngày gần nhất',
-              ),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                      color: c.isDark ? c.borderSubtle : c.borderCard),
-                ),
-                child: Column(
-                  children: [
-                    if (!hasActivity) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16.0),
-                        child: Column(
-                          children: [
-                            Icon(Icons.query_builder_rounded,
-                                size: 36, color: c.textSoft),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Chưa ghi nhận phút học nào trong tuần này',
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  color: c.textMuted,
-                                  fontWeight: FontWeight.w600),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Hoàn thành 1 lượt Ôn từ yếu, Đọc truyện hoặc Luyện nói để lên biểu đồ ngay.',
-                              textAlign: TextAlign.center,
-                              style:
-                                  TextStyle(fontSize: 11.5, color: c.textSoft),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ] else ...[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          for (final day in const [
-                            'T2',
-                            'T3',
-                            'T4',
-                            'T5',
-                            'T6',
-                            'T7',
-                            'CN'
-                          ])
-                            _buildBarCol(
-                              c,
-                              day,
-                              _dailyMinutes[day] ?? 0,
-                              day == todayLabel,
-                              maxChartMinutes,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Divider(color: c.borderSoft),
-                      const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Hôm nay ($todayLabel): ${_dailyMinutes[todayLabel] ?? 0} phút',
-                            style: AppTypography.tabularStyle(
-                              TextStyle(
-                                  fontSize: 12,
-                                  color: c.textMuted,
-                                  fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          Text(
-                            'Tuần này: $_weeklyMinutes phút',
-                            style: AppTypography.tabularStyle(
-                              TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: c.accentStrong),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
                 ),
               ),
-              const SizedBox(height: 22),
-
-              // 4. Mobile Practice Map & Weak Words Vault (brought front & center!)
-              AppSectionHeader(
-                title:
-                    'Năng lực Thực hành (${profile.cefrLevel.name.toUpperCase()})',
-                subtitle: totalQuizAttempts > 0
-                    ? '$totalQuizCorrect/$totalQuizAttempts câu trả lời đúng trên Mobile'
-                    : 'Tổng hợp theo kết quả Mini-Game, Ôn từ & Đọc truyện',
-              ),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                      color: c.isDark ? c.borderSubtle : c.borderCard),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildProgressRow(
-                      c,
-                      'Từ vựng & Ôn từ yếu',
-                      _skillStats.vocabAccuracy,
-                      _skillStats.vocabTotal > 0
-                          ? '${(_skillStats.vocabAccuracy * 100).round()}% (${_skillStats.vocabCorrect}/${_skillStats.vocabTotal})'
-                          : 'Chưa luyện',
-                      c.primaryAction,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildProgressRow(
-                      c,
-                      'Cụm từ học thuật (Collocation)',
-                      _skillStats.collocationAccuracy,
-                      _skillStats.collocationTotal > 0
-                          ? '${(_skillStats.collocationAccuracy * 100).round()}% (${_skillStats.collocationCorrect}/${_skillStats.collocationTotal})'
-                          : 'Chưa luyện',
-                      c.success,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildProgressRow(
-                      c,
-                      'Ngữ pháp (Grammar Detective)',
-                      _skillStats.grammarAccuracy,
-                      _skillStats.grammarTotal > 0
-                          ? '${(_skillStats.grammarAccuracy * 100).round()}% (${_skillStats.grammarCorrect}/${_skillStats.grammarTotal})'
-                          : 'Chưa luyện',
-                      c.gold,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildProgressRow(
-                      c,
-                      'Truyện Song Ngữ đã hoàn thành',
-                      _totalStoriesCount > 0
-                          ? (_completedStoriesCount / _totalStoriesCount)
-                              .clamp(0.0, 1.0)
-                          : 0.0,
-                      '$_completedStoriesCount/$_totalStoriesCount truyện',
-                      c.readingAccent,
-                    ),
-                    if (_weakWords.isNotEmpty || _resolvedWeakCount > 0) ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        child: Divider(color: c.borderSoft),
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _weakWords.isNotEmpty
-                                  ? 'Từ đang củng cố (${_weakWords.length}) · Đã tốt nghiệp ($_resolvedWeakCount)'
-                                  : 'Kho từ yếu đã tốt nghiệp $_resolvedWeakCount/3/3!',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                  color: c.textPrimary),
-                            ),
-                          ),
-                          if (_weakWords.isNotEmpty)
-                            TextButton(
-                              onPressed: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                      builder: (_) =>
-                                          const SmartReviewScreen()),
-                                ).then((_) => _loadAnalytics());
-                              },
-                              child: const Text('Ôn ngay'),
-                            ),
-                        ],
-                      ),
-                      if (_weakWords.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: _weakWords.map((w) {
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: c.warningSoft,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                    color: c.warning.withValues(alpha: 0.35)),
-                              ),
-                              child: Text(
-                                '${w.word} · ${w.streakCorrect}/3',
-                                style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: c.warning,
-                                    fontWeight: FontWeight.w700),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ],
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 22),
-
-              // 5. Compact Stacked SRS Retention Distribution
-              AppSectionHeader(
-                title: 'Sổ từ vựng SRS',
-                subtitle: totalWords > 0
-                    ? 'Tổng $totalWords từ trong sổ cá nhân'
-                    : 'Chạm vào từ trong Truyện để lưu vào Sổ từ',
-              ),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                      color: c.isDark ? c.borderSubtle : c.borderCard),
-                ),
-                child: totalWords == 0
-                    ? Text(
-                        'Chưa có từ vựng nào trong sổ từ cá nhân. Hãy chạm vào từ mới khi đọc Truyện Song Ngữ hoặc bộ từ gợi ý để theo dõi chu kỳ nhớ SRS.',
-                        style: TextStyle(
-                            fontSize: 13, color: c.textMuted, height: 1.4),
-                      )
-                    : _buildSrsStackedBreakdown(c, totalWords),
-              ),
-              const SizedBox(height: 22),
-
-              const AppSectionHeader(title: 'Mục tiêu của bạn'),
-              AppGroupedSection(children: [
-                AppGroupedRow(
-                    icon: profile.goal.icon,
-                    title: profile.goal.title,
-                    subtitle:
-                        '${profile.cefrLevel.name.toUpperCase()} · ${profile.dailyTargetXp} XP mỗi ngày',
-                    onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) => const MascotOnboardingScreen(
-                                    isMandatory: false))).then((_) {
-                          if (mounted) setState(() {});
-                        })),
-              ]),
             ],
           ),
         ),
       ),
     );
+
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (showBack) ...[
+              IconButton(
+                tooltip: 'Quay lại',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints(minWidth: 34, minHeight: 34),
+                onPressed: () => Navigator.pop(context),
+                icon: Icon(Icons.arrow_back_ios_new_rounded,
+                    size: 20, color: c.textPrimary),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              'Tiến độ',
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.6,
+              ),
+            ),
+          ],
+        ),
+        pill,
+      ],
+    );
   }
 
-  Widget _buildCoachInsightCard({
-    required AppSemanticColors c,
-    required LearnerProfile profile,
-    required int totalQuizAttempts,
-    required int overallAccuracy,
-  }) {
-    final mentor = profile.mentor;
-    final String headline;
-    final String body;
-    final String ctaLabel;
-    final VoidCallback onCta;
+  Widget _buildMountainRoadmapCard(
+    AppSemanticColors c,
+    LearnerProfile profile,
+    XpState xpState,
+  ) {
+    final startIdx =
+        (xpState.currentLevel.level - 2).clamp(0, XpService.levels.length - 3);
+    final step1 = XpService.levels[startIdx];
+    final step2 = XpService.levels[startIdx + 1];
+    final step3 = XpService.levels[startIdx + 2];
+    final summit = XpService.levels.last;
 
-    if (_weakWords.isNotEmpty) {
-      final preview = _weakWords.take(2).map((e) => e.word).join(', ');
-      headline = 'Ưu tiên: Xử lý ${_weakWords.length} từ hay nhầm';
-      body =
-          'Bạn đang có các từ như $preview cần đạt 3/3 đúng liên tiếp. Ôn ngay để giữ chắc kiến thức!';
-      ctaLabel = 'Ôn ngay';
-      onCta = () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const SmartReviewScreen()),
-          ).then((_) => _loadAnalytics());
-    } else if (totalQuizAttempts > 0) {
-      headline = 'Độ chính xác Mobile: $overallAccuracy%';
-      body =
-          'Kỹ năng cần trau dồi thêm là ${_skillStats.weakestSkillLabelVi}. Thử 1 phiên Nói phản xạ để rèn toàn diện nhé!';
-      ctaLabel = 'Luyện nói';
-      onCta = () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const QuickSpeakingScreen()),
-          ).then((_) => _loadAnalytics());
-    } else {
-      headline = 'Mục tiêu ${profile.dailyTargetXp} XP mỗi ngày';
-      body =
-          'Làm 1 bài Mini-Game hoặc Luyện nói cùng ${mentor.name} để hệ thống bắt đầu vẽ biểu đồ điểm mạnh – yếu cho bạn.';
-      ctaLabel = 'Luyện nói';
-      onCta = () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const QuickSpeakingScreen()),
-          ).then((_) => _loadAnalytics());
-    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Scenic Pastel Mountain Castle Stage (dedicated landscape painter, not indoor library!)
+        Container(
+          height: 278,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: c.isDark
+                  ? c.border
+                  : Colors.white.withValues(alpha: 0.92),
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: c.isDark
+                    ? Colors.black38
+                    : c.primaryAction.withValues(alpha: 0.14),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(23),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Image.asset(
+                    StudyArt.mountainCastle,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
+                    excludeFromSemantics: true,
+                  ),
+                ),
+                if (c.isDark)
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1A0F2E).withValues(alpha: 0.34),
+                      ),
+                    ),
+                  ),
+                // Summit Castle Badge (top right)
+                Positioned(
+                  top: 12,
+                  right: 14,
+                  child: GestureDetector(
+                    onTap: () => _openLevelRoadmapSheet(c, xpState),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 11, vertical: 5),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFD93B7A), Color(0xFFA0205A)],
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFA0205A)
+                                .withValues(alpha: 0.35),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        'Cấp ${summit.level} · ${summit.minXp} XP',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // 3 Climbing Checkpoint Pills ascending from lower-left trail toward castle
+                Positioned(
+                  top: 84,
+                  left: 0,
+                  right: 0,
+                  child: Align(
+                    alignment: const Alignment(0.10, 0),
+                    child: _waypointPill(
+                        c, step3, xpState.totalXp >= step3.minXp, xpState),
+                  ),
+                ),
+                Positioned(
+                  top: 144,
+                  left: 0,
+                  right: 0,
+                  child: Align(
+                    alignment: const Alignment(-0.22, 0),
+                    child: _waypointPill(
+                        c, step2, xpState.totalXp >= step2.minXp, xpState),
+                  ),
+                ),
+                Positioned(
+                  bottom: 24,
+                  left: 14,
+                  child: _waypointPill(
+                      c, step1, xpState.totalXp >= step1.minXp, xpState),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
 
-    return IllustratedSurface(
-      padding: const EdgeInsets.all(14),
+        // Current Level & XP Progress Card
+        MagicalCard(
+          radius: 20,
+          onTap: () => _openLevelRoadmapSheet(c, xpState),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final stack = box.maxWidth < 290 ||
+                  MediaQuery.textScalerOf(context).scale(1) > 1.35;
+              final leftBlock = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Đang ở mức',
+                    style: TextStyle(
+                      color: c.textMuted,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    xpState.currentLevel.shortName,
+                    style: TextStyle(
+                      color: c.primaryAction,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    '${xpState.totalXp} XP tích lũy',
+                    style: TextStyle(
+                      color: c.textSoft,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              );
+
+              final rightBlock = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.track_changes_rounded,
+                          size: 16, color: c.primaryAction),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          xpState.xpNeeded == 0
+                              ? 'Đã chạm đỉnh Huyền thoại!'
+                              : 'Tiến tới ${xpState.nextLevel.fullName}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Hoàn thành ${xpState.percent}% chặng · Chạm xem quà 7 cấp',
+                    style: TextStyle(
+                      color: c.textMuted,
+                      fontSize: 11,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: xpState.progressRatio,
+                            minHeight: 7,
+                            backgroundColor: c.surfaceSoft,
+                            color: c.primaryAction,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${xpState.percent}%',
+                        style: TextStyle(
+                          color: c.primaryAction,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+
+              if (stack) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    leftBlock,
+                    Divider(height: 16, color: c.borderSubtle),
+                    rightBlock,
+                  ],
+                );
+              }
+
+              return IntrinsicHeight(
+                child: Row(
+                  children: [
+                    SizedBox(width: 114, child: leftBlock),
+                    VerticalDivider(
+                      width: 20,
+                      thickness: 1,
+                      color: c.borderSubtle,
+                    ),
+                    Expanded(child: rightBlock),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLevelUpGiftCard(AppSemanticColors c, XpLevelTier gift) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          colors: c.isDark
+              ? [const Color(0xFF3E224F), const Color(0xFF53255B)]
+              : const [Color(0xFFFFF4D6), Color(0xFFFDE0EC)],
+        ),
+        border: Border.all(color: c.gold.withValues(alpha: 0.7), width: 1.4),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
         children: [
-          SpellieMascotWidget(
-            kind: profile.mascotKind,
-            pose: MascotPose.encouraging,
-            size: 46,
-            animateFloat: false,
+          Image.asset(
+            'assets/shop/title_crest.png',
+            width: 40,
+            height: 40,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) =>
+                Icon(Icons.card_giftcard_rounded, color: c.gold, size: 32),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 11),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  headline,
+                  'Quà thăng cấp: ${gift.shortName}!',
                   style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                      color: c.textPrimary),
+                    color: c.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-                const SizedBox(height: 2),
                 Text(
-                  body,
-                  style:
-                      TextStyle(fontSize: 12, color: c.textMuted, height: 1.35),
+                  gift.bonusLabel,
+                  style: TextStyle(
+                    color: c.accentStrong,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 8),
-          ElevatedButton(
-            onPressed: onCta,
-            style: ElevatedButton.styleFrom(
-              minimumSize: const Size(0, 38),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: c.primaryAction,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(0, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(11)),
+                  borderRadius: BorderRadius.circular(12)),
             ),
-            child: Text(ctaLabel,
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            onPressed: _claimingLevelGift
+                ? null
+                : () => _claimLevelGift(gift.level, c),
+            child: Text(_claimingLevelGift ? '...' : 'Nhận quà'),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSrsStackedBreakdown(AppSemanticColors c, int totalWords) {
-    final segments = <(String label, int count, Color color)>[
-      ('Đã thuộc', _masteredWords, c.info),
-      ('Đang ôn', _reviewingWords, c.success),
-      ('Đang học', _learningWords, c.warning),
-      ('Từ mới', _newWords, c.error),
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(
-            height: 12,
-            child: Row(
-              children: [
-                for (final seg in segments)
-                  if (seg.$2 > 0)
-                    Expanded(
-                      flex: seg.$2,
-                      child: Container(color: seg.$3),
-                    ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 16,
-          runSpacing: 10,
-          children: segments.map((seg) {
-            final pct =
-                totalWords > 0 ? ((seg.$2 / totalWords) * 100).round() : 0;
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 9,
-                  height: 9,
-                  decoration:
-                      BoxDecoration(color: seg.$3, shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '${seg.$1}: ',
-                  style: TextStyle(fontSize: 12.5, color: c.textMuted),
-                ),
-                Text(
-                  '${seg.$2} ($pct%)',
-                  style: AppTypography.tabularStyle(
-                    TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: c.textPrimary),
-                  ),
-                ),
-              ],
-            );
-          }).toList(),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBarCol(
+  Widget _waypointPill(
     AppSemanticColors c,
-    String day,
-    int minutes,
-    bool isToday,
-    int scaleMax,
+    XpLevelTier stage,
+    bool unlocked,
+    XpState xpState,
   ) {
-    final double maxRef = scaleMax > 0 ? scaleMax.toDouble() : 10.0;
-    final double height =
-        minutes > 0 ? ((minutes / maxRef) * 96.0).clamp(18.0, 96.0) : 6.0;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        Text(
-          '$minutes\'',
-          style: AppTypography.tabularStyle(
-            TextStyle(
-              fontSize: 10.5,
-              color: isToday
-                  ? c.accentStrong
-                  : (minutes > 0 ? c.textPrimary : c.textSoft),
-              fontWeight: (isToday || minutes > 0)
-                  ? FontWeight.w700
-                  : FontWeight.normal,
+    return GestureDetector(
+      onTap: () => _openLevelRoadmapSheet(c, xpState),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(5, 4, 11, 4),
+        decoration: BoxDecoration(
+          color: c.isDark
+              ? c.surface.withValues(alpha: 0.94)
+              : Colors.white.withValues(alpha: 0.96),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: unlocked
+                ? c.success.withValues(alpha: 0.55)
+                : c.border.withValues(alpha: 0.8),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: (unlocked ? c.success : c.primaryAction)
+                  .withValues(alpha: 0.16),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
             ),
-          ),
+          ],
         ),
-        const SizedBox(height: 6),
-        Container(
-          width: 24,
-          height: height,
-          decoration: BoxDecoration(
-            color: minutes > 0
-                ? (isToday
-                    ? c.primaryAction
-                    : c.primaryAction.withValues(alpha: 0.48))
-                : c.borderSoft,
-            borderRadius: BorderRadius.circular(7),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          day,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: isToday ? FontWeight.w800 : FontWeight.w500,
-            color: isToday ? c.accentStrong : c.textMuted,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildProgressRow(
-    AppSemanticColors c,
-    String label,
-    double percent,
-    String count,
-    Color color,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Flexible(
-              child: Text(
-                label,
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: c.textPrimary),
-                overflow: TextOverflow.ellipsis,
+            CircleAvatar(
+              radius: 11,
+              backgroundColor: unlocked ? c.success : c.surfaceMuted,
+              child: Icon(
+                unlocked ? Icons.check_rounded : Icons.lock_outline_rounded,
+                size: 13,
+                color: unlocked ? Colors.white : c.textSoft,
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Text(
-              count,
-              style: AppTypography.tabularStyle(
-                TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w700, color: color),
+              'Cấp ${stage.level} (${stage.minXp} XP)',
+              style: TextStyle(
+                color: unlocked ? c.textPrimary : c.textMuted,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(
-            value: percent,
-            minHeight: 7,
-            backgroundColor: c.surfaceMuted,
-            valueColor: AlwaysStoppedAnimation(color),
-          ),
+      ),
+    );
+  }
+
+  Widget _buildThreeMetricTiles({
+    required AppSemanticColors c,
+    required LearnerProfile profile,
+    required XpState xpState,
+    required int totalStrongWords,
+  }) {
+    final tiles = [
+      (
+        icon: Icons.bolt_rounded,
+        color: c.warning,
+        value: '${xpState.todayXp}/${profile.dailyTargetXp}',
+        label: 'XP hôm nay',
+        onTap: () => _openLevelRoadmapSheet(c, xpState),
+      ),
+      (
+        icon: Icons.track_changes_rounded,
+        color: c.accentStrong,
+        value: xpState.xpNeeded == 0 ? 'Tối đa' : '+${xpState.xpNeeded} XP',
+        label: 'Lên ${xpState.nextLevel.shortName}',
+        onTap: () => _openLevelRoadmapSheet(c, xpState),
+      ),
+      (
+        icon: Icons.auto_stories_rounded,
+        color: c.primaryAction,
+        value: '$totalStrongWords từ',
+        label: '$_completedStoriesCount/$_totalStoriesCount truyện',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const SmartReviewScreen()),
+        ).then((_) => _loadAnalytics()),
+      ),
+    ];
+
+    Widget buildTile(
+        ({
+          IconData icon,
+          Color color,
+          String value,
+          String label,
+          VoidCallback onTap
+        }) item) {
+      return MagicalCard(
+        radius: 17,
+        onTap: item.onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: item.color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(item.icon, size: 17, color: item.color),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              item.value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              item.label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: c.textMuted,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        final stack = box.maxWidth < 310 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.35;
+        if (stack) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < tiles.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                buildTile(tiles[i]),
+              ],
+            ],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < tiles.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(child: buildTile(tiles[i])),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSubScreenHub(
+      AppSemanticColors c, XpState xpState, int totalWordsInSrs) {
+    final totalAttempts = _skillStats.vocabTotal +
+        _skillStats.collocationTotal +
+        _skillStats.grammarTotal;
+    final items = [
+      (
+        title: 'Thống kê học tập',
+        subtitle:
+            '$_weeklyMinutes phút tuần này · $totalWordsInSrs từ SRS · $totalAttempts lượt luyện',
+        icon: Icons.bar_chart_rounded,
+        color: c.primaryAction,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const StudyStatsScreen()),
+        ).then((_) => _loadAnalytics()),
+      ),
+      (
+        title: 'Chuỗi học tập & Thử thách tuần',
+        subtitle:
+            '$_streakDays ngày liên tiếp · Hoàn thành 5 buổi nhận +30 💎 & Khiên',
+        icon: Icons.local_fire_department_rounded,
+        color: c.warning,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => StreakDetailScreen(
+              initialStreak: _streak,
+              onStreakUpdated: _loadAnalytics,
+            ),
+          ),
+        ).then((_) => _loadAnalytics()),
+      ),
+      (
+        title: 'Thành tựu & Quà cấp XP',
+        subtitle:
+            'Đang ở ${xpState.currentLevel.shortName} · Chạm để xem huy hiệu & danh hiệu',
+        icon: Icons.emoji_events_rounded,
+        color: c.gold,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const AchievementsScreen()),
+        ).then((_) => _loadAnalytics()),
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final item in items) ...[
+          MagicalCard(
+            radius: 19,
+            onTap: item.onTap,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: item.color.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(item.icon, color: item.color, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        item.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.textMuted,
+                          fontSize: 11.5,
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(Icons.chevron_right_rounded, color: c.textSoft, size: 20),
+              ],
+            ),
+          ),
+          const SizedBox(height: 9),
+        ],
+        if (_weakWords.isNotEmpty)
+          MagicalCard(
+            radius: 19,
+            tint: c.warningSoft,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SmartReviewScreen()),
+            ).then((_) => _loadAnalytics()),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(Icons.auto_fix_high_rounded, color: c.warning, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Có ${_weakWords.length} từ hay nhầm cần ôn tập — Chạm để xử lý ngay',
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Icon(Icons.arrow_forward_ios_rounded,
+                    size: 14, color: c.warning),
+              ],
+            ),
+          ),
       ],
     );
   }
