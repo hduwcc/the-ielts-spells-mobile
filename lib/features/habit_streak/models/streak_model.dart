@@ -35,6 +35,27 @@ class StreakModel {
     );
   }
 
+  /// Confirmed continuous study days, anchored to the recorded activity date.
+  /// Unknown history and future dates are never marked as studied.
+  bool hasStudiedOn(DateTime day, {required DateTime today}) {
+    if (currentStreak <= 0) return false;
+    final parsed =
+        DateTime.tryParse((lastCompletedDate ?? '').split('T').first);
+    final anchor = parsed == null
+        ? (isCompletedToday
+            ? DateTime(today.year, today.month, today.day)
+            : null)
+        : DateTime(parsed.year, parsed.month, parsed.day);
+    if (anchor == null) return false;
+    final date = DateTime(day.year, day.month, day.day);
+    final currentDate = DateTime(today.year, today.month, today.day);
+    final start =
+        DateTime(anchor.year, anchor.month, anchor.day - currentStreak + 1);
+    return !date.isAfter(currentDate) &&
+        !date.isAfter(anchor) &&
+        !date.isBefore(start);
+  }
+
   StreakModel copyWith({
     int? currentStreak,
     int? longestStreak,

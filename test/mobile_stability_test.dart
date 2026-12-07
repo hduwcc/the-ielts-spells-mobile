@@ -50,8 +50,9 @@ void main() {
         }
         await tester.pumpWidget(MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: const TextScaler.linear(1.3)),
+            data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.3),
+                disableAnimations: true),
             child: child!,
           ),
           home: screen.value,

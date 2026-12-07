@@ -36,8 +36,11 @@ void main() {
     SharedPreferences.setMockInitialValues({});
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: HomeScreen(),
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!),
+        home: const HomeScreen(),
       ),
     );
 
@@ -46,35 +49,37 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
-    expect(find.text('The IELTS Spells'), findsOneWidget);
-    expect(find.text('Đọc truyện'), findsOneWidget);
+    expect(find.text('The IELTS Spells'), findsNothing);
+    expect(find.text('Luyện tập'), findsOneWidget);
     expect(find.text('Spellie'), findsOneWidget);
-    expect(find.textContaining('Lộ trình hôm nay'), findsOneWidget);
+    expect(find.textContaining('Hôm nay cùng'), findsOneWidget);
     expect(find.text('Cửa hàng'), findsOneWidget);
     expect(find.text('Bạn bè'), findsOneWidget);
     expect(find.text('Xếp hạng'), findsOneWidget);
-    expect(find.text('Đấu trường Mini-Games'), findsOneWidget);
+    expect(find.text('Trung tâm luyện tập'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Đọc truyện Song ngữ (Anh - Việt)'),
+      find.text('Truyện song ngữ'),
       100,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Đọc truyện Song ngữ (Anh - Việt)'), findsOneWidget);
+    expect(find.text('Truyện song ngữ'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Sổ từ vựng cá nhân'),
+      find.text('Từ vựng & SRS'),
       100,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Sổ từ vựng cá nhân'), findsOneWidget);
+    expect(find.text('Từ vựng & SRS'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Luyện Nói Phản Xạ'),
+      find.text('Quick Speaking'),
       100,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Luyện Nói Phản Xạ'), findsOneWidget);
+    expect(find.text('Quick Speaking'), findsOneWidget);
   });
 
-  testWidgets('Home screen desktop wide layout shows Bilingual Stories without overflow', (WidgetTester tester) async {
+  testWidgets(
+      'Home screen desktop wide layout shows Bilingual Stories without overflow',
+      (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
@@ -82,8 +87,11 @@ void main() {
     SharedPreferences.setMockInitialValues({});
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: HomeScreen(),
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!),
+        home: const HomeScreen(),
       ),
     );
 
@@ -91,19 +99,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
-    expect(find.text('Đọc truyện'), findsOneWidget);
+    expect(find.text('Luyện tập'), findsOneWidget);
     expect(find.text('Spellie'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Đọc truyện Song ngữ (Anh - Việt)'),
+      find.text('Truyện song ngữ'),
       120,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Đọc truyện Song ngữ (Anh - Việt)'), findsOneWidget);
-    expect(find.text('Sổ từ vựng cá nhân'), findsOneWidget);
-    expect(find.text('Luyện Nói Phản Xạ'), findsOneWidget);
+    expect(find.text('Truyện song ngữ'), findsOneWidget);
+    expect(find.text('Từ vựng & SRS'), findsOneWidget);
+    expect(find.text('Quick Speaking'), findsOneWidget);
   });
 
-  testWidgets('Mandatory MascotOnboardingScreen shows Ignis, Spellie and US/UK without skip',
+  testWidgets(
+      'Mandatory MascotOnboardingScreen shows Ignis, Spellie and US/UK without skip',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;

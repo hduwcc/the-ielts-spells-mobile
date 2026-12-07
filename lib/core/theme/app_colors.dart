@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Semantic Light/Dark palette aligned 1:1 with `the-ielts-spells-frontend` CSS variables.
+/// Mobile Light/Dark surfaces using the shared IELTS Spells brand colors.
 @immutable
 class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   final Color canvas;
@@ -27,22 +27,34 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   final bool isDark;
 
   Color get info => isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
-  Color get success => isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
-  Color get warning => isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
+  Color get success =>
+      isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
+  Color get warning =>
+      isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
   Color get error => isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
   Color get gold => isDark ? const Color(0xFFFBBF24) : const Color(0xFFCA8A04);
-  Color get brandStart => isDark ? const Color(0xFF3E1826) : const Color(0xFF541C31);
-  Color get brandEnd => isDark ? const Color(0xFFBE4F74) : const Color(0xFFA83E5E);
+  Color get brandStart =>
+      isDark ? const Color(0xFF3E1826) : const Color(0xFF541C31);
+  Color get brandEnd =>
+      isDark ? const Color(0xFFBE4F74) : const Color(0xFFA83E5E);
 
   // Skill Accents synced with Web `StudentPracticePage` & `history/page.tsx`
-  Color get readingAccent => isDark ? const Color(0xFFE17A9B) : const Color(0xFF934C5E);
-  Color get readingSoft => isDark ? const Color(0xFF392630) : const Color(0xFFFFF4F6);
-  Color get listeningAccent => isDark ? const Color(0xFF7CA3F2) : const Color(0xFF486AA9);
-  Color get listeningSoft => isDark ? const Color(0xFF1F2B42) : const Color(0xFFF3F6FF);
-  Color get writingAccent => isDark ? const Color(0xFFF5A962) : const Color(0xFF9A5B22);
-  Color get writingSoft => isDark ? const Color(0xFF38271A) : const Color(0xFFFFF8EE);
-  Color get speakingAccent => isDark ? const Color(0xFFB394E8) : const Color(0xFF7957A2);
-  Color get speakingSoft => isDark ? const Color(0xFF2D2240) : const Color(0xFFF8F4FF);
+  Color get readingAccent =>
+      isDark ? const Color(0xFFE17A9B) : const Color(0xFF934C5E);
+  Color get readingSoft =>
+      isDark ? const Color(0xFF392630) : const Color(0xFFFFF4F6);
+  Color get listeningAccent =>
+      isDark ? const Color(0xFF7CA3F2) : const Color(0xFF486AA9);
+  Color get listeningSoft =>
+      isDark ? const Color(0xFF1F2B42) : const Color(0xFFF3F6FF);
+  Color get writingAccent =>
+      isDark ? const Color(0xFFF5A962) : const Color(0xFF9A5B22);
+  Color get writingSoft =>
+      isDark ? const Color(0xFF38271A) : const Color(0xFFFFF8EE);
+  Color get speakingAccent =>
+      isDark ? const Color(0xFFB394E8) : const Color(0xFF7957A2);
+  Color get speakingSoft =>
+      isDark ? const Color(0xFF2D2240) : const Color(0xFFF8F4FF);
 
   // Semantic convenience aliases used across feature screens
   Color get borderCard => border;
@@ -77,22 +89,22 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   });
 
   static const light = AppSemanticColors(
-    canvas: Color(0xFFF8F6F7),
-    surface: Color(0xFFFFFFFF),
-    surfaceRaised: Color(0xFFFDFBFB),
-    surfaceSoft: Color(0xFFF4EFEA),
-    border: Color(0xFFE8E2D5),
-    borderSubtle: Color(0xFFF0E8ED),
-    textPrimary: Color(0xFF1E1B18),
+    canvas: Color(0xFFFFF5F5),
+    surface: Color(0xFFFFFEFC),
+    surfaceRaised: Color(0xFFFFE8F0),
+    surfaceSoft: Color(0xFFFBE6EE),
+    border: Color(0xFFE9D5DE),
+    borderSubtle: Color(0xFFF4E8EC),
+    textPrimary: Color(0xFF3A2030),
     textMuted: Color(0xFF6F676C),
     textSoft: Color(0xFF857F7A),
     accent: Color(0xFF894C5B),
     accentStrong: Color(0xFF723C4A),
-    accentSoft: Color(0xFFF7E5EA),
-    primaryAction: Color(0xFFBD4F70),
-    primaryActionHover: Color(0xFFA83E5E),
+    accentSoft: Color(0xFFF8DCE8),
+    primaryAction: Color(0xFFA63F62),
+    primaryActionHover: Color(0xFF8B3151),
     heroStart: Color(0xFFFFFFFF),
-    heroEnd: Color(0xFFF7E5EA),
+    heroEnd: Color(0xFFF3B6CE),
     goldSoft: Color(0xFFFEF9C3),
     successSoft: Color(0xFFE8F7F0),
     warningSoft: Color(0xFFFFF4E5),
@@ -112,7 +124,7 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     textMuted: Color(0xFFBEB2BC),
     textSoft: Color(0xFF91858F),
     accent: Color(0xFFE17A9B),
-    accentStrong: Color(0xFFBE4F74),
+    accentStrong: Color(0xFFF0A1BC),
     accentSoft: Color(0xFF392630),
     primaryAction: Color(0xFFBE4F74),
     primaryActionHover: Color(0xFFD46287),
@@ -194,7 +206,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
       accentStrong: Color.lerp(accentStrong, other.accentStrong, t)!,
       accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
       primaryAction: Color.lerp(primaryAction, other.primaryAction, t)!,
-      primaryActionHover: Color.lerp(primaryActionHover, other.primaryActionHover, t)!,
+      primaryActionHover:
+          Color.lerp(primaryActionHover, other.primaryActionHover, t)!,
       heroStart: Color.lerp(heroStart, other.heroStart, t)!,
       heroEnd: Color.lerp(heroEnd, other.heroEnd, t)!,
       goldSoft: Color.lerp(goldSoft, other.goldSoft, t)!,
@@ -221,7 +234,8 @@ class AppColors {
   static const Color primaryLight = Color(0xFFE17A9B); // Dark rose highlight
   static const Color primaryDark = Color(0xFF723C4A); // --student-accent-strong
   static const Color primarySubtle = Color(0xFFF7E5EA); // --student-accent-soft
-  static const Color primaryHover = Color(0xFFA83E5E); // --student-primary-action-hover
+  static const Color primaryHover =
+      Color(0xFFA83E5E); // --student-primary-action-hover
 
   // Secondary & Accents
   static const Color secondary = Color(0xFF894C5B); // --student-accent
@@ -243,7 +257,8 @@ class AppColors {
   static const Color backgroundWhite = Color(0xFFFFFFFF);
   static const Color surface = Color(0xFFFFFFFF); // --student-surface
   static const Color surfaceMuted = Color(0xFFF4EFEA); // --student-surface-soft
-  static const Color surfaceElevated = Color(0xFFFDFBFB); // --student-surface-raised
+  static const Color surfaceElevated =
+      Color(0xFFFDFBFB); // --student-surface-raised
 
   // Hairline Borders
   static const Color border = Color(0xFFE8E2D5); // --student-border

@@ -18,7 +18,16 @@ class StoryLibraryScreen extends StatefulWidget {
 }
 
 class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
-  static const List<String> _cefrOptions = ['FOR_YOU', 'ALL', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+  static const List<String> _cefrOptions = [
+    'FOR_YOU',
+    'ALL',
+    'A1',
+    'A2',
+    'B1',
+    'B2',
+    'C1',
+    'C2'
+  ];
 
   final BilingualStoryRepository _repo = BilingualStoryRepository.instance;
   final TextEditingController _searchController = TextEditingController();
@@ -88,7 +97,9 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
       } else if (_selectedCefr != 'ALL' && s.cefr != _selectedCefr) {
         return false;
       }
-      if (_selectedCategory != 'ALL' && s.category != _selectedCategory) return false;
+      if (_selectedCategory != 'ALL' && s.category != _selectedCategory) {
+        return false;
+      }
       if (_onlyBookmarked && !_bookmarks.contains(s.id)) return false;
       if (q.isNotEmpty) {
         final match = s.titleEn.toLowerCase().contains(q) ||
@@ -126,7 +137,7 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
       appBar: AppBar(
         backgroundColor: c.surface,
         foregroundColor: c.textPrimary,
-        title: const Text('Truyện Song ngữ (Anh - Việt)'),
+        title: const Text('Truyện song ngữ'),
         actions: [
           IconButton(
             tooltip: _onlyBookmarked ? 'Xem tất cả truyện' : 'Truyện đã lưu',
@@ -135,7 +146,9 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
               setState(() => _onlyBookmarked = !_onlyBookmarked);
             },
             icon: Icon(
-              _onlyBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+              _onlyBookmarked
+                  ? Icons.bookmark_rounded
+                  : Icons.bookmark_border_rounded,
               color: _onlyBookmarked ? c.primaryAction : c.textPrimary,
             ),
           ),
@@ -145,13 +158,21 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
           ? ListView(
               padding: const EdgeInsets.all(16),
               children: const [
-                AppSkeletonBox(height: 62, borderRadius: BorderRadius.all(Radius.circular(14))),
+                AppSkeletonBox(
+                    height: 62,
+                    borderRadius: BorderRadius.all(Radius.circular(14))),
                 SizedBox(height: 12),
-                AppSkeletonBox(height: 112, borderRadius: BorderRadius.all(Radius.circular(18))),
+                AppSkeletonBox(
+                    height: 112,
+                    borderRadius: BorderRadius.all(Radius.circular(18))),
                 SizedBox(height: 12),
-                AppSkeletonBox(height: 112, borderRadius: BorderRadius.all(Radius.circular(18))),
+                AppSkeletonBox(
+                    height: 112,
+                    borderRadius: BorderRadius.all(Radius.circular(18))),
                 SizedBox(height: 12),
-                AppSkeletonBox(height: 112, borderRadius: BorderRadius.all(Radius.circular(18))),
+                AppSkeletonBox(
+                    height: 112,
+                    borderRadius: BorderRadius.all(Radius.circular(18))),
               ],
             )
           : SafeArea(
@@ -165,10 +186,11 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                         children: [
                           // Collapsible Summary Banner
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
-                                colors: [c.brandStart, c.brandEnd],
+                                colors: [c.surfaceRaised, c.heroEnd],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               ),
@@ -176,13 +198,14 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                             ),
                             child: Row(
                               children: [
-                                const Icon(Icons.menu_book_rounded, color: Colors.white, size: 22),
+                                Icon(Icons.menu_book_rounded,
+                                    color: c.primaryAction, size: 22),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
                                     'Chạm vào từ bất kỳ khi đọc để tra từ điển & lưu vào Sổ từ vựng.',
                                     style: TextStyle(
-                                      color: Colors.white.withOpacity(0.95),
+                                      color: c.textPrimary,
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w500,
                                     ),
@@ -190,18 +213,21 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                                 ),
                                 const SizedBox(width: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.22),
+                                    color: c.surface,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Text(
                                     '${_completed.length}/${_allStories.length} đã đọc',
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style: TextStyle(
+                                      color: c.primaryAction,
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.bold,
-                                      fontFeatures: [FontFeature.tabularFigures()],
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -217,10 +243,12 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                             style: TextStyle(color: c.textPrimary),
                             decoration: InputDecoration(
                               hintText: 'Tìm tên truyện, chủ đề...',
-                              prefixIcon: Icon(Icons.search_rounded, color: c.accentStrong),
+                              prefixIcon: Icon(Icons.search_rounded,
+                                  color: c.accentStrong),
                               suffixIcon: _searchController.text.isNotEmpty
                                   ? IconButton(
-                                      icon: Icon(Icons.close_rounded, size: 18, color: c.textMuted),
+                                      icon: Icon(Icons.close_rounded,
+                                          size: 18, color: c.textMuted),
                                       onPressed: () {
                                         _searchController.clear();
                                         setState(() {});
@@ -229,7 +257,8 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                                   : null,
                               filled: true,
                               fillColor: c.surface,
-                              contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 12, horizontal: 14),
                             ),
                           ),
                           const SizedBox(height: 10),
@@ -240,7 +269,8 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
                               itemCount: _cefrOptions.length,
-                              separatorBuilder: (_, __) => const SizedBox(width: 8),
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 8),
                               itemBuilder: (_, idx) {
                                 final lvl = _cefrOptions[idx];
                                 final selected = _selectedCefr == lvl;
@@ -249,7 +279,8 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(20),
                                     side: BorderSide(
-                                      color: selected ? c.primaryAction : c.border,
+                                      color:
+                                          selected ? c.primaryAction : c.border,
                                     ),
                                   ),
                                   child: InkWell(
@@ -259,7 +290,8 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                                       setState(() => _selectedCefr = lvl);
                                     },
                                     child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14),
                                       child: Center(
                                         child: Text(
                                           lvl == 'FOR_YOU'
@@ -268,7 +300,9 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                                           style: TextStyle(
                                             fontSize: 12.5,
                                             fontWeight: FontWeight.w700,
-                                            color: selected ? Colors.white : c.textMuted,
+                                            color: selected
+                                                ? Colors.white
+                                                : c.textMuted,
                                           ),
                                         ),
                                       ),
@@ -286,7 +320,8 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
                               itemCount: _categories.length,
-                              separatorBuilder: (_, __) => const SizedBox(width: 6),
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 6),
                               itemBuilder: (_, idx) {
                                 final cat = _categories[idx];
                                 final selected = _selectedCategory == cat;
@@ -295,16 +330,22 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                                     cat == 'ALL' ? 'Mọi chủ đề' : cat,
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: selected ? c.accentStrong : c.textMuted,
-                                      fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                                      color: selected
+                                          ? c.accentStrong
+                                          : c.textMuted,
+                                      fontWeight: selected
+                                          ? FontWeight.bold
+                                          : FontWeight.w500,
                                     ),
                                   ),
                                   selected: selected,
-                                  onSelected: (_) => setState(() => _selectedCategory = cat),
+                                  onSelected: (_) =>
+                                      setState(() => _selectedCategory = cat),
                                   selectedColor: c.accentSoft,
                                   backgroundColor: c.surface,
                                   side: BorderSide(
-                                    color: selected ? c.primaryAction : c.border,
+                                    color:
+                                        selected ? c.primaryAction : c.border,
                                   ),
                                 );
                               },
@@ -314,7 +355,6 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                       ),
                     ),
                   ),
-
                   if (stories.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
@@ -333,7 +373,8 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                       sliver: SliverList.separated(
                         itemCount: stories.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 12),
-                        itemBuilder: (_, idx) => _buildStoryCard(c, stories[idx]),
+                        itemBuilder: (_, idx) =>
+                            _buildStoryCard(c, stories[idx]),
                       ),
                     ),
                 ],
@@ -398,7 +439,8 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                   Icon(visual.icon, color: Colors.white, size: 28),
                   const SizedBox(height: 6),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
                       color: Colors.black.withOpacity(0.25),
                       borderRadius: BorderRadius.circular(6),
@@ -423,7 +465,8 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
                           color: cefrStyle.bg,
                           borderRadius: BorderRadius.circular(6),
@@ -451,7 +494,8 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                       if (isDone)
                         Padding(
                           padding: const EdgeInsets.only(right: 6),
-                          child: Icon(Icons.check_circle_rounded, color: c.success, size: 17),
+                          child: Icon(Icons.check_circle_rounded,
+                              color: c.success, size: 17),
                         ),
                       Material(
                         color: Colors.transparent,
@@ -473,8 +517,11 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                           child: Padding(
                             padding: const EdgeInsets.all(8),
                             child: Icon(
-                              isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-                              color: isBookmarked ? c.primaryAction : c.textSoft,
+                              isBookmarked
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                              color:
+                                  isBookmarked ? c.primaryAction : c.textSoft,
                               size: 20,
                             ),
                           ),
@@ -508,7 +555,9 @@ class _StoryLibraryScreenState extends State<StoryLibraryScreen> {
                   ],
                   const SizedBox(height: 4),
                   Text(
-                    story.summaryVi.isNotEmpty ? story.summaryVi : story.summaryEn,
+                    story.summaryVi.isNotEmpty
+                        ? story.summaryVi
+                        : story.summaryEn,
                     style: TextStyle(
                       fontSize: 12,
                       color: c.textMuted,

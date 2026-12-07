@@ -117,14 +117,17 @@ void main() {
         home: const SpellsShopScreen(),
       ));
       await tester.pumpAndSettle();
-      expect(find.text('Phòng thử đồ'), findsOneWidget);
+      expect(find.text('Thử trang phục cho linh vật'), findsOneWidget);
+      await tester.tap(find.text('Thử trang phục cho linh vật'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byTooltip('Tư thế tiếp theo'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Tư thế tiếp theo'));
       await tester.pumpAndSettle();
       expect(find.text('Chào bạn · 2/9'), findsOneWidget);
       expect(EconomyService.instance.current.equippedSkin, 'ARCHMAGE_ROBE');
-      await tester.ensureVisible(find.text('Đồ gốc'));
+      await tester.scrollUntilVisible(find.text('Đồ gốc'), 200,
+          scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Đồ gốc'));
       await tester.pumpAndSettle();

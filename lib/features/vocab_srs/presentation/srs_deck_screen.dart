@@ -57,17 +57,18 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
     final notebook = await ApiClient.getStudentVocabularyNotebook();
     final summary = notebook['summary'] as Map<String, dynamic>? ?? {};
     _personalCards = List<Map<String, dynamic>>.from(
-      (notebook['cards'] as List? ?? []).map((c) => Map<String, dynamic>.from(c as Map)),
+      (notebook['cards'] as List? ?? [])
+          .map((c) => Map<String, dynamic>.from(c as Map)),
     );
     _personalTopics = List<Map<String, dynamic>>.from(
-      (notebook['topics'] as List? ?? []).map((t) => Map<String, dynamic>.from(t as Map)),
+      (notebook['topics'] as List? ?? [])
+          .map((t) => Map<String, dynamic>.from(t as Map)),
     );
 
     // 2. Load Curated Decks
     final rawDecks = await ApiClient.getCuratedDecks();
-    _curatedDecks = rawDecks
-        .map((d) => CuratedDeckSummary.fromJson(d))
-        .toList();
+    _curatedDecks =
+        rawDecks.map((d) => CuratedDeckSummary.fromJson(d)).toList();
 
     // 3. Compute Metrics
     int notLearned = (summary['notLearned'] as num?)?.toInt() ?? 0;
@@ -102,7 +103,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
     final sessionData = await ApiClient.getCuratedDeckSession(deck.id);
     final rawItems = (sessionData['items'] as List? ?? []);
     final sessionItems = rawItems
-        .map((it) => CuratedVocabItem.fromJson(Map<String, dynamic>.from(it as Map)))
+        .map((it) =>
+            CuratedVocabItem.fromJson(Map<String, dynamic>.from(it as Map)))
         .toList();
 
     setState(() => _loadingDeckId = null);
@@ -398,7 +400,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    _buildCategoryPill('ALL', 'Tất cả bộ từ (${_curatedDecks.length})'),
+                    _buildCategoryPill(
+                        'ALL', 'Tất cả bộ từ (${_curatedDecks.length})'),
                     const SizedBox(width: 8),
                     _buildCategoryPill('BASIC', 'Basic (Cơ bản)'),
                     const SizedBox(width: 8),
@@ -415,7 +418,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                 decoration: InputDecoration(
                   hintText: 'Tìm theo chủ đề, từ khóa...',
                   hintStyle: TextStyle(fontSize: 13, color: c.textSoft),
-                  prefixIcon: Icon(Icons.search_rounded, size: 18, color: c.textSoft),
+                  prefixIcon:
+                      Icon(Icons.search_rounded, size: 18, color: c.textSoft),
                   filled: true,
                   fillColor: c.canvas,
                   contentPadding: const EdgeInsets.symmetric(vertical: 10),
@@ -444,7 +448,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                   subtitle: 'Thử đổi bộ lọc cấp độ hoặc từ khóa tìm kiếm.',
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   itemCount: filteredDecks.length,
                   itemBuilder: (context, idx) =>
                       _buildCuratedDeckCard(filteredDecks[idx]),
@@ -569,7 +574,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                           : 0,
                       strokeWidth: 4,
                       backgroundColor: c.borderSoft,
-                      valueColor: AlwaysStoppedAnimation<Color>(c.primaryAction),
+                      valueColor:
+                          AlwaysStoppedAnimation<Color>(c.primaryAction),
                     ),
                   ),
                   Text(
@@ -635,9 +641,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                     ),
                     elevation: 0,
                   ),
-                  onPressed: isDeckLoading
-                      ? null
-                      : () => _startCuratedSession(deck),
+                  onPressed:
+                      isDeckLoading ? null : () => _startCuratedSession(deck),
                   icon: isDeckLoading
                       ? const SizedBox(
                           width: 14,
@@ -669,9 +674,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  onPressed: isDeckLoading
-                      ? null
-                      : () => _openCuratedDeckDetail(deck),
+                  onPressed:
+                      isDeckLoading ? null : () => _openCuratedDeckDetail(deck),
                   child: const Text(
                     'Xem từ',
                     style: TextStyle(
@@ -694,7 +698,9 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
   Widget _buildPersonalNotebookTab() {
     final c = AppColors.of(context);
     final filtered = _personalCards.where((card) {
-      if (_activeTopicId != null && card['topicId'] != _activeTopicId) return false;
+      if (_activeTopicId != null && card['topicId'] != _activeTopicId) {
+        return false;
+      }
       final q = _personalSearchQuery.trim().toLowerCase();
       if (q.isEmpty) return true;
       final term = (card['term'] ?? '').toString().toLowerCase();
@@ -719,17 +725,24 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                         child: Container(
                           constraints: const BoxConstraints(minHeight: 38),
                           alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 7),
                           decoration: BoxDecoration(
-                            color: _activeTopicId == null ? c.primaryAction : c.surfaceMuted,
+                            color: _activeTopicId == null
+                                ? c.primaryAction
+                                : c.surfaceMuted,
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
                             'Tất cả (${_personalCards.length})',
                             style: TextStyle(
                               fontSize: 12.5,
-                              fontWeight: _activeTopicId == null ? FontWeight.w700 : FontWeight.w500,
-                              color: _activeTopicId == null ? Colors.white : c.textMuted,
+                              fontWeight: _activeTopicId == null
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: _activeTopicId == null
+                                  ? Colors.white
+                                  : c.textMuted,
                             ),
                           ),
                         ),
@@ -739,11 +752,13 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(left: 8),
                           child: GestureDetector(
-                            onTap: () => setState(() => _activeTopicId = top['id']),
+                            onTap: () =>
+                                setState(() => _activeTopicId = top['id']),
                             child: Container(
                               constraints: const BoxConstraints(minHeight: 38),
                               alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 7),
                               decoration: BoxDecoration(
                                 color: isSel ? c.primaryAction : c.surfaceMuted,
                                 borderRadius: BorderRadius.circular(20),
@@ -752,7 +767,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                                 top['name'] ?? 'Chủ đề',
                                 style: TextStyle(
                                   fontSize: 12.5,
-                                  fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
+                                  fontWeight:
+                                      isSel ? FontWeight.w700 : FontWeight.w500,
                                   color: isSel ? Colors.white : c.textMuted,
                                 ),
                               ),
@@ -771,7 +787,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                 decoration: InputDecoration(
                   hintText: 'Tìm từ trong sổ cá nhân...',
                   hintStyle: TextStyle(fontSize: 13, color: c.textSoft),
-                  prefixIcon: Icon(Icons.search_rounded, size: 18, color: c.textSoft),
+                  prefixIcon:
+                      Icon(Icons.search_rounded, size: 18, color: c.textSoft),
                   filled: true,
                   fillColor: c.canvas,
                   contentPadding: const EdgeInsets.symmetric(vertical: 10),
@@ -819,7 +836,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                     icon: const Icon(Icons.style_rounded, size: 18),
                     label: Text(
                       'Ôn tập ${filtered.length} từ →',
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                      style: const TextStyle(
+                          fontSize: 13.5, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -844,10 +862,12 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                                 term: item['term']?.toString() ?? '',
                                 partOfSpeech: item['partOfSpeech']?.toString(),
                                 meaning: item['meaning']?.toString() ?? '',
-                                exampleSentence: item['exampleSentence']?.toString(),
+                                exampleSentence:
+                                    item['exampleSentence']?.toString(),
                                 collocations: const [],
                                 masteryStatus:
-                                    (item['masteryStatus'] ?? 'NOT_LEARNED').toString(),
+                                    (item['masteryStatus'] ?? 'NOT_LEARNED')
+                                        .toString(),
                                 savedInNotebook: true,
                               ))
                           .toList();
@@ -864,7 +884,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                     icon: const Icon(Icons.headphones_rounded, size: 18),
                     label: const Text(
                       'Podcast',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                      style:
+                          TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -877,10 +898,12 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
               ? const AppEmptyState(
                   icon: Icons.menu_book_rounded,
                   title: 'Chưa có từ vựng nào trong Sổ cá nhân',
-                  subtitle: 'Lưu từ khi đọc truyện, tra từ điển hoặc từ Kho từ vựng nhé.',
+                  subtitle:
+                      'Lưu từ khi đọc truyện, tra từ điển hoặc từ Kho từ vựng nhé.',
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   itemCount: filtered.length,
                   itemBuilder: (context, idx) =>
                       _buildPersonalCardItem(filtered[idx]),
@@ -895,7 +918,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
     final term = card['term'] ?? '';
     final meaning = card['meaning'] ?? '';
     final pos = card['partOfSpeech'];
-    final status = (card['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
+    final status =
+        (card['masteryStatus'] ?? 'NOT_LEARNED').toString().toUpperCase();
     final isMastered = status == 'MASTERED';
     final isFamiliar = status == 'FAMILIAR';
     final statusColor = isMastered
@@ -1014,7 +1038,10 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                 Text(
                   'Bạn đã ôn hết các từ trong sổ cá nhân!',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary),
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: c.textPrimary),
                 ),
                 const SizedBox(height: 24),
                 ElevatedButton(
@@ -1052,6 +1079,15 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
       ),
       body: Column(
         children: [
+          Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(
+                      value: (_studyIndex + 1) / _personalCards.length,
+                      minHeight: 6,
+                      backgroundColor: c.borderSubtle,
+                      color: c.primaryAction))),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -1065,12 +1101,17 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    color: c.surface,
-                    borderRadius: BorderRadius.circular(22),
+                    gradient: LinearGradient(
+                        colors: [c.surface, c.surfaceRaised],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter),
+                    borderRadius: BorderRadius.circular(28),
                     border: Border.all(color: c.borderCard),
                   ),
                   child: Center(
-                    child: Column(
+                    child: SingleChildScrollView(
+                        child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         if (!_isStudyCardFlipped) ...[
@@ -1151,7 +1192,7 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                           ],
                         ],
                       ],
-                    ),
+                    )),
                   ),
                 ),
               ),
@@ -1175,7 +1216,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                       );
                       _nextStudyCard();
                     },
-                    child: const Text('Quên', style: TextStyle(fontWeight: FontWeight.w700)),
+                    child: const Text('Quên',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1194,7 +1236,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                       );
                       _nextStudyCard();
                     },
-                    child: const Text('Nhớ sơ sơ', style: TextStyle(fontWeight: FontWeight.w700)),
+                    child: const Text('Nhớ sơ sơ',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1214,7 +1257,8 @@ class _SrsDeckScreenState extends State<SrsDeckScreen> {
                       );
                       _nextStudyCard();
                     },
-                    child: const Text('Đã thuộc', style: TextStyle(fontWeight: FontWeight.w700)),
+                    child: const Text('Đã thuộc',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
                 ),
               ],

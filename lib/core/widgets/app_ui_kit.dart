@@ -19,7 +19,8 @@ class AppTypography {
   static TextStyle tabularStyle(TextStyle style) =>
       style.copyWith(fontFeatures: tabular);
 
-  static TextStyle metricValue(AppSemanticColors c, {double size = 22, Color? color}) =>
+  static TextStyle metricValue(AppSemanticColors c,
+          {double size = 22, Color? color}) =>
       TextStyle(
         fontSize: size,
         fontWeight: FontWeight.w700,
@@ -77,7 +78,8 @@ class AppSectionHeader extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     subtitle!,
-                    style: TextStyle(fontSize: 12.5, color: c.textMuted, height: 1.3),
+                    style: TextStyle(
+                        fontSize: 12.5, color: c.textMuted, height: 1.3),
                   ),
                 ],
               ],
@@ -88,7 +90,8 @@ class AppSectionHeader extends StatelessWidget {
               onPressed: onAction,
               style: TextButton.styleFrom(
                 minimumSize: const Size(44, 40),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -102,7 +105,8 @@ class AppSectionHeader extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 2),
-                  Icon(Icons.chevron_right_rounded, size: 17, color: c.accentStrong),
+                  Icon(Icons.chevron_right_rounded,
+                      size: 17, color: c.accentStrong),
                 ],
               ),
             ),
@@ -138,7 +142,11 @@ class AppGroupedSection extends StatelessWidget {
     for (int i = 0; i < children.length; i++) {
       spaced.add(children[i]);
       if (showDividers && i < children.length - 1) {
-        spaced.add(Divider(height: 1, indent: dividerIndent, endIndent: 16, color: c.borderSubtle));
+        spaced.add(Divider(
+            height: 1,
+            indent: dividerIndent,
+            endIndent: 16,
+            color: c.borderSubtle));
       }
     }
     return Container(
@@ -147,6 +155,14 @@ class AppGroupedSection extends StatelessWidget {
         color: backgroundColor ?? c.surface,
         borderRadius: BorderRadius.circular(borderRadius),
         border: Border.all(color: c.isDark ? c.borderSubtle : c.border),
+        boxShadow: c.isDark
+            ? null
+            : [
+                BoxShadow(
+                    color: c.primaryAction.withValues(alpha: .07),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4))
+              ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
@@ -207,7 +223,8 @@ class AppGroupedRow extends StatelessWidget {
                       color: iconBgColor ?? c.accentSoft,
                       borderRadius: BorderRadius.circular(11),
                     ),
-                    child: Icon(icon, size: 20, color: iconColor ?? c.accentStrong),
+                    child: Icon(icon,
+                        size: 20, color: iconColor ?? c.accentStrong),
                   ),
                   const SizedBox(width: 12),
                 ],
@@ -241,7 +258,8 @@ class AppGroupedRow extends StatelessWidget {
                 const SizedBox(width: 8),
                 trailing ??
                     (onTap != null
-                        ? Icon(Icons.chevron_right_rounded, size: 20, color: c.textSoft)
+                        ? Icon(Icons.chevron_right_rounded,
+                            size: 20, color: c.textSoft)
                         : const SizedBox.shrink()),
               ],
             ),
@@ -257,16 +275,18 @@ class AppStatItem {
   final String value;
   final Color? valueColor;
   final Color? accent;
+  final Widget? illustration;
 
   const AppStatItem({
     required this.label,
     required this.value,
     this.valueColor,
     this.accent,
+    this.illustration,
   });
 }
 
-/// Compact multi-metric horizontal strip with tabular digits & hairline dividers.
+/// Tabular metrics that become separate rows when the user enlarges text.
 class AppStatStrip extends StatelessWidget {
   final List<AppStatItem> items;
   final Color? backgroundColor;
@@ -287,42 +307,73 @@ class AppStatStrip extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: c.border),
       ),
-      child: Row(
-        children: [
-          for (int i = 0; i < items.length; i++) ...[
-            if (i > 0) Container(width: 1, height: 30, color: c.borderSubtle),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    items[i].value,
-                    style: AppTypography.metricValue(
-                      c,
-                      size: 18,
-                      color: items[i].valueColor ?? items[i].accent ?? c.textPrimary,
+      child: MediaQuery.textScalerOf(context).scale(1) > 1.3
+          ? Column(children: [
+              for (final item in items)
+                Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                    child: Row(children: [
+                      Expanded(
+                          child: Text(item.label,
+                              style: TextStyle(
+                                  color: c.textMuted,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500))),
+                      const SizedBox(width: 12),
+                      Expanded(
+                          child: Text(item.value,
+                              textAlign: TextAlign.right,
+                              style: AppTypography.metricValue(c,
+                                  size: 18,
+                                  color: item.valueColor ??
+                                      item.accent ??
+                                      c.textPrimary))),
+                    ])),
+            ])
+          : Row(
+              children: [
+                for (int i = 0; i < items.length; i++) ...[
+                  if (i > 0)
+                    Container(width: 1, height: 30, color: c.borderSubtle),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (items[i].illustration != null) ...[
+                          items[i].illustration!,
+                          const SizedBox(height: 5),
+                        ],
+                        Text(
+                          items[i].value,
+                          style: AppTypography.metricValue(
+                            c,
+                            size: 18,
+                            color: items[i].valueColor ??
+                                items[i].accent ??
+                                c.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          items[i].label,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: c.textMuted,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    items[i].label,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: c.textMuted,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
                   ),
                 ],
-              ),
+              ],
             ),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -414,7 +465,8 @@ class AppEmptyState extends StatelessWidget {
               Text(
                 subtitle,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13.5, color: c.textMuted, height: 1.4),
+                style:
+                    TextStyle(fontSize: 13.5, color: c.textMuted, height: 1.4),
               ),
             ],
             if (actionLabel != null && onAction != null) ...[

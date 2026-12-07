@@ -1,3 +1,4 @@
+import '../../../core/widgets/illustrated_surface.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/audio_service.dart';
@@ -56,7 +57,9 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
   void initState() {
     super.initState();
     _activeMode = widget.initialMode;
-    AudioService.init();
+    if (AudioService.soundEnabled) {
+      AudioService.init();
+    }
     _loadAutoVoicePref();
     _initGreeting();
   }
@@ -166,7 +169,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
       history: _messages,
       storyContext: widget.storyContext,
     );
-    if (_activeMode == MentorMode.shadowing || _activeMode == MentorMode.roleplay) {
+    if (_activeMode == MentorMode.shadowing ||
+        _activeMode == MentorMode.roleplay) {
       await DailyRoutineService.instance.markStepCompleted('SPEAK');
     }
     if (!mounted) return;
@@ -235,32 +239,52 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
           if (found != null && mounted) {
             Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => StoryReaderScreen(story: found)),
+              MaterialPageRoute(
+                  builder: (_) => StoryReaderScreen(story: found)),
             );
             return;
           }
         }
         if (mounted) {
-          Navigator.push(context, MaterialPageRoute(builder: (_) => const StoryLibraryScreen()));
+          Navigator.push(context,
+              MaterialPageRoute(builder: (_) => const StoryLibraryScreen()));
         }
         break;
       case 'STORY_LIBRARY':
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const StoryLibraryScreen()));
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => const StoryLibraryScreen()));
         break;
       case 'SMART_REVIEW':
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const SmartReviewScreen()));
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => const SmartReviewScreen()));
         break;
       case 'SPEED_VOCAB':
-        Navigator.push(context, MaterialPageRoute(builder: (_) => SpeedVocabScreen(cefrLevel: cefr, difficulty: cefr.toGameDifficulty())));
+        Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) => SpeedVocabScreen(
+                    cefrLevel: cefr, difficulty: cefr.toGameDifficulty())));
         break;
       case 'COLLOCATION':
-        Navigator.push(context, MaterialPageRoute(builder: (_) => CollocationHunterScreen(cefrLevel: cefr, difficulty: cefr.toGameDifficulty())));
+        Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) => CollocationHunterScreen(
+                    cefrLevel: cefr, difficulty: cefr.toGameDifficulty())));
         break;
       case 'GRAMMAR':
-        Navigator.push(context, MaterialPageRoute(builder: (_) => GrammarDetectiveScreen(cefrLevel: cefr, difficulty: cefr.toGameDifficulty())));
+        Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) => GrammarDetectiveScreen(
+                    cefrLevel: cefr, difficulty: cefr.toGameDifficulty())));
         break;
       case 'PVP_ARENA':
-        Navigator.push(context, MaterialPageRoute(builder: (_) => PvpArenaScreen(difficulty: cefr.toGameDifficulty())));
+        Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) =>
+                    PvpArenaScreen(difficulty: cefr.toGameDifficulty())));
         break;
       case 'QUICK_SPEAKING':
       default:
@@ -276,7 +300,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
     showModalBottomSheet(
       context: context,
       backgroundColor: AppColors.of(context).surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
@@ -289,7 +314,10 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                 children: [
                   Text(
                     'Đổi Linh Vật & Accent',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -304,11 +332,14 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                         child: GestureDetector(
                           onTap: () => setModalState(() => selectedKind = k),
                           child: Container(
-                            margin: EdgeInsets.only(right: k == MascotKind.dragon ? 10 : 0),
+                            margin: EdgeInsets.only(
+                                right: k == MascotKind.dragon ? 10 : 0),
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
                               color: isPicked
-                                  ? (c.isDark ? k.accentColor.withValues(alpha: 0.16) : k.subtleBg)
+                                  ? (c.isDark
+                                      ? k.accentColor.withValues(alpha: 0.16)
+                                      : k.subtleBg)
                                   : c.canvas,
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
@@ -318,10 +349,17 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                             ),
                             child: Column(
                               children: [
-                                SpellieMascotWidget(kind: k, pose: MascotPose.greeting, size: 58, animateFloat: false),
+                                SpellieMascotWidget(
+                                    kind: k,
+                                    pose: MascotPose.greeting,
+                                    size: 58,
+                                    animateFloat: false),
                                 const SizedBox(height: 4),
                                 Text('${k.displayName} (${k.genderLabel})',
-                                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: k.accentColor)),
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13,
+                                        color: k.accentColor)),
                               ],
                             ),
                           ),
@@ -335,15 +373,21 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                       final isPicked = selectedAccent == acc;
                       return Expanded(
                         child: GestureDetector(
-                          onTap: () => setModalState(() => selectedAccent = acc),
+                          onTap: () =>
+                              setModalState(() => selectedAccent = acc),
                           child: Container(
-                            margin: EdgeInsets.only(right: acc == MascotAccent.us ? 8 : 0),
+                            margin: EdgeInsets.only(
+                                right: acc == MascotAccent.us ? 8 : 0),
                             padding: const EdgeInsets.symmetric(vertical: 10),
                             decoration: BoxDecoration(
-                              color: isPicked ? selectedKind.accentColor : c.canvas,
+                              color: isPicked
+                                  ? selectedKind.accentColor
+                                  : c.canvas,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: isPicked ? selectedKind.accentColor : c.borderCard,
+                                color: isPicked
+                                    ? selectedKind.accentColor
+                                    : c.borderCard,
                               ),
                             ),
                             child: Center(
@@ -352,7 +396,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 12.5,
-                                  color: isPicked ? Colors.white : c.textPrimary,
+                                  color:
+                                      isPicked ? Colors.white : c.textPrimary,
                                 ),
                               ),
                             ),
@@ -369,10 +414,13 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                         backgroundColor: selectedKind.accentColor,
                         foregroundColor: Colors.white,
                         minimumSize: const Size(double.infinity, 48),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
                       ),
                       onPressed: () async {
-                        await LearnerProfileService.instance.updateMascotAndAccent(selectedKind, selectedAccent);
+                        await LearnerProfileService.instance
+                            .updateMascotAndAccent(
+                                selectedKind, selectedAccent);
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) setState(() {});
                       },
@@ -400,72 +448,49 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
         return Scaffold(
           backgroundColor: c.canvas,
           appBar: AppBar(
-            title: GestureDetector(
-              onTap: _showMentorSwitcher,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: mentor.accentColor.withValues(alpha: 0.14),
-                    child: SpellieMascotWidget(
-                      kind: mentor.mascotKind,
-                      pose: _isSending
-                          ? MascotPose.thinking
-                          : (_speakingMessageId != null ? MascotPose.speaking : MascotPose.idle),
-                      size: 32,
-                      animateFloat: false,
-                    ),
-                  ),
+            title: InkWell(
+                onTap: _showMentorSwitcher,
+                child: Row(children: [
+                  SpellieMascotWidget(
+                      kind: mentor.mascotKind, size: 32, animateFloat: false),
                   const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            mentor.name,
-                            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary),
-                          ),
-                          const SizedBox(width: 5),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: mentor.accentColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              '${mentor.accentLabel} • ${profile.cefrLevel.code}',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: mentor.accentColor,
-                              ),
-                            ),
-                          ),
-                          Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: c.textPrimary),
-                        ],
-                      ),
-                      Text(
-                        mentor.specialty,
-                        style: TextStyle(fontSize: 11, color: c.textMuted),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                        Text(mentor.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: c.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800)),
+                        Text(
+                            '${mentor.accentLabel} · ${profile.cefrLevel.code}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: c.textMuted, fontSize: 10)),
+                      ])),
+                  Icon(Icons.keyboard_arrow_down_rounded,
+                      color: c.accent, size: 18),
+                ])),
             actions: [
               IconButton(
-                tooltip: _autoVoice ? 'Tắt tự động đọc giọng ${mentor.name}' : 'Bật tự động đọc giọng ${mentor.name}',
+                tooltip: _autoVoice
+                    ? 'Tắt tự động đọc giọng ${mentor.name}'
+                    : 'Bật tự động đọc giọng ${mentor.name}',
                 onPressed: _toggleAutoVoice,
                 icon: Icon(
-                  _autoVoice ? Icons.record_voice_over_rounded : Icons.voice_over_off_rounded,
+                  _autoVoice
+                      ? Icons.record_voice_over_rounded
+                      : Icons.voice_over_off_rounded,
                   color: _autoVoice ? mentor.accentColor : c.textSoft,
                 ),
               ),
               IconButton(
-                tooltip: _showVietnamese ? 'Ẩn bản dịch tiếng Việt' : 'Hiện bản dịch tiếng Việt',
+                tooltip: _showVietnamese
+                    ? 'Ẩn bản dịch tiếng Việt'
+                    : 'Hiện bản dịch tiếng Việt',
                 onPressed: () {
                   HapticService.selection();
                   setState(() => _showVietnamese = !_showVietnamese);
@@ -483,7 +508,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                 SizedBox(
                   height: 46,
                   child: ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     scrollDirection: Axis.horizontal,
                     itemCount: MentorMode.values.length,
                     separatorBuilder: (_, __) => const SizedBox(width: 8),
@@ -498,7 +524,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                             color: selected ? mentor.accentColor : c.surface,
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(
-                              color: selected ? mentor.accentColor : c.borderCard,
+                              color:
+                                  selected ? mentor.accentColor : c.borderCard,
                             ),
                           ),
                           child: Row(
@@ -526,7 +553,9 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                 ),
                 Expanded(
                   child: _isInitializing
-                      ? Center(child: CircularProgressIndicator(color: c.accentStrong))
+                      ? Center(
+                          child:
+                              CircularProgressIndicator(color: c.accentStrong))
                       : ListView.builder(
                           controller: _scrollController,
                           padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
@@ -534,12 +563,14 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                           itemBuilder: (_, idx) {
                             if (idx >= _messages.length) {
                               return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
                                 child: Row(
                                   children: [
                                     CircleAvatar(
                                       radius: 16,
-                                      backgroundColor: mentor.accentColor.withValues(alpha: 0.14),
+                                      backgroundColor: mentor.accentColor
+                                          .withValues(alpha: 0.14),
                                       child: SpellieMascotWidget(
                                         kind: mentor.mascotKind,
                                         pose: MascotPose.thinking,
@@ -561,8 +592,16 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                               );
                             }
                             final msg = _messages[idx];
-                            final isLastAi = !msg.isUser && idx == _messages.length - 1 && !_isSending;
-                            return _buildMessageBubble(msg, mentor, isLastAi);
+                            final isLastAi = !msg.isUser &&
+                                idx == _messages.length - 1 &&
+                                !_isSending;
+                            return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (idx == 0 && _messages.length == 1)
+                                    _buildWelcome(mentor),
+                                  _buildMessageBubble(msg, mentor, isLastAi),
+                                ]);
                           },
                         ),
                 ),
@@ -576,7 +615,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                     children: [
                       IconButton(
                         tooltip: 'Nói trực tiếp trong cuộc trò chuyện',
-                        icon: Icon(Icons.mic_rounded, color: mentor.accentColor),
+                        icon:
+                            Icon(Icons.mic_rounded, color: mentor.accentColor),
                         onPressed: () => _openInChatVoiceModal(mentor),
                       ),
                       Expanded(
@@ -586,11 +626,13 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                           textInputAction: TextInputAction.send,
                           style: TextStyle(color: c.textPrimary),
                           decoration: InputDecoration(
-                            hintText: 'Nhắn cho ${mentor.name} (${mentor.accentLabel})...',
+                            hintText:
+                                'Nhắn cho ${mentor.name} (${mentor.accentLabel})...',
                             hintStyle: TextStyle(color: c.textSoft),
                             filled: true,
                             fillColor: c.canvas,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(22),
                               borderSide: BorderSide.none,
@@ -602,7 +644,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                       CircleAvatar(
                         backgroundColor: mentor.accentColor,
                         child: IconButton(
-                          icon: const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 20),
+                          icon: const Icon(Icons.arrow_upward_rounded,
+                              color: Colors.white, size: 20),
                           onPressed: () => _send(_inputController.text),
                         ),
                       ),
@@ -617,18 +660,64 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
     );
   }
 
+  Widget _buildWelcome(ActiveCompanion mentor) {
+    final c = AppColors.of(context);
+    return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          IllustratedSurface(
+              padding: const EdgeInsets.all(18),
+              child: Row(children: [
+                SpellieMascotWidget(
+                    kind: mentor.mascotKind,
+                    pose: MascotPose.ieltsListening,
+                    size: 100,
+                    animateFloat: false),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text('Học cùng ${mentor.name}',
+                          style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      Text('Chọn cách luyện tập hôm nay.',
+                          style: TextStyle(
+                              color: c.textMuted, fontSize: 12, height: 1.5)),
+                    ])),
+              ])),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final mode in MentorMode.values
+                .where((mode) => mode != MentorMode.recommend))
+              ActionChip(
+                  avatar: Icon(mode.icon, size: 18, color: c.primaryAction),
+                  label: Text(mode.title),
+                  onPressed: _isSending ? null : () => _switchMode(mode)),
+          ]),
+        ]));
+  }
+
   MascotPose _poseForMessage(MentorChatMessage msg) {
     final q = msg.microQuest;
     if (q != null && q.pickedIndex != null) {
-      return q.pickedIndex == q.correctIndex ? MascotPose.celebration : MascotPose.encouraging;
+      return q.pickedIndex == q.correctIndex
+          ? MascotPose.celebration
+          : MascotPose.encouraging;
     }
-    if (_activeMode == MentorMode.shadowing || _activeMode == MentorMode.roleplay) {
+    if (_activeMode == MentorMode.shadowing ||
+        _activeMode == MentorMode.roleplay) {
       return MascotPose.speaking;
     }
     return MascotPose.teacher;
   }
 
-  Widget _buildMessageBubble(MentorChatMessage msg, ActiveCompanion mentor, bool showChips) {
+  Widget _buildMessageBubble(
+      MentorChatMessage msg, ActiveCompanion mentor, bool showChips) {
     final c = AppColors.of(context);
     if (msg.isUser) {
       return Align(
@@ -647,7 +736,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
           ),
           child: Text(
             msg.enText,
-            style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.4),
+            style:
+                const TextStyle(color: Colors.white, fontSize: 14, height: 1.4),
           ),
         ),
       );
@@ -678,7 +768,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                   decoration: BoxDecoration(
                     color: c.surface,
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: mentor.accentColor.withValues(alpha: 0.28)),
+                    border: Border.all(
+                        color: mentor.accentColor.withValues(alpha: 0.28)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -724,7 +815,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.volume_up_rounded, size: 18, color: mentor.accentColor),
+                                  Icon(Icons.volume_up_rounded,
+                                      size: 18, color: mentor.accentColor),
                                   const SizedBox(width: 4),
                                   Text(
                                     'Nghe (${mentor.accentLabel})',
@@ -746,12 +838,19 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                           spacing: 6,
                           runSpacing: 6,
                           children: msg.vocabTips.map((tip) {
-                            final isSaved = _savedWords.contains(tip.word.toLowerCase());
+                            final isSaved =
+                                _savedWords.contains(tip.word.toLowerCase());
                             return ActionChip(
-                              backgroundColor: isSaved ? c.success.withValues(alpha: 0.14) : c.accentSoft,
-                              side: BorderSide(color: isSaved ? c.success : c.borderHighlight),
+                              backgroundColor: isSaved
+                                  ? c.success.withValues(alpha: 0.14)
+                                  : c.accentSoft,
+                              side: BorderSide(
+                                  color:
+                                      isSaved ? c.success : c.borderHighlight),
                               avatar: Icon(
-                                isSaved ? Icons.bookmark_added_rounded : Icons.bookmark_add_outlined,
+                                isSaved
+                                    ? Icons.bookmark_added_rounded
+                                    : Icons.bookmark_add_outlined,
                                 size: 16,
                                 color: isSaved ? c.success : c.accentStrong,
                               ),
@@ -763,13 +862,16 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                                   color: c.textPrimary,
                                 ),
                               ),
-                              onPressed: isSaved ? null : () => _saveVocabTip(tip),
+                              onPressed:
+                                  isSaved ? null : () => _saveVocabTip(tip),
                             );
                           }).toList(),
                         ),
                       ],
-                      if (msg.microQuest != null) _buildMicroQuestBox(msg.microQuest!),
-                      if (msg.actionCard != null) _buildActionCardBox(msg.actionCard!, mentor),
+                      if (msg.microQuest != null)
+                        _buildMicroQuestBox(msg.microQuest!),
+                      if (msg.actionCard != null)
+                        _buildActionCardBox(msg.actionCard!, mentor),
                     ],
                   ),
                 ),
@@ -788,12 +890,17 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                     style: OutlinedButton.styleFrom(
                       backgroundColor: c.surface,
                       foregroundColor: mentor.accentColor,
-                      side: BorderSide(color: mentor.accentColor.withValues(alpha: 0.35)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                      side: BorderSide(
+                          color: mentor.accentColor.withValues(alpha: 0.35)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18)),
                     ),
                     onPressed: () => _send(chip),
-                    child: Text(chip, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    child: Text(chip,
+                        style: const TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w600)),
                   );
                 }).toList(),
               ),
@@ -823,12 +930,19 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
               const SizedBox(width: 4),
               Text(
                 'Thử nhanh tại chỗ (Live Micro-Quest)',
-                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: c.accentStrong),
+                style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: c.accentStrong),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          Text(quest.question, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.textPrimary)),
+          Text(quest.question,
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: c.textPrimary)),
           const SizedBox(height: 8),
           ...List.generate(quest.options.length, (i) {
             final answered = quest.pickedIndex != null;
@@ -860,7 +974,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
               child: Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(
                   color: bg,
                   borderRadius: BorderRadius.circular(10),
@@ -868,7 +983,10 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                 ),
                 child: Text(
                   quest.options[i],
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.textPrimary),
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary),
                 ),
               ),
             );
@@ -876,7 +994,10 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
           if (quest.pickedIndex != null && quest.explanationVi.isNotEmpty)
             Text(
               '💡 ${quest.explanationVi}',
-              style: TextStyle(fontSize: 12, color: c.accentStrong, fontWeight: FontWeight.w500),
+              style: TextStyle(
+                  fontSize: 12,
+                  color: c.accentStrong,
+                  fontWeight: FontWeight.w500),
             ),
         ],
       ),
@@ -894,14 +1015,19 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [mentor.accentColor.withValues(alpha: 0.14), c.accentSoft],
+              colors: [
+                mentor.accentColor.withValues(alpha: 0.14),
+                c.accentSoft
+              ],
             ),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: mentor.accentColor.withValues(alpha: 0.4)),
+            border:
+                Border.all(color: mentor.accentColor.withValues(alpha: 0.4)),
           ),
           child: Row(
             children: [
-              Icon(Icons.play_circle_fill_rounded, color: mentor.accentColor, size: 28),
+              Icon(Icons.play_circle_fill_rounded,
+                  color: mentor.accentColor, size: 28),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -909,7 +1035,10 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                   children: [
                     Text(
                       card.title,
-                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: mentor.accentColor),
+                      style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: mentor.accentColor),
                     ),
                     Text(
                       card.subtitle,
@@ -918,7 +1047,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                   ],
                 ),
               ),
-              Icon(Icons.arrow_forward_ios_rounded, size: 14, color: mentor.accentColor),
+              Icon(Icons.arrow_forward_ios_rounded,
+                  size: 14, color: mentor.accentColor),
             ],
           ),
         ),
@@ -930,7 +1060,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
     for (int i = _messages.length - 1; i >= 0; i--) {
       final m = _messages[i];
       if (!m.isUser) {
-        if (m.shadowingModelSentence != null && m.shadowingModelSentence!.trim().isNotEmpty) {
+        if (m.shadowingModelSentence != null &&
+            m.shadowingModelSentence!.trim().isNotEmpty) {
           return m.shadowingModelSentence!.trim();
         }
         return m.enText.trim();
@@ -1023,8 +1154,10 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                     children: [
                       CircleAvatar(
                         radius: 18,
-                        backgroundColor: mentor.accentColor.withValues(alpha: 0.14),
-                        child: Icon(Icons.mic_rounded, color: mentor.accentColor),
+                        backgroundColor:
+                            mentor.accentColor.withValues(alpha: 0.14),
+                        child:
+                            Icon(Icons.mic_rounded, color: mentor.accentColor),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -1035,13 +1168,17 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                               _activeMode == MentorMode.shadowing
                                   ? 'Đọc nhại cùng ${mentor.name}'
                                   : 'Nói chuyện bằng giọng nói (${mentor.accentLabel})',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
+                              style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.textPrimary),
                             ),
                             Text(
                               isListening
                                   ? 'Đang lắng nghe giọng tiếng Anh của bạn...'
                                   : 'Nhấn micro để nói hoặc chỉnh nội dung bên dưới',
-                              style: TextStyle(fontSize: 12, color: c.textMuted),
+                              style:
+                                  TextStyle(fontSize: 12, color: c.textMuted),
                             ),
                           ],
                         ),
@@ -1055,7 +1192,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                       decoration: BoxDecoration(
                         color: mentor.accentColor.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: mentor.accentColor.withValues(alpha: 0.25)),
+                        border: Border.all(
+                            color: mentor.accentColor.withValues(alpha: 0.25)),
                       ),
                       child: Row(
                         children: [
@@ -1072,7 +1210,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                           ),
                           IconButton(
                             tooltip: 'Nghe lại câu mẫu',
-                            icon: Icon(Icons.volume_up_rounded, color: mentor.accentColor),
+                            icon: Icon(Icons.volume_up_rounded,
+                                color: mentor.accentColor),
                             onPressed: () {
                               AudioService.speak(
                                 targetSentence,
@@ -1121,12 +1260,14 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                       Expanded(
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: isListening ? c.error : mentor.accentColor,
+                            foregroundColor:
+                                isListening ? c.error : mentor.accentColor,
                             side: BorderSide(
                               color: isListening ? c.error : mentor.accentColor,
                             ),
                             minimumSize: const Size(double.infinity, 46),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
                           ),
                           onPressed: () {
                             HapticService.selection();
@@ -1137,7 +1278,9 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                               startListening(setModalState);
                             }
                           },
-                          icon: Icon(isListening ? Icons.stop_rounded : Icons.mic_rounded),
+                          icon: Icon(isListening
+                              ? Icons.stop_rounded
+                              : Icons.mic_rounded),
                           label: Text(
                             isListening ? 'Dừng thu' : 'Nói lại',
                             style: const TextStyle(fontWeight: FontWeight.w700),
@@ -1151,18 +1294,22 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                             backgroundColor: mentor.accentColor,
                             foregroundColor: Colors.white,
                             minimumSize: const Size(double.infinity, 46),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
                           ),
                           onPressed: transcriptController.text.trim().isEmpty
                               ? null
                               : () {
                                   InChatSpeechPlatform.stop();
-                                  final spoken = transcriptController.text.trim();
+                                  final spoken =
+                                      transcriptController.text.trim();
                                   Navigator.pop(ctx);
-                                  _handleInChatSpokenInput(spoken, targetSentence);
+                                  _handleInChatSpokenInput(
+                                      spoken, targetSentence);
                                 },
                           icon: const Icon(Icons.send_rounded, size: 18),
-                          label: const Text('Gửi để nhận xét', style: TextStyle(fontWeight: FontWeight.w700)),
+                          label: const Text('Gửi để nhận xét',
+                              style: TextStyle(fontWeight: FontWeight.w700)),
                         ),
                       ),
                     ],
@@ -1179,7 +1326,8 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
     transcriptController.dispose();
   }
 
-  Future<void> _handleInChatSpokenInput(String spoken, String? targetSentence) async {
+  Future<void> _handleInChatSpokenInput(
+      String spoken, String? targetSentence) async {
     if (_activeMode == MentorMode.shadowing &&
         targetSentence != null &&
         targetSentence.trim().isNotEmpty) {
@@ -1198,8 +1346,11 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
           .toSet();
 
       final matched = cleanTarget.where(cleanSpoken.contains).length;
-      final missed = cleanTarget.where((w) => !cleanSpoken.contains(w)).take(4).toList();
-      final pct = cleanTarget.isEmpty ? 100 : ((matched * 100) / cleanTarget.length).round().clamp(0, 100);
+      final missed =
+          cleanTarget.where((w) => !cleanSpoken.contains(w)).take(4).toList();
+      final pct = cleanTarget.isEmpty
+          ? 100
+          : ((matched * 100) / cleanTarget.length).round().clamp(0, 100);
 
       final userMsg = MentorChatMessage(
         id: 'u_voice_${DateTime.now().millisecondsSinceEpoch}',

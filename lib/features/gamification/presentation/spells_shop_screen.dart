@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/audio_service.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/mode_help_sheet.dart';
+import '../../../core/widgets/illustrated_surface.dart';
 import '../../personalization/models/personalization_models.dart';
 import '../../personalization/presentation/widgets/spellie_mascot_widget.dart';
 import '../../personalization/services/learner_profile_service.dart';
@@ -18,12 +18,12 @@ class SpellsShopScreen extends StatefulWidget {
 class _SpellsShopScreenState extends State<SpellsShopScreen> {
   String? _previewSkin;
   String? _previewTitle;
-  String _selectedTab = 'ALL'; // ALL | UTILITY | SKIN | TITLE
+  String _selectedTab = 'SKIN';
+  late MascotKind _previewKind =
+      LearnerProfileService.instance.current.mascotKind;
   bool _isBusy = false;
   bool _isLoading = true;
   final _scrollController = ScrollController();
-  MascotKind? _previewKind;
-  int _poseIndex = 0;
 
   @override
   void dispose() {
@@ -158,528 +158,898 @@ class _SpellsShopScreenState extends State<SpellsShopScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<LearnerProfile>(
-      valueListenable: LearnerProfileService.instance.profileNotifier,
-      builder: (context, profile, _) {
-        final mentor = profile.mentor;
-        return ValueListenableBuilder<EconomyWallet>(
-          valueListenable: EconomyService.instance.walletNotifier,
-          builder: (context, wallet, _) {
-            final utilities =
-                wallet.catalog.where((e) => e.category == 'UTILITY').toList();
-            final skins =
-                wallet.catalog.where((e) => e.category == 'SKIN').toList();
-            final titles =
-                wallet.catalog.where((e) => e.category == 'TITLE').toList();
-
-            final displayedTitle = _previewTitle ?? wallet.equippedTitle;
-            final c = AppColors.of(context);
-            return Scaffold(
-              backgroundColor: c.canvas,
-              appBar: AppBar(
-                backgroundColor: c.surface,
-                foregroundColor: c.textPrimary,
-                title: const Text('Cửa hàng',
-                    style: TextStyle(fontWeight: FontWeight.w800)),
-                actions: [
-                  IconButton(
-                    tooltip: 'Hướng dẫn cách dùng vật phẩm',
-                    icon: const Icon(Icons.help_outline_rounded),
-                    onPressed: () => ModeHelpSheet.show(
-                      context,
-                      title: 'Hướng dẫn Vật phẩm Cửa Hàng',
-                      subtitle: 'Cách kích hoạt và sử dụng từng loại vật phẩm',
-                      sections: const [
-                        ModeHelpSection(
-                          emoji: '🛡️',
-                          title: 'Khiên Đóng Băng (50 💎)',
-                          body:
-                              'Tự động kích hoạt khi bạn mở app hoặc học lại sau ngày lỡ nghỉ: cứ 1 ngày nghỉ sẽ tự trừ 1 khiên để bảo toàn chuỗi Streak (dự trữ tối đa 3 khiên).',
-                        ),
-                        ModeHelpSection(
-                          emoji: '⚜️',
-                          title: 'Khiên Bảo Vệ Rank PvP (45 💎)',
-                          body:
-                              'Tự động giữ nguyên điểm RP nếu bạn không may thua 1 trận Đấu trường Xếp hạng 1v1 (không áp dụng khi tự đầu hàng/thoát trận). Dự trữ tối đa 5 khiên.',
-                        ),
-                        ModeHelpSection(
-                          emoji: '⚡',
-                          title:
-                              'Tinh Thể x2 XP (35 💎) & x2 Kim Cương (40 💎)',
-                          body:
-                              'Hiệu lực ngay sau khi mua (x2 Kim cương 15 phút; x2 XP 30 phút, mua thêm sẽ cộng dồn thời gian). Dùng để tăng tốc độ thăng cấp và cày thưởng.',
-                        ),
-                        ModeHelpSection(
-                          emoji: '🔍',
-                          title: 'Gói 3 Gợi Ý 50/50 (30 💎)',
-                          body:
-                              'Bấm nút "🔍 50/50" ngay trong Đấu Trường PvP 1v1, Speed Vocab hoặc Grammar Detective để loại bỏ 2 đáp án sai.',
-                        ),
-                        ModeHelpSection(
-                          emoji: '🎓',
-                          title: 'Trang phục & Danh hiệu',
-                          body:
-                              'Mua 1 lần sở hữu vĩnh viễn. Chạm vào thẻ Trang phục hoặc Danh hiệu để xem thử trực tiếp trên linh vật bên trên, bấm Trang bị để dùng.',
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    margin:
-                        const EdgeInsets.only(right: 14, top: 10, bottom: 10),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: c.infoSoft,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: c.info.withOpacity(0.4)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.diamond_rounded, size: 15, color: c.info),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${wallet.gems}',
+    final c = AppColors.of(context);
+    return ValueListenableBuilder<EconomyWallet>(
+        valueListenable: EconomyService.instance.walletNotifier,
+        builder: (context, wallet, _) {
+          final items =
+              wallet.catalog.where((e) => e.category == _selectedTab).toList();
+          return Scaffold(
+            appBar: AppBar(
+                toolbarHeight: MediaQuery.textScalerOf(context)
+                    .scale(48)
+                    .clamp(72.0, 144.0),
+                title: Text('Cửa hàng kim cương',
+                    maxLines: 2,
+                    style: TextStyle(
+                        fontFamily: 'Lora',
+                        color: c.textPrimary,
+                        height: 1.15,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700)),
+                actions: [_GemBalance(wallet.gems)]),
+            body: RefreshIndicator(
+                onRefresh: _loadWallet,
+                child: ListView(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                    children: [
+                      SizedBox(
+                          height: 3,
+                          child: _isLoading || _isBusy
+                              ? const LinearProgressIndicator()
+                              : null),
+                      const SizedBox(height: 6),
+                      _buildMascotShowcase(wallet),
+                      const SizedBox(height: 16),
+                      Row(children: [
+                        Expanded(
+                            child: _tab(c, 'SKIN', 'Trang phục',
+                                Icons.checkroom_rounded)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                            child: _tab(
+                                c, 'UTILITY', 'Hỗ trợ', Icons.shield_rounded)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                            child: _tab(c, 'TITLE', 'Danh hiệu',
+                                Icons.workspace_premium_rounded)),
+                      ]),
+                      const SizedBox(height: 20),
+                      Row(children: [
+                        Icon(
+                            _selectedTab == 'SKIN'
+                                ? Icons.storefront_rounded
+                                : _selectedTab == 'UTILITY'
+                                    ? Icons.shield_rounded
+                                    : Icons.workspace_premium_rounded,
+                            color: c.accentStrong,
+                            size: 25),
+                        const SizedBox(width: 8),
+                        Expanded(
+                            child: Text(
+                                switch (_selectedTab) {
+                                  'UTILITY' => 'Hỗ trợ học tập & thi đấu',
+                                  'TITLE' => 'Danh hiệu vinh danh',
+                                  _ => 'Trang phục & phụ kiện',
+                                },
+                                style: TextStyle(
+                                    fontFamily: 'Lora',
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 19,
+                                    color: c.textPrimary))),
+                      ]),
+                      const SizedBox(height: 6),
+                      Text(
+                          _selectedTab == 'SKIN'
+                              ? 'Diện mạo mới cho Spellie & Ignis.'
+                              : _selectedTab == 'UTILITY'
+                                  ? 'Khiên bảo vệ, gợi ý và vật phẩm học tập.'
+                                  : 'Hiển thị trong hồ sơ, bạn bè và bảng xếp hạng.',
                           style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: c.isDark
-                                ? const Color(0xFF93C5FD)
-                                : const Color(0xFF1D4ED8),
-                            fontSize: 13.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              body: ListView(
-                controller: _scrollController,
-                padding: const EdgeInsets.all(16),
-                children: [
-                  SizedBox(
-                    height: 3,
-                    child: _isLoading || _isBusy
-                        ? const LinearProgressIndicator(minHeight: 3)
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  _buildWardrobeStage(c, wallet, profile.mascotKind, skins),
-                  if (displayedTitle != null && displayedTitle.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Center(child: _miniBadge(c, displayedTitle)),
-                    ),
-                  const SizedBox(height: 14),
-                  // Category Filter Tabs
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _tabChip(c, mentor, 'ALL',
-                            'Tất cả (${wallet.catalog.length})'),
-                        const SizedBox(width: 8),
-                        _tabChip(c, mentor, 'UTILITY',
-                            'Hỗ trợ (${utilities.length})'),
-                        const SizedBox(width: 8),
-                        _tabChip(
-                            c, mentor, 'SKIN', 'Trang phục (${skins.length})'),
-                        const SizedBox(width: 8),
-                        _tabChip(
-                            c, mentor, 'TITLE', 'Danh hiệu (${titles.length})'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  if (_selectedTab == 'ALL' || _selectedTab == 'SKIN') ...[
-                    Text(
-                      'Trang phục & Phụ kiện Linh vật',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: c.textPrimary),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Chạm vào thẻ trang phục để xem thử trực tiếp trên linh vật bên trên.',
-                      style: TextStyle(fontSize: 12, color: c.textMuted),
-                    ),
-                    const SizedBox(height: 10),
-                    _buildOutfitGrid(c, skins, wallet),
-                    const SizedBox(height: 16),
-                  ],
-
-                  if (_selectedTab == 'ALL' || _selectedTab == 'TITLE') ...[
-                    Text(
-                      'Danh hiệu Vinh danh',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: c.textPrimary),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Hiển thị nổi bật dưới tên bạn ở Bạn bè, Đấu trường 1v1 & Bảng xếp hạng.',
-                      style: TextStyle(fontSize: 12, color: c.textMuted),
-                    ),
-                    const SizedBox(height: 10),
-                    ...titles
-                        .map((item) => _buildItemTile(c, item, wallet, mentor)),
-                  ],
-                  if (_selectedTab == 'ALL' || _selectedTab == 'UTILITY') ...[
-                    Text(
-                      'Vật phẩm Hỗ trợ Học & Thi đấu',
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: c.textPrimary),
-                    ),
-                    const SizedBox(height: 10),
-                    ...utilities
-                        .map((item) => _buildItemTile(c, item, wallet, mentor)),
-                    const SizedBox(height: 16),
-                  ],
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
+                              color: c.textMuted, fontSize: 11, height: 1.4)),
+                      const SizedBox(height: 12),
+                      _buildItemGrid(c, items, wallet),
+                    ])),
+          );
+        });
   }
 
-  void _tryOutfit(String id) {
+  Widget _tab(AppSemanticColors c, String value, String label, IconData icon) =>
+      Semantics(
+          selected: _selectedTab == value,
+          button: true,
+          child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 3, vertical: 10),
+                  backgroundColor:
+                      _selectedTab == value ? c.primaryAction : c.surface,
+                  foregroundColor:
+                      _selectedTab == value ? Colors.white : c.textPrimary,
+                  side: BorderSide(
+                      color:
+                          _selectedTab == value ? c.primaryAction : c.border),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15))),
+              onPressed: () => setState(() => _selectedTab = value),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 19),
+                const SizedBox(height: 4),
+                Text(label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 11, fontWeight: FontWeight.w700)),
+              ])));
+
+  Widget _buildMascotShowcase(EconomyWallet wallet) {
+    final c = AppColors.of(context);
+    return IllustratedSurface(
+        background: StudyArt.shopDuo,
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
+        child: Column(children: [
+          LayoutBuilder(builder: (context, box) {
+            final scale = MediaQuery.textScalerOf(context).scale(1);
+            final stageHeight = scale > 1.4 ? 260.0 : 220.0;
+            final slotWidth = box.maxWidth * .53;
+            final mascotSize = (box.maxWidth * .48).clamp(105.0, 190.0);
+            Widget character(MascotKind kind) {
+              final selected = _previewKind == kind;
+              return Positioned(
+                  left: kind == MascotKind.owl ? 0 : null,
+                  right: kind == MascotKind.dragon ? 0 : null,
+                  bottom: 0,
+                  width: slotWidth,
+                  child: Semantics(
+                      button: true,
+                      selected: selected,
+                      label: 'Chọn ${kind.displayName} để thử trang phục',
+                      child: InkWell(
+                          key: ValueKey('shop-mascot-${kind.wireValue}'),
+                          borderRadius: BorderRadius.circular(24),
+                          onTap: () {
+                            HapticService.selection();
+                            setState(() => _previewKind = kind);
+                          },
+                          child:
+                              Column(mainAxisSize: MainAxisSize.min, children: [
+                            SizedBox(
+                                height: stageHeight - 58,
+                                child: Stack(
+                                    alignment: Alignment.bottomCenter,
+                                    children: [
+                                      Positioned(
+                                          bottom: 1,
+                                          child: SizedBox(
+                                              width: mascotSize * .92,
+                                              height: 30,
+                                              child: CustomPaint(
+                                                  painter:
+                                                      _MascotPlinthPainter()))),
+                                      AnimatedScale(
+                                          key: ValueKey(
+                                              'shop-scale-${kind.wireValue}'),
+                                          scale: selected ? 1.06 : .87,
+                                          duration:
+                                              const Duration(milliseconds: 220),
+                                          alignment: Alignment.bottomCenter,
+                                          child: AnimatedSlide(
+                                              offset: selected
+                                                  ? Offset.zero
+                                                  : const Offset(0, -.035),
+                                              duration: const Duration(
+                                                  milliseconds: 220),
+                                              child: SpellieMascotWidget(
+                                                  kind: kind,
+                                                  pose: MascotPose.idle,
+                                                  size: mascotSize,
+                                                  equippedSkinOverride:
+                                                      _previewSkin,
+                                                  animateFloat: false))),
+                                    ])),
+                            const SizedBox(height: 8),
+                            AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 6),
+                                decoration: BoxDecoration(
+                                    color: selected
+                                        ? c.primaryAction
+                                        : c.surface.withValues(alpha: .88),
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                        color: selected
+                                            ? c.accentStrong
+                                            : c.border)),
+                                child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                          selected
+                                              ? Icons.check_circle_rounded
+                                              : Icons
+                                                  .radio_button_unchecked_rounded,
+                                          size: 17,
+                                          color: selected
+                                              ? Colors.white
+                                              : c.textMuted),
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                          child: Text(kind.displayName,
+                                              style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: selected
+                                                      ? Colors.white
+                                                      : c.textPrimary))),
+                                    ])),
+                          ]))));
+            }
+
+            // Paint the chosen mascot last so it sits in front of the other mascot.
+            return SizedBox(
+                height: stageHeight,
+                child: Stack(clipBehavior: Clip.none, children: [
+                  character(_previewKind == MascotKind.owl
+                      ? MascotKind.dragon
+                      : MascotKind.owl),
+                  character(_previewKind),
+                ]));
+          }),
+          const SizedBox(height: 12),
+          SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                  onPressed: _isLoading
+                      ? null
+                      : () => _tryOutfit(wallet.equippedSkin ??
+                          wallet.catalog
+                              .where((e) => e.category == 'SKIN')
+                              .firstOrNull
+                              ?.id ??
+                          ''),
+                  icon: const Icon(Icons.checkroom_rounded, size: 21),
+                  label: const Text('Thử trang phục cho linh vật',
+                      textAlign: TextAlign.center))),
+          if ((_previewTitle ?? wallet.equippedTitle)?.isNotEmpty ?? false)
+            Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_previewTitle ?? wallet.equippedTitle!,
+                    style: TextStyle(
+                        color: c.accentStrong, fontWeight: FontWeight.w700))),
+        ]));
+  }
+
+  Future<void> _tryOutfit(String id) async {
     HapticService.selection();
-    setState(() {
-      _previewSkin = id;
-    });
-    if (_scrollController.hasClients) {
-      if (MediaQuery.disableAnimationsOf(context)) {
-        _scrollController.jumpTo(0);
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) =>
+            _OutfitFittingScreen(initialId: id, kind: _previewKind)));
+    if (mounted) setState(() => _previewSkin = null);
+  }
+
+  Widget _itemImage(ShopItem item, double size) =>
+      Image.asset(item.resolvedImageAsset!,
+          width: size,
+          height: size,
+          fit: BoxFit.contain,
+          cacheWidth: (size * 3).round(),
+          errorBuilder: (_, __, ___) =>
+              Icon(Icons.checkroom_rounded, size: size / 2));
+
+  Widget _buildItemGrid(
+          AppSemanticColors c, List<ShopItem> items, EconomyWallet wallet) =>
+      LayoutBuilder(builder: (context, box) {
+        final columns = MediaQuery.textScalerOf(context).scale(1) > 1.4 ||
+                box.maxWidth < 270
+            ? 1
+            : 2;
+        return Column(children: [
+          for (var i = 0; i < items.length; i += columns)
+            Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: IntrinsicHeight(
+                    child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                      for (var col = 0; col < columns; col++) ...[
+                        if (col > 0) const SizedBox(width: 10),
+                        Expanded(
+                            child: i + col < items.length
+                                ? _itemCard(c, items[i + col], wallet)
+                                : const SizedBox()),
+                      ],
+                    ]))),
+        ]);
+      });
+
+  Widget _itemCard(AppSemanticColors c, ShopItem item, EconomyWallet wallet) {
+    final owned = !item.consumable && wallet.ownedItems.contains(item.id);
+    final title = item.name.replaceFirst('Danh hiệu: ', '');
+    final equipped = item.category == 'SKIN'
+        ? wallet.equippedSkin == item.id
+        : wallet.equippedTitle == title;
+    final skin = item.category == 'SKIN';
+    return Container(
+        key: ValueKey('shop-item-${item.id}'),
+        decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+                color: equipped ? c.accentStrong : c.border,
+                width: equipped ? 1.7 : 1),
+            boxShadow: [
+              BoxShadow(
+                  color: c.primaryAction.withValues(alpha: .07),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4))
+            ]),
+        child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: skin ? () => _tryOutfit(item.id) : null,
+            child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                    color: _rarityColor(c, item.rarity)
+                                        .withValues(alpha: .08),
+                                    borderRadius: BorderRadius.circular(13)),
+                                child: _itemImage(item, 42)),
+                            const SizedBox(width: 7),
+                            Expanded(
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                  Text(item.name,
+                                      style: TextStyle(
+                                          color: c.textPrimary,
+                                          fontSize: 11,
+                                          height: 1.3,
+                                          fontWeight: FontWeight.w800)),
+                                  const SizedBox(height: 5),
+                                  Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 5, vertical: 2),
+                                      decoration: BoxDecoration(
+                                          color: _rarityColor(c, item.rarity)
+                                              .withValues(alpha: .12),
+                                          borderRadius:
+                                              BorderRadius.circular(6)),
+                                      child: Text(_rarityLabel(item.rarity),
+                                          style: TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w700,
+                                              color: _rarityColor(
+                                                  c, item.rarity)))),
+                                ])),
+                          ]),
+                      const SizedBox(height: 8),
+                      Text(
+                          switch (item.id) {
+                            'SCHOLAR_HAT' =>
+                              'Mũ tím viền vàng cho học giả nhỏ.',
+                            'FLAME_CAPE' =>
+                              'Áo choàng tinh tú, ánh vàng lấp lánh.',
+                            'CYBER_VISOR' =>
+                              'Kính pha lê cho ánh nhìn thông thái.',
+                            'ACADEMIC_QUILL' =>
+                              'Bút lông hồng, ghi lại điều vừa học.',
+                            'CROWN_85' => 'Vương miện vàng nạm pha lê xanh.',
+                            'WING_AURA' =>
+                              'Đôi cánh ánh tím, viền vàng rực rỡ.',
+                            'STAR_STAFF' => 'Trượng ngôi sao cùng pha lê tím.',
+                            'ARCHMAGE_ROBE' =>
+                              'Lễ phục đỏ tím, cổ lông mềm mại.',
+                            _ => item.description,
+                          },
+                          style: TextStyle(
+                              color: c.textMuted, fontSize: 10, height: 1.35)),
+                      const Spacer(),
+                      const SizedBox(height: 10),
+                      Row(children: [
+                        Icon(
+                            owned
+                                ? (equipped
+                                    ? Icons.check_circle_rounded
+                                    : Icons.check_rounded)
+                                : Icons.diamond_rounded,
+                            size: 16,
+                            color: owned ? c.accentStrong : c.info),
+                        const SizedBox(width: 4),
+                        Flexible(
+                            child: Text(
+                                owned
+                                    ? (equipped ? 'Đang mặc' : 'Đã có')
+                                    : '${item.priceGems}',
+                                style: TextStyle(
+                                    color: c.textPrimary,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12))),
+                      ]),
+                      const SizedBox(height: 7),
+                      SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 38),
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 4),
+                                  backgroundColor: c.surfaceRaised,
+                                  textStyle: const TextStyle(
+                                      fontFamily: 'BeVietnamPro',
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700)),
+                              onPressed: skin
+                                  ? () => _tryOutfit(item.id)
+                                  : _isBusy ||
+                                          _isLoading ||
+                                          (!owned &&
+                                              wallet.gems < item.priceGems)
+                                      ? null
+                                      : () => _buyOrEquip(item, wallet),
+                              child: Text(
+                                  skin
+                                      ? 'Thử đồ'
+                                      : owned
+                                          ? (equipped ? 'Tháo ra' : 'Trang bị')
+                                          : 'Đổi ${item.priceGems} 💎',
+                                  textAlign: TextAlign.center))),
+                    ]))));
+  }
+}
+
+class _GemBalance extends StatelessWidget {
+  const _GemBalance(this.gems);
+  final int gems;
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    return Center(
+        child: Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                    color: c.infoSoft,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: c.info.withValues(alpha: .15))),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.diamond_rounded, color: c.info, size: 18),
+                  const SizedBox(width: 5),
+                  Text('$gems',
+                      style:
+                          TextStyle(color: c.info, fontWeight: FontWeight.w800))
+                ]))));
+  }
+}
+
+class _OutfitFittingScreen extends StatefulWidget {
+  const _OutfitFittingScreen({required this.initialId, required this.kind});
+  final String initialId;
+  final MascotKind kind;
+  @override
+  State<_OutfitFittingScreen> createState() => _OutfitFittingScreenState();
+}
+
+class _OutfitFittingScreenState extends State<_OutfitFittingScreen> {
+  late String selectedId = widget.initialId;
+  int poseIndex = 0;
+  bool saving = false;
+  bool ownedOnly = false;
+  static const poseNames = [
+    'Thư giãn',
+    'Chào bạn',
+    'Suy nghĩ',
+    'Giảng bài',
+    'Đọc sách',
+    'Viết bài',
+    'Luyện nghe',
+    'Cổ vũ',
+    'Ăn mừng'
+  ];
+  Future<void> _save(ShopItem item, EconomyWallet wallet) async {
+    if (saving) return;
+    if (wallet.equippedSkin == item.id) {
+      Navigator.pop(context);
+      return;
+    }
+    final owned = wallet.ownedItems.contains(item.id);
+    final cost = owned ? 0 : item.priceGems;
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+              title: const Text('Lưu trang phục?'),
+              content: Text(owned
+                  ? 'Bạn đã sở hữu ${item.name}. Trang bị không mất thêm kim cương.'
+                  : '${item.name}\n\nCần trả $cost kim cương. Sau khi xác nhận, món đồ sẽ được mua và trang bị ngay.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Để sau')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(owned ? 'Trang bị' : 'Mua và trang bị'))
+              ],
+            ));
+    if (confirmed != true || !mounted) return;
+    setState(() => saving = true);
+    try {
+      final service = EconomyService.instance;
+      final error = owned
+          ? (await service.equipItem(item.id)
+              ? null
+              : 'Chưa lưu được trang phục. Vui lòng thử lại.')
+          : await service.buyItem(item);
+      if (!mounted) return;
+      if (error != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error)));
       } else {
-        _scrollController.animateTo(0,
-            duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+        Navigator.pop(context);
       }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Chưa lưu được trang phục. Kiểm tra kết nối rồi thử lại.')));
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
     }
   }
 
-  Widget _buildWardrobeStage(AppSemanticColors c, EconomyWallet wallet,
-      MascotKind defaultKind, List<ShopItem> skins) {
-    final selectedKind = _previewKind ?? defaultKind;
-    final previewSkin = _previewSkin ?? wallet.equippedSkin;
-    final confirmed = previewSkin == wallet.equippedSkin;
-    const poseNames = [
-      'Thư giãn',
-      'Chào bạn',
-      'Suy nghĩ',
-      'Giảng bài',
-      'Đọc sách',
-      'Viết bài',
-      'Luyện nghe',
-      'Cổ vũ',
-      'Ăn mừng'
-    ];
-    final previewItem =
-        skins.where((item) => item.id == previewSkin).firstOrNull;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: c.isDark ? c.surface : const Color(0xFFFFF0F5),
-        borderRadius: BorderRadius.circular(24),
-        border:
-            Border.all(color: c.isDark ? c.border : const Color(0xFFE8CEDC)),
-      ),
-      child: Column(children: [
-        Row(children: [
-          Icon(Icons.checkroom_rounded, color: c.textPrimary, size: 22),
-          const SizedBox(width: 8),
-          Expanded(
-              child: Text('Phòng thử đồ',
-                  style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: c.textPrimary))),
-          TextButton(
-              onPressed: () => _tryOutfit(''), child: const Text('Đồ gốc')),
-        ]),
-        LayoutBuilder(builder: (context, constraints) {
-          final size = (constraints.maxWidth / 2 - 14).clamp(80.0, 188.0);
-          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            for (final kind in [MascotKind.owl, MascotKind.dragon])
-              Expanded(
-                  child: Column(children: [
-                Semantics(
-                  label: '${kind.displayName}, ${poseNames[_poseIndex]}',
-                  image: true,
-                  child: SpellieMascotWidget(
-                      kind: kind,
-                      pose: kind == selectedKind
-                          ? MascotAssets.wardrobePoses[_poseIndex]
-                          : MascotPose.idle,
-                      size: size,
-                      equippedSkinOverride: previewSkin,
-                      animateFloat: false),
-                ),
-                ChoiceChip(
-                    label: Text(kind.displayName),
-                    selected: selectedKind == kind,
-                    onSelected: (_) => setState(() => _previewKind = kind)),
-              ])),
-          ]);
-        }),
-        const SizedBox(height: 6),
-        Row(children: [
-          IconButton(
-              tooltip: 'Tư thế trước',
-              onPressed: () =>
-                  setState(() => _poseIndex = (_poseIndex + 8) % 9),
-              icon: const Icon(Icons.chevron_left_rounded)),
-          Expanded(
-              child: Text('${poseNames[_poseIndex]} · ${_poseIndex + 1}/9',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: c.textPrimary))),
-          IconButton(
-              tooltip: 'Tư thế tiếp theo',
-              onPressed: () =>
-                  setState(() => _poseIndex = (_poseIndex + 1) % 9),
-              icon: const Icon(Icons.chevron_right_rounded)),
-        ]),
-        Text(previewItem?.name ?? 'Bộ đồ của ${selectedKind.displayName}',
-            textAlign: TextAlign.center,
-            style:
-                TextStyle(fontWeight: FontWeight.w800, color: c.textPrimary)),
-        const SizedBox(height: 4),
-        Text(confirmed ? 'Đang trang bị' : 'Đang thử · chưa thay đổi trang bị',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: c.textMuted)),
-        const SizedBox(height: 12),
-        SizedBox(
-            height: 64,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: skins.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final item = skins[index];
-                return Tooltip(
-                    message: 'Thử ${item.name}',
-                    child: Semantics(
-                      button: true,
-                      selected: previewSkin == item.id,
-                      label: 'Thử ${item.name}',
-                      child: InkWell(
-                        onTap: () => _tryOutfit(item.id),
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                            width: 64,
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                                color: c.surface,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                    width: previewSkin == item.id ? 2 : 1,
-                                    color: previewSkin == item.id
-                                        ? c.primaryAction
-                                        : c.border)),
-                            child: _itemImage(item, 52)),
-                      ),
-                    ));
-              },
-            )),
-        const SizedBox(height: 10),
-        Text('Mỗi lần trang bị một món cho Spellie và Ignis.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: c.textMuted)),
-      ]),
-    );
-  }
-
-  Widget _itemImage(ShopItem item, double size) => Image.asset(
-        item.resolvedImageAsset!,
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
-        cacheWidth: (size * 2).round(),
-        errorBuilder: (_, __, ___) =>
-            Icon(Icons.checkroom_rounded, size: size / 2),
-      );
-
-  Widget _buildOutfitGrid(
-      AppSemanticColors c, List<ShopItem> items, EconomyWallet wallet) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final columns = constraints.maxWidth >= 328 &&
-              MediaQuery.textScalerOf(context).scale(14) <= 18.2
-          ? 2
-          : 1;
-      final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
-      return Wrap(spacing: 12, runSpacing: 12, children: [
-        for (final item in items)
-          SizedBox(width: width, child: _buildOutfitCard(c, item, wallet)),
-      ]);
-    });
-  }
-
-  Widget _buildOutfitCard(
-      AppSemanticColors c, ShopItem item, EconomyWallet wallet) {
-    final owned = wallet.ownedItems.contains(item.id);
-    final equipped = wallet.equippedSkin == item.id;
-    final affordable = wallet.gems >= item.priceGems;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-              color: equipped ? c.primaryAction : c.border,
-              width: equipped ? 2 : 1)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Center(child: _itemImage(item, 88)),
-        const SizedBox(height: 8),
-        Text(item.name,
-            style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 15,
-                color: c.textPrimary)),
-        const SizedBox(height: 4),
-        Text(_rarityLabel(item.rarity),
-            style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: _rarityColor(c, item.rarity))),
-        const SizedBox(height: 6),
-        Text(item.description,
-            style: TextStyle(fontSize: 12, color: c.textMuted, height: 1.4)),
-        const SizedBox(height: 8),
-        Text(
-            owned
-                ? (equipped ? 'Đang trang bị' : 'Đã sở hữu')
-                : '💎 ${item.priceGems}',
-            style:
-                TextStyle(fontWeight: FontWeight.w800, color: c.textPrimary)),
-        if (!owned && !affordable)
-          Text('Thiếu ${item.priceGems - wallet.gems} kim cương',
-              style: TextStyle(fontSize: 12, color: c.textMuted)),
-        TextButton(
-            onPressed: () => _tryOutfit(item.id),
-            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-            child: const Text('Thử đồ')),
-        FilledButton(
-          onPressed: _isBusy || _isLoading || (!owned && !affordable)
-              ? null
-              : () => _buyOrEquip(item, wallet),
-          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-          child: Text(
-              owned ? (equipped ? 'Tháo ra' : 'Trang bị') : 'Đổi kim cương'),
-        ),
-      ]),
-    );
-  }
-
-  Widget _tabChip(
-      AppSemanticColors c, ActiveCompanion mentor, String key, String label) {
-    final selected = _selectedTab == key;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12.5,
-          fontWeight: FontWeight.w700,
-          color: selected ? Colors.white : c.textPrimary,
-        ),
-      ),
-      selected: selected,
-      selectedColor: mentor.accentColor,
-      backgroundColor: c.surface,
-      side: BorderSide(color: selected ? mentor.accentColor : c.border),
-      showCheckmark: false,
-      onSelected: (_) {
-        HapticService.selection();
-        setState(() => _selectedTab = key);
-      },
-    );
-  }
-
-  Widget _miniBadge(AppSemanticColors c, String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: c.borderSubtle),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-            fontSize: 11, fontWeight: FontWeight.w700, color: c.textPrimary),
-      ),
-    );
-  }
-
-  Widget _buildItemTile(AppSemanticColors c, ShopItem item,
-      EconomyWallet wallet, ActiveCompanion mentor) {
-    final owned = !item.consumable && wallet.ownedItems.contains(item.id);
-    final cleanTitle = item.name.replaceFirst('Danh hiệu: ', '');
-    final equipped =
-        (item.category == 'SKIN' && wallet.equippedSkin == item.id) ||
-            (item.category == 'TITLE' && wallet.equippedTitle == cleanTitle);
-    final affordable = wallet.gems >= item.priceGems;
-    final rarityColor = _rarityColor(c, item.rarity);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: equipped ? mentor.accentColor : c.border)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: item.category == 'TITLE'
-            ? () => setState(() => _previewTitle = cleanTitle)
-            : null,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              if (item.resolvedImageAsset != null) _itemImage(item, 60),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                    Text(item.name,
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    return PopScope(
+        canPop: !saving,
+        child: ValueListenableBuilder<EconomyWallet>(
+          valueListenable: EconomyService.instance.walletNotifier,
+          builder: (context, wallet, _) {
+            final skins =
+                wallet.catalog.where((e) => e.category == 'SKIN').toList();
+            final visible = skins
+                .where((e) => !ownedOnly || wallet.ownedItems.contains(e.id))
+                .toList();
+            final selected = skins.where((e) => e.id == selectedId).firstOrNull;
+            final owned =
+                selected != null && wallet.ownedItems.contains(selected.id);
+            final cost = selected == null || owned ? 0 : selected.priceGems;
+            final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.4;
+            return Scaffold(
+              appBar: AppBar(
+                  title: const Text('Phòng thử đồ'),
+                  actions: [_GemBalance(wallet.gems)]),
+              body: ListView(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 20),
+                  children: [
+                    Container(
+                        decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(
+                                color: c.isDark ? c.border : Colors.white,
+                                width: 2),
+                            boxShadow: [
+                              BoxShadow(
+                                  color: c.primaryAction.withValues(alpha: .12),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 4))
+                            ]),
+                        child: ClipRRect(
+                            borderRadius: BorderRadius.circular(22),
+                            child: Column(children: [
+                              SizedBox(
+                                  height: 286,
+                                  child: Stack(children: [
+                                    Positioned.fill(
+                                        child: Image.asset(StudyArt.library,
+                                            fit: BoxFit.cover,
+                                            alignment: const Alignment(.8, 0),
+                                            cacheWidth: 960,
+                                            color: c.isDark
+                                                ? Colors.black26
+                                                : null,
+                                            colorBlendMode: c.isDark
+                                                ? BlendMode.darken
+                                                : null)),
+                                    Positioned(
+                                        top: 12,
+                                        left: 12,
+                                        child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 12, vertical: 6),
+                                            decoration: BoxDecoration(
+                                                color: c.surface
+                                                    .withValues(alpha: .9),
+                                                borderRadius:
+                                                    BorderRadius.circular(14)),
+                                            child: Text(widget.kind.displayName,
+                                                style: TextStyle(
+                                                    color: c.accentStrong,
+                                                    fontWeight:
+                                                        FontWeight.w800)))),
+                                    Positioned(
+                                        bottom: 90,
+                                        left: 0,
+                                        right: 0,
+                                        child: Center(
+                                            child: SpellieMascotWidget(
+                                                kind: widget.kind,
+                                                pose: MascotAssets
+                                                    .wardrobePoses[poseIndex],
+                                                size: 195,
+                                                equippedSkinOverride:
+                                                    selectedId,
+                                                animateFloat: false))),
+                                  ])),
+                              ColoredBox(
+                                  color: c.surface,
+                                  child: Row(children: [
+                                    IconButton(
+                                        tooltip: 'Tư thế trước',
+                                        onPressed: () => setState(() =>
+                                            poseIndex = (poseIndex + 8) % 9),
+                                        icon: const Icon(
+                                            Icons.chevron_left_rounded)),
+                                    Expanded(
+                                        child: Text(
+                                            '${poseNames[poseIndex]} · ${poseIndex + 1}/9',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                                color: c.textMuted,
+                                                fontSize: 12))),
+                                    IconButton(
+                                        tooltip: 'Tư thế tiếp theo',
+                                        onPressed: () => setState(() =>
+                                            poseIndex = (poseIndex + 1) % 9),
+                                        icon: const Icon(
+                                            Icons.chevron_right_rounded)),
+                                  ])),
+                            ]))),
+                    const SizedBox(height: 14),
+                    Text(selected?.name ?? 'Đồ gốc',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
+                            color: c.textPrimary,
                             fontWeight: FontWeight.w800,
-                            fontSize: 15,
-                            color: c.textPrimary)),
-                    const SizedBox(height: 4),
-                    Text(_rarityLabel(item.rarity),
+                            fontSize: 16)),
+                    const SizedBox(height: 5),
+                    Text(
+                        selected?.description ??
+                            'Diện mạo mặc định của bạn đồng hành.',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: rarityColor)),
-                  ])),
-            ]),
-            const SizedBox(height: 8),
-            Text(item.description,
-                style:
-                    TextStyle(fontSize: 12, height: 1.4, color: c.textMuted)),
-            const SizedBox(height: 8),
-            Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton(
-                  style:
-                      FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-                  onPressed: _isBusy || _isLoading || (!owned && !affordable)
-                      ? null
-                      : () => _buyOrEquip(item, wallet),
-                  child: Text(owned
-                      ? (equipped ? 'Tháo ra' : 'Trang bị')
-                      : '💎 ${item.priceGems}'),
-                )),
-          ]),
-        ),
-      ),
-    );
+                            color: c.textMuted, fontSize: 11, height: 1.4)),
+                    const SizedBox(height: 14),
+                    Text('Trang phục trọn bộ · Chọn một món để thử',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: c.textMuted, fontSize: 10)),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 8, children: [
+                      ChoiceChip(
+                          label: const Text('Tất cả trang phục'),
+                          selected: !ownedOnly,
+                          onSelected: saving
+                              ? null
+                              : (_) => setState(() => ownedOnly = false)),
+                      ChoiceChip(
+                          label: const Text('Đã sở hữu'),
+                          selected: ownedOnly,
+                          onSelected: saving
+                              ? null
+                              : (_) => setState(() => ownedOnly = true)),
+                    ]),
+                    const SizedBox(height: 10),
+                    GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: visible.length + 1,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: largeText ? 2 : 3,
+                            mainAxisExtent: largeText ? 148 : 112,
+                            crossAxisSpacing: 9,
+                            mainAxisSpacing: 9),
+                        itemBuilder: (context, index) {
+                          final item = index == 0 ? null : visible[index - 1];
+                          final id = item?.id ?? '';
+                          final picked = selectedId == id;
+                          final hasItem =
+                              item == null || wallet.ownedItems.contains(id);
+                          return Tooltip(
+                              message: item?.name ?? 'Đồ gốc',
+                              child: Semantics(
+                                  selected: picked,
+                                  button: true,
+                                  child: Material(
+                                      color: picked ? c.accentSoft : c.surface,
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                          side: BorderSide(
+                                              color: picked
+                                                  ? c.accentStrong
+                                                  : c.border,
+                                              width: picked ? 2 : 1)),
+                                      child: InkWell(
+                                          key: ValueKey('fitting-item-$id'),
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                          onTap: saving
+                                              ? null
+                                              : () => setState(
+                                                  () => selectedId = id),
+                                          child: Padding(
+                                              padding: const EdgeInsets.all(7),
+                                              child: Column(children: [
+                                                Expanded(
+                                                    child: Stack(
+                                                        alignment:
+                                                            Alignment.center,
+                                                        children: [
+                                                      item == null
+                                                          ? Icon(
+                                                              Icons
+                                                                  .face_retouching_natural_rounded,
+                                                              color: c
+                                                                  .accentStrong,
+                                                              size: 43)
+                                                          : Image.asset(
+                                                              item
+                                                                  .resolvedImageAsset!,
+                                                              width: 58,
+                                                              height: 58,
+                                                              fit: BoxFit
+                                                                  .contain,
+                                                              cacheWidth: 174),
+                                                      if (picked)
+                                                        Positioned(
+                                                            right: 0,
+                                                            top: 0,
+                                                            child: Icon(
+                                                                Icons
+                                                                    .check_circle_rounded,
+                                                                color: c
+                                                                    .accentStrong,
+                                                                size: 20)),
+                                                    ])),
+                                                const SizedBox(height: 4),
+                                                item == null
+                                                    ? Text('Đồ gốc',
+                                                        style: TextStyle(
+                                                            color:
+                                                                c.textPrimary,
+                                                            fontSize: 11))
+                                                    : Row(
+                                                        mainAxisAlignment:
+                                                            MainAxisAlignment
+                                                                .center,
+                                                        children: [
+                                                            if (!hasItem)
+                                                              Icon(
+                                                                  Icons
+                                                                      .diamond_rounded,
+                                                                  size: 13,
+                                                                  color:
+                                                                      c.info),
+                                                            Flexible(
+                                                                child: Text(
+                                                                    hasItem
+                                                                        ? 'Đã có'
+                                                                        : '${item.priceGems}',
+                                                                    style: TextStyle(
+                                                                        color: c
+                                                                            .textPrimary,
+                                                                        fontSize:
+                                                                            11,
+                                                                        fontWeight:
+                                                                            FontWeight.w700))),
+                                                          ]),
+                                              ]))))));
+                        }),
+                  ]),
+              bottomNavigationBar: SafeArea(
+                  child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                      child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                                'Số dư: ${wallet.gems} kim cương · Cần trả: $cost',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: c.textMuted, fontSize: 12)),
+                            const SizedBox(height: 8),
+                            FilledButton(
+                                onPressed: saving ||
+                                        (!owned &&
+                                            selected != null &&
+                                            wallet.gems < cost)
+                                    ? null
+                                    : () async {
+                                        if (selected != null) {
+                                          await _save(selected, wallet);
+                                        } else {
+                                          setState(() => saving = true);
+                                          try {
+                                            final ok = await EconomyService
+                                                .instance
+                                                .equipItem('NONE');
+                                            if (!context.mounted) return;
+                                            if (ok) {
+                                              Navigator.pop(context);
+                                            } else {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(const SnackBar(
+                                                      content: Text(
+                                                          'Chưa lưu được thay đổi. Vui lòng thử lại.')));
+                                            }
+                                          } catch (_) {
+                                            if (context.mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(const SnackBar(
+                                                      content: Text(
+                                                          'Chưa lưu được thay đổi. Vui lòng thử lại.')));
+                                            }
+                                          } finally {
+                                            if (mounted) {
+                                              setState(() => saving = false);
+                                            }
+                                          }
+                                        }
+                                      },
+                                child: Text(saving ? 'Đang lưu…' : 'Lưu')),
+                            if (selected != null &&
+                                !owned &&
+                                wallet.gems < cost)
+                              Text(
+                                  'Cần thêm ${cost - wallet.gems} kim cương để mua món này.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      color: c.textMuted, fontSize: 12)),
+                          ]))),
+            );
+          },
+        ));
   }
+}
+
+class _MascotPlinthPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final side = Path()
+      ..moveTo(0, 8)
+      ..lineTo(0, 20)
+      ..cubicTo(0, 32, size.width, 32, size.width, 20)
+      ..lineTo(size.width, 8)
+      ..close();
+    final paint = Paint()
+      ..shader = const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFFFFF3D6), Color(0xFFDEB479), Color(0xFFF8DCA3)])
+          .createShader(Offset.zero & size);
+    canvas.drawPath(side, paint);
+    canvas.drawPath(
+        side,
+        Paint()
+          ..color = const Color(0xFFD8AF72)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1);
+    final top = Rect.fromLTWH(0, 0, size.width, 17);
+    canvas.drawOval(
+        top,
+        Paint()
+          ..shader = const LinearGradient(
+                  colors: [Color(0xFFFFFBF0), Color(0xFFF5DBB5)])
+              .createShader(top));
+    canvas.drawOval(
+        top,
+        Paint()
+          ..color = const Color(0xFFFFE5AB)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MascotPlinthPainter oldDelegate) => false;
 }

@@ -1,3 +1,4 @@
+import '../../../core/widgets/illustrated_surface.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -205,7 +206,7 @@ class _FriendsScreenState extends State<FriendsScreen>
       appBar: AppBar(
         backgroundColor: c.surface,
         foregroundColor: c.textPrimary,
-        title: const Text('Bạn Bè'),
+        title: const Text('Bạn bè'),
         actions: [
           IconButton(
             tooltip: 'Làm mới',
@@ -283,55 +284,70 @@ class _FriendsScreenState extends State<FriendsScreen>
                 friend: f,
                 companionKind: companionKind,
                 trailing: f.isAiCompanion
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip:
-                                'Nhắn tin cùng ${LearnerProfileService.instance.current.mentor.name}',
-                            icon: Icon(Icons.chat_bubble_rounded,
-                                color: companionKind.accentColor),
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) => const AiMentorScreen()),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Đấu luyện cùng bạn đồng hành',
-                            icon:
-                                Icon(Icons.flash_on_rounded, color: c.warning),
-                            onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                  builder: (_) => const PvpArenaScreen(
-                                      isPracticeBot: true)),
-                            ),
-                          ),
+                    ? PopupMenuButton<String>(
+                        tooltip: 'Thao tác với bạn đồng hành',
+                        icon:
+                            Icon(Icons.more_horiz_rounded, color: c.textMuted),
+                        onSelected: (action) => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => action == 'mentor'
+                                    ? const AiMentorScreen()
+                                    : const PvpArenaScreen(
+                                        isPracticeBot: true))),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                              value: 'mentor',
+                              child: Text(
+                                  'Học cùng ${LearnerProfileService.instance.current.mentor.name}')),
+                          const PopupMenuItem(
+                              value: 'practice', child: Text('Đấu luyện 1v1')),
                         ],
                       )
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Thách đấu 1v1',
-                            icon:
-                                Icon(Icons.flash_on_rounded, color: c.warning),
-                            onPressed: () => UserProfileModal.show(
-                              context,
-                              friend: f,
-                              onStatusChanged: _loadData,
-                            ),
-                          ),
-                          IconButton(
-                            icon: Icon(Icons.more_vert_rounded,
-                                color: c.textMuted),
-                            onPressed: () => UserProfileModal.show(
-                              context,
-                              friend: f,
-                              onStatusChanged: _loadData,
-                            ),
-                          ),
+                    : PopupMenuButton<String>(
+                        tooltip: 'Thao tác với bạn bè',
+                        icon:
+                            Icon(Icons.more_horiz_rounded, color: c.textMuted),
+                        onSelected: (action) async {
+                          if (action == 'challenge') {
+                            UserProfileModal.show(context,
+                                friend: f, onStatusChanged: _loadData);
+                          } else {
+                            final confirmed = await showDialog<bool>(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                        title: const Text('Hủy kết bạn?'),
+                                        content: Text(
+                                            'Hủy kết bạn với ${f.fullName}?'),
+                                        actions: [
+                                          TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context, false),
+                                              child: const Text('Giữ lại')),
+                                          FilledButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context, true),
+                                              child: const Text('Hủy kết bạn'))
+                                        ]));
+                            if (confirmed != true || !mounted) return;
+                            final ok = await FriendService.removeFriend(
+                                f.friendshipId ?? f.id);
+                            if (!mounted) return;
+                            if (ok) {
+                              await _loadData();
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text(
+                                          'Chưa hủy được kết bạn. Vui lòng thử lại.')));
+                            }
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                              value: 'challenge', child: Text('Thách đấu 1v1')),
+                          PopupMenuItem(
+                              value: 'remove', child: Text('Hủy kết bạn')),
                         ],
                       ),
               ),
@@ -339,13 +355,8 @@ class _FriendsScreenState extends State<FriendsScreen>
           }),
           if (_friends.length <= 1) ...[
             const SizedBox(height: 16),
-            Container(
+            IllustratedSurface(
               padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: c.borderCard),
-              ),
               child: Column(
                 children: [
                   Text(

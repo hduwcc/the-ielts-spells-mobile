@@ -6,8 +6,18 @@ Ngày kiểm tra: 2026-12-05.
 
 Đã khôi phục sprite toàn thân sau khi người dùng từ chối chất lượng ghép lớp.
 Cả Spellie và Ignis có đủ chín tư thế. Mỗi lần trang bị một món; chọn món mới
-thay món đang mặc. Danh hiệu được chọn độc lập. Phòng thử đồ không tự lưu
-thay đổi, mua/trang bị/tháo vẫn dùng API ví hiện có và kiểm tra sở hữu.
+thay món đang mặc. Danh hiệu được chọn độc lập.
+
+Cửa hàng hiển thị cả Spellie và Ignis trên hai bục, có dấu tích chọn dưới
+chân; linh vật được chọn được phóng nhẹ và vẽ phía trước. Lựa chọn này chỉ
+dùng để xem/thử đồ, không đổi bạn đồng hành trong hồ sơ. Danh sách trang
+phục, hỗ trợ và danh hiệu dùng hai cột trên màn hình điện thoại; chữ lớn
+chuyển về một cột để giữ khả năng đọc. Không có carousel đồ trong banner.
+Phòng thử đồ là màn riêng với sân khấu, chín tư thế và lưới ô trang phục
+hiển thị giá/trạng thái sở hữu, có bộ lọc tất cả/đã sở hữu. Thử món và đổi tư
+thế không ghi ví. Bấm Lưu sẽ hiển thị giá kim cương và yêu cầu xác nhận trước khi mua
+và trang bị. Món đã sở hữu có giá trang bị bằng 0; không đủ kim cương thì nút
+Lưu bị khóa và hiển thị số còn thiếu. API và kiểm tra sở hữu giữ nguyên.
 
 - 144 WebP 512 × 512 nền trong suốt: 8 món × 2 linh vật × 9 tư thế.
 - Bộ đang dùng: `assets/mascots/equipped/`, khoảng 8,35 MB.

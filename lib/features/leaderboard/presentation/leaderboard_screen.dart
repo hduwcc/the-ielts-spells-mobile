@@ -1,702 +1,274 @@
 import 'package:flutter/material.dart';
-import '../../../core/network/api_client.dart';
 import '../../../core/services/auth_service.dart';
-import '../../../core/services/haptic_service.dart';
+import '../../../core/services/session_scope.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/widgets/app_ui_kit.dart';
 import '../../friends/models/friend_model.dart';
 import '../../friends/presentation/friends_screen.dart';
 import '../../friends/presentation/user_profile_modal.dart';
 import '../../friends/services/friend_service.dart';
 import '../../gamification/services/economy_service.dart';
-import '../../mini_games/presentation/game_hub_screen.dart';
+import '../../mini_games/presentation/pvp_arena_screen.dart';
 import '../../mini_games/presentation/widgets/rank_avatar_frame.dart';
 import '../../mini_games/services/pvp_rank_service.dart';
-import '../../profile/services/user_profile_service.dart';
-import '../models/leaderboard_models.dart';
-import 'podium_top3_widget.dart';
 
 class LeaderboardScreen extends StatefulWidget {
   const LeaderboardScreen({super.key});
-
   @override
   State<LeaderboardScreen> createState() => _LeaderboardScreenState();
 }
 
-class _LeaderboardScreenState extends State<LeaderboardScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
-  List<LeaderboardEntry> _courseList = [];
-  List<LeaderboardEntry> _globalList = [];
-  List<FriendModel> _pvpRankList = [];
-  String _courseName = 'Đang tải thông tin lớp học...';
-  bool _hasEnrolledClass = true;
-  bool _isLoading = true;
-
-  // Personal Rank Stats
-  int _myRankPoints = 120;
-  PvpRankTier _myRankTier = PvpRankTier.bronze;
-  String? _myAvatarId;
-  Map<String, dynamic> _myPvpStats = {};
-  int _myPvpPosition = 1;
+class _LeaderboardScreenState extends State<LeaderboardScreen> {
+  List<FriendModel> _players = [];
+  bool _loading = true;
+  String? _error;
+  Future<void>? _pending;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-    _loadData();
+    _load();
   }
 
-  Future<void> _loadData() async {
-    setState(() => _isLoading = true);
-
-    // 1. Load Course & Global XP Leaderboards
-    final courseData = await ApiClient.getLeaderboard(scope: 'COURSE');
-    final globalData = await ApiClient.getLeaderboard(scope: 'GLOBAL');
-
-    final rawCourse = (courseData['leaderboard'] as List? ?? [])
-        .map((j) => LeaderboardEntry.fromJson(j as Map<String, dynamic>))
-        .toList();
-    final rawGlobal = (globalData['leaderboard'] as List? ?? [])
-        .map((j) => LeaderboardEntry.fromJson(j as Map<String, dynamic>))
-        .toList();
-
-    // 2. Load Personal PvP Rank & Stats
-    final rankPoints = await PvpRankService.getRankPoints();
-    final rankTier = PvpRankTier.fromPoints(rankPoints);
-    final avatarId = await UserProfileService.getAvatar();
-    final pvpStats = await UserProfileService.getPvpStats();
-
-    // 3. Load Real PvP 1v1 Leaderboard List from PostgreSQL DB (No fake seed users)
-    final realUsers = await FriendService.getRealLeaderboard();
-    final myUser = AuthService.currentUser;
-    final myId = myUser?.id ?? 'my_self_user';
-    final myName = myUser?.fullName ?? 'Học viên';
-
-    final myAlreadyListed = realUsers.any((u) => u.id == myId);
-    final combinedPvpList = List<FriendModel>.from(realUsers);
-    if (!myAlreadyListed) {
-      combinedPvpList.add(FriendModel(
-        id: myId,
-        fullName: '$myName (Bạn)',
-        studentCode: myUser?.studentCode ?? 'Học viên',
-        avatarId: avatarId ?? 'owl',
-        bio: await UserProfileService.getBio(),
-        currentRank: rankTier,
-        highestRank: await UserProfileService.getHighestRank(),
-        rankPoints: rankPoints,
-        winCount: pvpStats['wins'] ?? 0,
-        totalMatches: pvpStats['total'] ?? 0,
-        isOnline: true,
-        equippedTitle: EconomyService.instance.current.equippedTitle,
-        status: FriendStatus.none,
-      ));
-    }
-    combinedPvpList.sort((a, b) => b.rankPoints.compareTo(a.rankPoints));
-
-    final myIdx = combinedPvpList.indexWhere((u) => u.id == myId);
-
-    if (mounted) {
+  Future<void> _load() =>
+      _pending ??= _fetch().whenComplete(() => _pending = null);
+  Future<void> _fetch() async {
+    final generation = SessionScope.generation;
+    try {
+      final results = await Future.wait<dynamic>([
+        FriendService.getRealLeaderboard(),
+        EconomyService.instance.loadWallet(),
+      ]);
+      if (!mounted || generation != SessionScope.generation) return;
+      final players = List<FriendModel>.from(results.first as List);
+      players.sort((a, b) => b.rankPoints.compareTo(a.rankPoints));
       setState(() {
-        _courseList = rawCourse;
-        _globalList = rawGlobal;
-        _courseName = courseData['courseName'] ?? 'Lớp học của bạn';
-        _hasEnrolledClass = courseData['hasEnrolledClass'] ?? true;
-        _myRankPoints = rankPoints;
-        _myRankTier = rankTier;
-        _myAvatarId = avatarId;
-        _myPvpStats = pvpStats;
-        _myPvpPosition = myIdx != -1 ? myIdx + 1 : 1;
-        _pvpRankList = combinedPvpList;
-        _isLoading = false;
+        _players = players;
+        _error = null;
       });
+    } catch (_) {
+      if (mounted && generation == SessionScope.generation) {
+        setState(
+            () => _error = 'Chưa tải được bảng xếp hạng. Vui lòng thử lại.');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
     return Scaffold(
-      backgroundColor: c.canvas,
-      appBar: AppBar(
-        title: const Text('Bảng Xếp Hạng & Đấu Trường'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.people_alt_rounded),
-            tooltip: 'Bạn bè & Kết bạn',
-            onPressed: () {
-              HapticService.selection();
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const FriendsScreen()),
-              ).then((_) => _loadData());
-            },
-          ),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: c.accentStrong,
-          indicatorWeight: 3,
-          labelColor: c.accentStrong,
-          unselectedLabelColor: c.textMuted,
-          labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-          tabs: const [
-            Tab(text: 'Đấu Trường 1v1'),
-            Tab(text: 'Cùng Lớp Học'),
-            Tab(text: 'Toàn Trung Tâm'),
-          ],
-        ),
-      ),
-      body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: c.accentStrong))
-          : TabBarView(
-              controller: _tabController,
-              children: [
-                _buildPvpRankTab(),
-                _buildLeaderboardTab(
-                  entries: _courseList,
-                  headerSubtext: _courseName,
-                  isCourseTab: true,
-                ),
-                _buildLeaderboardTab(
-                  entries: _globalList,
-                  headerSubtext: 'Bảng xếp hạng tổng hợp toàn trung tâm',
-                  isCourseTab: false,
-                ),
-              ],
-            ),
-    );
-  }
-
-  // =========================================================================
-  // TAB 1: 1v1 PVP RANK LEADERBOARD & PERSONAL RANK CARD
-  // =========================================================================
-
-  Widget _buildPvpRankTab() {
-    final c = AppColors.of(context);
-    final nextTierIdx = (_myRankTier.index + 1).clamp(0, PvpRankTier.values.length - 1);
-    final nextTier = PvpRankTier.values[nextTierIdx];
-    final isMaxTier = _myRankTier == PvpRankTier.master;
-    final progress = PvpRankService.getTierProgress(_myRankPoints);
-    final pointsNeeded = isMaxTier ? 0 : (nextTier.minPoints - _myRankPoints);
-
-    return RefreshIndicator(
-      color: c.primaryAction,
-      onRefresh: _loadData,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF1E0E25), Color(0xFF2C1335)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: _myRankTier.color.withValues(alpha: 0.5), width: 1.5),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    RankAvatarFrame(
-                      tier: _myRankTier,
-                      size: 60,
-                      avatarId: _myAvatarId,
-                      initialLetter: AuthService.currentUser?.fullName,
-                      showBadge: true,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  AuthService.currentUser?.fullName ?? 'Học viên',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: c.primaryAction.withValues(alpha: 0.28),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: c.primaryAction, width: 0.8),
-                                ),
-                                child: Text(
-                                  'Hạng #$_myPvpPosition',
-                                  style: const TextStyle(
-                                    color: Color(0xFFFDA4AF),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${_myRankTier.badge} Bậc ${_myRankTier.label} • $_myRankPoints RP',
-                            style: TextStyle(
-                              color: _myRankTier.color,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      isMaxTier
-                          ? 'Đã chạm mốc Thần Thoại (Cao Thủ)'
-                          : 'Tiến trình lên ${nextTier.badge} Bậc ${nextTier.label}',
-                      style: const TextStyle(color: Colors.white70, fontSize: 11.5),
-                    ),
-                    Text(
-                      isMaxTier ? 'Max RP' : 'Còn $pointsNeeded RP',
-                      style: AppTypography.tabularStyle(
-                        TextStyle(
-                          color: _myRankTier.color,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 7,
-                    backgroundColor: Colors.white12,
-                    valueColor: AlwaysStoppedAnimation<Color>(_myRankTier.color),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        _buildMiniStat('Thắng', '${_myPvpStats['wins'] ?? 12} trận'),
-                        const SizedBox(width: 14),
-                        _buildMiniStat('Tỷ lệ', '${_myPvpStats['winRate'] ?? 75}%'),
-                      ],
-                    ),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: c.primaryAction,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                        minimumSize: const Size(124, 44),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      onPressed: () {
-                        HapticService.heavy();
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => const GameHubScreen()),
-                        ).then((_) => _loadData());
-                      },
-                      icon: const Icon(Icons.flash_on_rounded, size: 17),
-                      label: const Text(
-                        'Đấu 1v1 Ngay',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      appBar: AppBar(title: const Text('Bảng xếp hạng'), actions: [
+        IconButton(
+            tooltip: 'Bạn bè',
+            icon: const Icon(Icons.people_outline_rounded),
+            onPressed: () => Navigator.push(context,
+                    MaterialPageRoute(builder: (_) => const FriendsScreen()))
+                .then((_) => _load())),
+      ]),
+      body: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
             children: [
-              Row(
-                children: [
-                  Icon(Icons.military_tech_rounded, color: c.accentStrong, size: 20),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Bảng Xếp Hạng Đấu Sĩ 1v1',
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-              Text(
-                '${_pvpRankList.length} Đấu sĩ',
-                style: AppTypography.tabularStyle(
-                  TextStyle(fontSize: 12, color: c.textMuted),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ...List.generate(_pvpRankList.length, (index) {
-            final user = _pvpRankList[index];
-            final rankNum = index + 1;
-            final currentUid = AuthService.currentUser?.id;
-            final isMe = user.id == 'my_self_user' || (currentUid != null && user.id == currentUid);
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              decoration: BoxDecoration(
-                color: isMe ? c.accentSoft : c.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isMe ? c.accentStrong : c.borderCard,
-                  width: isMe ? 1.5 : 1,
-                ),
-              ),
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                onTap: () {
-                  HapticService.selection();
-                  UserProfileModal.show(context, friend: user, onStatusChanged: _loadData);
-                },
-                leading: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 28,
-                      child: Center(
-                        child: rankNum == 1
-                            ? const Text('🥇', style: TextStyle(fontSize: 18))
-                            : rankNum == 2
-                                ? const Text('🥈', style: TextStyle(fontSize: 18))
-                                : rankNum == 3
-                                    ? const Text('🥉', style: TextStyle(fontSize: 18))
-                                    : Text(
-                                        '#$rankNum',
-                                        style: AppTypography.tabularStyle(
-                                          TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 13,
-                                            color: c.textMuted,
-                                          ),
-                                        ),
-                                      ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    RankAvatarFrame(
-                      tier: user.currentRank,
-                      size: 40,
-                      avatarId: user.avatarId,
-                      initialLetter: user.fullName,
-                      showBadge: false,
-                    ),
-                  ],
-                ),
-                title: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        user.fullName,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: isMe ? FontWeight.w800 : FontWeight.w700,
-                          color: isMe ? c.accentStrong : c.textPrimary,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (isMe) ...[
-                      const SizedBox(width: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: c.primaryAction,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Text(
-                          'Tôi',
-                          style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (user.equippedTitle != null && user.equippedTitle!.trim().isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: c.goldSoft,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: c.gold.withValues(alpha: 0.4)),
-                        ),
-                        child: Text(
-                          user.equippedTitle!,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: c.gold,
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 2),
-                    Text(
-                      '${user.currentRank.badge} Bậc ${user.currentRank.label} • Thắng ${user.winRate.toStringAsFixed(0)}%',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: user.currentRank.color,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-                trailing: Text(
-                  '${user.rankPoints} RP',
-                  style: AppTypography.tabularStyle(
-                    TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w800,
-                      color: c.textPrimary,
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMiniStat(String label, String value) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
-        Text(label, style: const TextStyle(color: Colors.white54, fontSize: 10.5)),
-      ],
-    );
-  }
-
-  // =========================================================================
-  // TAB 2 & 3: COURSE & GLOBAL XP LEADERBOARD
-  // =========================================================================
-
-  Widget _buildLeaderboardTab({
-    required List<LeaderboardEntry> entries,
-    required String headerSubtext,
-    required bool isCourseTab,
-  }) {
-    final c = AppColors.of(context);
-    if (isCourseTab && !_hasEnrolledClass) {
-      return AppEmptyState(
-        icon: Icons.school_outlined,
-        title: 'Bạn chưa tham gia lớp học nào',
-        subtitle: 'Hãy đăng ký các khóa học trên The IELTS Spells để cùng thi đua với các bạn học viên trong lớp!',
-        actionLabel: 'Làm mới dữ liệu',
-        onAction: _loadData,
-      );
-    }
-
-    if (entries.isEmpty) {
-      return const AppEmptyState(
-        icon: Icons.leaderboard_outlined,
-        title: 'Chưa có dữ liệu bảng xếp hạng tuần này.',
-      );
-    }
-
-    final top3 = entries.take(3).toList();
-    final remaining = entries.skip(3).toList();
-
-    return RefreshIndicator(
-      color: c.primaryAction,
-      onRefresh: _loadData,
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: c.borderCard),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.info_outline_rounded, color: c.accentStrong, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      headerSubtext,
-                      style: TextStyle(fontSize: 12.5, color: c.textPrimary, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (top3.length >= 3)
-            PodiumTop3Widget(top3: top3)
-          else ...[
-            ...entries.map((entry) => _buildRankTile(entry)),
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: c.accentSoft,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: c.borderHighlight),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.workspace_premium_rounded, color: c.accentStrong, size: 28),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Bạn đang tích cực dẫn đầu! Điểm xếp hạng các học viên khác sẽ tự động cập nhật khi hoàn thành lượt làm bài.',
-                        style: TextStyle(fontSize: 12.5, color: c.accentStrong, fontWeight: FontWeight.w500),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 8),
-          if (top3.length >= 3)
-            ...remaining.map((entry) => _buildRankTile(entry)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRankTile(LeaderboardEntry entry) {
-    final c = AppColors.of(context);
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: entry.isMe ? c.accentSoft : c.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: entry.isMe ? c.accentStrong : c.borderCard,
-          width: entry.isMe ? 1.5 : 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 32,
-            child: Text(
-              '#${entry.rank}',
-              style: AppTypography.tabularStyle(
-                TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                  color: entry.isMe ? c.accentStrong : c.textMuted,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: c.surfaceMuted,
-            child: Text(
-              entry.name.isNotEmpty ? entry.name[0] : '?',
-              style: TextStyle(fontWeight: FontWeight.w700, color: c.textPrimary),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  entry.name,
+              Text('Đấu trường 1v1',
                   style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: entry.isMe ? FontWeight.w700 : FontWeight.w600,
-                    color: entry.isMe ? c.accentStrong : c.textPrimary,
-                  ),
-                ),
-                if ((entry.isMe
-                            ? (entry.equippedTitle ?? EconomyService.instance.current.equippedTitle)
-                            : entry.equippedTitle)
-                        ?.trim()
-                        .isNotEmpty ??
-                    false) ...[
-                  const SizedBox(height: 2),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: c.goldSoft,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      entry.isMe
-                          ? (entry.equippedTitle ?? EconomyService.instance.current.equippedTitle ?? '')
-                          : (entry.equippedTitle ?? ''),
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: c.gold,
-                      ),
-                    ),
-                  ),
-                ],
-                Text(
-                  '${entry.streak} ngày liên tiếp',
-                  style: TextStyle(fontSize: 11.5, color: c.textSoft),
-                ),
+                      color: c.primaryAction,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 22)),
+              const SizedBox(height: 6),
+              Text(
+                  'Xếp hạng theo điểm RP của các trận đấu, độc lập với XP học tập.',
+                  style:
+                      TextStyle(color: c.textMuted, fontSize: 12, height: 1.5)),
+              const SizedBox(height: 18),
+              if (_loading) const LinearProgressIndicator(),
+              if (_error != null)
+                TextButton.icon(
+                    onPressed: _load,
+                    icon: const Icon(Icons.refresh),
+                    label: Text(_error!)),
+              if (_players.isNotEmpty) ...[
+                _podium(),
+                const SizedBox(height: 18)
               ],
-            ),
-          ),
-          Text(
-            '${entry.xp} điểm',
-            style: AppTypography.tabularStyle(
-              TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: c.gold,
-              ),
-            ),
-          ),
-        ],
-      ),
+              ValueListenableBuilder<EconomyWallet>(
+                  valueListenable: EconomyService.instance.walletNotifier,
+                  builder: (context, wallet, _) {
+                    final tier = PvpRankTier.fromPoints(wallet.pvpRankPoints);
+                    final index = _players
+                        .indexWhere((p) => p.id == AuthService.currentUser?.id);
+                    return Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                            color: c.accentSoft,
+                            borderRadius: BorderRadius.circular(24)),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text('Hạng của bạn',
+                                  style: TextStyle(
+                                      color: c.accentStrong,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 8),
+                              Text('${tier.label} · ${wallet.pvpRankPoints} RP',
+                                  style: TextStyle(
+                                      color: c.textPrimary,
+                                      fontSize: 23,
+                                      fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 6),
+                              Text(
+                                  '${index < 0 ? 'Chưa có vị trí trên bảng xếp hạng' : 'Vị trí #${index + 1}'} · ${wallet.pvpWins} thắng / ${wallet.pvpWins + wallet.pvpLosses} trận',
+                                  style: TextStyle(
+                                      color: c.textMuted,
+                                      fontSize: 12,
+                                      height: 1.5)),
+                              const SizedBox(height: 14),
+                              FilledButton.icon(
+                                  onPressed: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                              builder: (_) =>
+                                                  const PvpArenaScreen()))
+                                      .then((_) => _load()),
+                                  icon: const Icon(
+                                      Icons.sports_martial_arts_rounded),
+                                  label: const Text('Vào đấu trường 1v1')),
+                            ]));
+                  }),
+              const SizedBox(height: 22),
+              if (_players.isEmpty && !_loading)
+                Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                        'Chưa có dữ liệu xếp hạng. Kéo xuống để tải lại.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: c.textMuted))),
+              for (var i = 0; i < _players.length; i++)
+                _rankRow(_players[i], i + 1),
+            ],
+          )),
     );
+  }
+
+  Widget _podium() {
+    final c = AppColors.of(context);
+    final top = _players.take(3).toList();
+    final order =
+        top.length == 3 ? [1, 0, 2] : List.generate(top.length, (i) => i);
+    return LayoutBuilder(builder: (context, box) {
+      final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+      final width = largeText
+          ? box.maxWidth
+          : (box.maxWidth - (top.length - 1) * 8) / top.length;
+      return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.end,
+          children: [
+            for (final i in order)
+              SizedBox(
+                  width: width,
+                  child: Material(
+                    color: i == 0 ? c.goldSoft : c.surfaceRaised,
+                    borderRadius: BorderRadius.circular(22),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(22),
+                      onTap: () => UserProfileModal.show(context,
+                          friend: top[i], onStatusChanged: _load),
+                      child: Padding(
+                          padding:
+                              EdgeInsets.fromLTRB(8, i == 0 ? 24 : 16, 8, 16),
+                          child: Column(children: [
+                            Icon(
+                                i == 0
+                                    ? Icons.emoji_events_rounded
+                                    : Icons.workspace_premium_rounded,
+                                color: i == 0 ? c.gold : c.primaryAction,
+                                size: 24),
+                            const SizedBox(height: 8),
+                            RankAvatarFrame(
+                                tier: top[i].currentRank,
+                                avatarId: top[i].avatarId,
+                                avatarUrl: top[i].avatarUrl,
+                                initialLetter: top[i].fullName,
+                                size: 48,
+                                showBadge: false),
+                            const SizedBox(height: 10),
+                            Text(top[i].fullName,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: c.textPrimary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 5),
+                            Text('#${i + 1} · ${top[i].rankPoints} RP',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: c.accentStrong,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800)),
+                          ])),
+                    ),
+                  )),
+          ]);
+    });
+  }
+
+  Widget _rankRow(FriendModel player, int rank) {
+    final c = AppColors.of(context);
+    final isMe = player.id == AuthService.currentUser?.id;
+    return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: isMe ? c.accentSoft : c.surface,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => UserProfileModal.show(context,
+                friend: player, onStatusChanged: _load),
+            child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(children: [
+                  SizedBox(
+                      width: 30,
+                      child: Text('$rank',
+                          style: TextStyle(
+                              color: c.textMuted,
+                              fontWeight: FontWeight.w700))),
+                  RankAvatarFrame(
+                      tier: player.currentRank,
+                      avatarId: player.avatarId,
+                      avatarUrl: player.avatarUrl,
+                      initialLetter: player.fullName,
+                      size: 40,
+                      showBadge: false),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                        Text('${player.fullName}${isMe ? ' (Bạn)' : ''}',
+                            style: TextStyle(
+                                color: c.textPrimary,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13)),
+                        if (player.equippedTitle?.isNotEmpty ?? false)
+                          Text(player.equippedTitle!,
+                              style: TextStyle(
+                                  color: c.accentStrong, fontSize: 11)),
+                        Text(
+                            '${player.currentRank.label} · ${player.rankPoints} RP',
+                            style: TextStyle(color: c.textMuted, fontSize: 12)),
+                      ])),
+                  Icon(Icons.chevron_right_rounded, color: c.accent),
+                ])),
+          ),
+        ));
   }
 }

@@ -104,8 +104,8 @@ void main() {
     await EconomyService.instance.applyVerifiedWallet(wallet.toJson());
     await tester.pumpWidget(const MaterialApp(home: SpellsShopScreen()));
     await tester.pumpAndSettle();
-    final button = find.widgetWithText(FilledButton, 'Trang bị');
-    await tester.scrollUntilVisible(button, 350,
+    final button = find.text('Thử đồ').first;
+    await tester.scrollUntilVisible(button, 250,
         scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     final controller =
@@ -113,6 +113,10 @@ void main() {
     final before = controller.offset;
     expect(before, greaterThan(0));
     await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lưu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Trang bị'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(controller.offset, closeTo(before, 1));
@@ -555,10 +559,14 @@ void main() {
       }
       return response({});
     });
-    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+    await tester.pumpWidget(MaterialApp(
+        builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!),
+        home: const HomeScreen()));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('The IELTS Spells'), findsOneWidget);
+    expect(find.textContaining('Hôm nay cùng'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsWidgets);
     await tester.runAsync(() async {
       release.complete(response({}));
