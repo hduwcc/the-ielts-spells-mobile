@@ -232,8 +232,7 @@ void main() {
     await ThemeService.instance.setThemeMode(ThemeMode.light);
     await pump(tester, const HomeScreen());
     expect(find.text('The IELTS Spells'), findsOneWidget);
-    expect(
-        find.text('Hoàn thành 3 nhiệm vụ duy trì chuỗi học tập!'),
+    expect(find.text('Hoàn thành 3 nhiệm vụ duy trì chuỗi học tập!'),
         findsOneWidget);
     expect(find.byKey(const ValueKey('daily-tasks-panel')), findsOneWidget);
     expect(find.byKey(const ValueKey('daily-streak-panel')), findsOneWidget);
@@ -329,6 +328,29 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+  for (final width in [320.0, 360.0, 390.0]) {
+    testWidgets('home header stays on one row at ${width.toInt()}px',
+        (tester) async {
+      await EconomyService.instance.applyVerifiedWallet(
+          const EconomyWallet(gems: 960, streakDays: 4).toJson());
+      await pump(tester, const HomeScreen(), width: width);
+      final row = tester.getRect(find.byKey(const ValueKey('home-header-row')));
+      for (final child in [
+        find.byKey(const ValueKey('home-header-logo')),
+        find.byKey(const ValueKey('home-header-brand')),
+        find.text('960'),
+        find.byType(Switch),
+        find.byTooltip('Thông báo')
+      ]) {
+        expect(tester.getCenter(child).dy, closeTo(row.center.dy, 1));
+      }
+      expect(tester.takeException(), isNull);
+      await screenshot(tester, 'header-one-row-${width.toInt()}');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
+  }
 
   final screens = <String, Widget>{
     'home': const HomeScreen(),

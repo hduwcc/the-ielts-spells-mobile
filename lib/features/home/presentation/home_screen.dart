@@ -479,13 +479,14 @@ class _HomeScreenState extends State<HomeScreen> {
         valueListenable: EconomyService.instance.walletNotifier,
         builder: (context, wallet, _) => LayoutBuilder(builder: (context, box) {
               final textScale = MediaQuery.textScalerOf(context).scale(1);
-              final compact = box.maxWidth >= 328 &&
-                  textScale <= 1.15 &&
+              final compact = box.maxWidth >= 288 &&
+                  textScale <= 1.2 &&
                   wallet.gems < 10000;
               final streak = wallet.streakDays > (_streak?.currentStreak ?? 0)
                   ? wallet.streakDays
                   : (_streak?.currentStreak ?? 0);
               final logo = Container(
+                  key: const ValueKey('home-header-logo'),
                   padding: const EdgeInsets.all(1.5),
                   decoration: BoxDecoration(
                       color: c.surface,
@@ -504,30 +505,34 @@ class _HomeScreenState extends State<HomeScreen> {
                           cacheWidth: 96,
                           fit: BoxFit.cover)));
               final brand = Column(
+                key: const ValueKey('home-header-brand'),
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    'The IELTS Spells',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: c.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
-                    ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text('The IELTS Spells',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                        )),
                   ),
-                  Text(
-                    'Luyện thi IELTS thông minh',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: c.textSoft,
-                      fontSize: 8.8,
-                      fontWeight: FontWeight.w500,
+                  if (box.maxWidth >= 328)
+                    Text(
+                      'Luyện thi IELTS thông minh',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: c.textSoft,
+                        fontSize: 8.8,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
                 ],
               );
               final gems = _headerPill(
@@ -571,8 +576,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           value: c.isDark,
                           materialTapTargetSize:
                               MaterialTapTargetSize.shrinkWrap,
-                          onChanged: (dark) =>
-                              ThemeService.instance.setThemeMode(
+                          onChanged: (dark) => ThemeService.instance
+                              .setThemeMode(
                                   dark ? ThemeMode.dark : ThemeMode.light),
                           activeThumbColor: c.speakingAccent,
                           activeTrackColor: c.speakingSoft,
@@ -589,8 +594,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ));
 
-              if (box.maxWidth >= 345 && textScale <= 1.2) {
+              if (box.maxWidth >= 288 && textScale <= 1.2) {
                 return Row(
+                  key: const ValueKey('home-header-row'),
                   children: [
                     logo,
                     const SizedBox(width: 6),
