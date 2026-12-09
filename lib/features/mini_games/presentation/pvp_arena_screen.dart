@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/audio_service.dart';
@@ -108,6 +109,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   int _myAccuracyBonus = 0;
   String? _answerFeedbackText;
   bool _answerFeedbackIsPenalty = false;
+  String? _matchingErrorText;
   int _opponentScore = 0;
   int _opponentCombo = 0;
   int _opponentWrongStreak = 0;
@@ -117,6 +119,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   Timer? _gameTimer;
   Timer? _opponentTimer;
   int _versusCountdown = 3;
+  int _versusRemainingMs = 0;
   Timer? _versusTimer;
 
   @override
@@ -216,6 +219,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     _myAccuracyBonus = 0;
     _answerFeedbackText = null;
     _answerFeedbackIsPenalty = false;
+    _matchingErrorText = null;
     _opponentScore = 0;
     _opponentCombo = 0;
     _opponentWrongStreak = 0;
@@ -233,6 +237,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     _opponentId = null;
     _rankResult = null;
     _searchElapsedSeconds = 0;
+    _versusRemainingMs = 0;
   }
 
   String _formatSearchTime(int totalSeconds) {
@@ -321,27 +326,74 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
               challengeId: widget.challengeId)
           : await ApiClient.getPvpMatch(_serverMatchId!);
       if (!mounted || generation != _serverGeneration) return;
+      if (_state == PvpState.matching &&
+          data['status'] == 'FINISHED' &&
+          data['opponentId'] == null) {
+        _serverMatchId = null;
+        _serverFailures = 0;
+        if (mounted) {
+          setState(() => _matchingErrorText = null);
+        }
+        return;
+      }
       _serverMatchId = data['id'].toString();
       _serverFailures = 0;
+      if (_matchingErrorText != null && mounted) {
+        setState(() => _matchingErrorText = null);
+      }
       await _applyServerState(data);
-    } catch (_) {
+    } catch (e) {
       _serverFailures++;
-      if (mounted && _state == PvpState.playing) {
-        setState(() =>
-            _answerFeedbackText = 'Mất kết nối. Đang thử lại với máy chủ…');
+      if (e is DioException && e.response?.statusCode == 404 && _state == PvpState.matching) {
+        _serverMatchId = null;
+      }
+      final errorMessage = _describeServerError(e);
+      if (mounted) {
+        setState(() {
+          if (_state == PvpState.matching) {
+            _matchingErrorText = errorMessage;
+          } else if (_state == PvpState.playing) {
+            _answerFeedbackText = 'Mất kết nối. Đang thử lại với máy chủ…';
+          }
+        });
       }
     } finally {
       _serverBusy = false;
       if (mounted &&
           generation == _serverGeneration &&
           _state != PvpState.finished) {
-        final seconds = _serverFailures == 0
-            ? (_state == PvpState.matching ? 2 : 1)
-            : min(8, 1 << min(3, _serverFailures));
+        final pollDelay = _serverFailures == 0
+            ? (_state == PvpState.matching
+                ? const Duration(milliseconds: 350)
+                : const Duration(seconds: 1))
+            : Duration(seconds: min(8, 1 << min(3, _serverFailures)));
         _serverPollTimer?.cancel();
-        _serverPollTimer = Timer(Duration(seconds: seconds), _joinServerMatch);
+        _serverPollTimer = Timer(pollDelay, _joinServerMatch);
       }
     }
+  }
+
+  String _describeServerError(Object error) {
+    if (error is DioException) {
+      final status = error.response?.statusCode;
+      final data = error.response?.data;
+      final serverMessage =
+          data is Map ? data['message']?.toString().trim() : null;
+      if (status == 401) {
+        return 'Phiên đăng nhập chưa hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.';
+      }
+      if (status == 403) {
+        return 'Tài khoản chưa được cấp quyền tham gia Đấu trường PvP.';
+      }
+      if (serverMessage != null && serverMessage.isNotEmpty) {
+        return serverMessage;
+      }
+      if (status != null) {
+        return 'Máy chủ PvP phản hồi lỗi ($status). Đang thử lại…';
+      }
+      return 'Không thể kết nối máy chủ PvP. Đang thử lại…';
+    }
+    return 'Không thể kết nối máy chủ PvP. Đang thử lại…';
   }
 
   Future<void> _applyServerState(Map<String, dynamic> data) async {
@@ -398,7 +450,17 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
         'band': '6.5',
         'isBot': false
       };
-      _startVersus();
+      final startsInMs = (data['startsInMs'] as num?)?.toInt() ?? 0;
+      _startVersus(startsInMs: startsInMs);
+    } else if (_state == PvpState.versus) {
+      final startsInMs = (data['startsInMs'] as num?)?.toInt() ?? 0;
+      if (startsInMs <= 0) {
+        _versusTimer?.cancel();
+        _versusRemainingMs = 0;
+        _startMatch();
+      } else if (startsInMs < _versusRemainingMs) {
+        _versusRemainingMs = startsInMs;
+      }
     } else if (!_isOptionLocked &&
         !_answerInFlight &&
         _state == PvpState.playing) {
@@ -577,7 +639,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   // 2. VERSUS COUNTDOWN (3 - 2 - 1)
   // =========================================================================
 
-  void _startVersus() {
+  void _startVersus({int? startsInMs}) {
     _didMatchOrStart = true;
     _matchmakingTimer?.cancel();
     _challengePollTimer?.cancel();
@@ -593,21 +655,39 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
     HapticService.heavy();
     AudioService.playLevelUp();
 
+    final effectiveMs = _isRealOpponent ? (startsInMs ?? 0) : 3000;
+    if (_isRealOpponent && effectiveMs <= 0) {
+      _versusTimer?.cancel();
+      _versusRemainingMs = 0;
+      _startMatch();
+      return;
+    }
+
+    _versusRemainingMs = effectiveMs;
+    final initialCount = ((effectiveMs / 1000).ceil()).clamp(1, 3);
+
     setState(() {
       _state = PvpState.versus;
-      _versusCountdown = 3;
+      _versusCountdown = initialCount;
     });
 
     _versusTimer?.cancel();
-    _versusTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
-      if (_versusCountdown > 1) {
-        setState(() => _versusCountdown--);
-        HapticService.light();
-        AudioService.playCardFlip();
-      } else {
+    _versusTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
+      if (!mounted || _state != PvpState.versus) {
+        timer.cancel();
+        return;
+      }
+      _versusRemainingMs = max(0, _versusRemainingMs - 100);
+      if (_versusRemainingMs <= 0) {
         timer.cancel();
         _startMatch();
+        return;
+      }
+      final nextCount = ((_versusRemainingMs / 1000).ceil()).clamp(1, 3);
+      if (nextCount != _versusCountdown) {
+        setState(() => _versusCountdown = nextCount);
+        HapticService.light();
+        AudioService.playCardFlip();
       }
     });
   }
@@ -617,6 +697,13 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
   // =========================================================================
 
   void _startMatch() {
+    final syncedTimeLeft = _isRealOpponent && _serverState != null
+        ? (((_serverState!['remainingMs'] as num?)?.toInt() ??
+                    PvpMatchRules.matchDurationSeconds * 1000) /
+                1000)
+            .ceil()
+            .clamp(0, PvpMatchRules.matchDurationSeconds)
+        : PvpMatchRules.matchDurationSeconds;
     setState(() {
       _state = PvpState.playing;
       _myScore = 0;
@@ -631,7 +718,7 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
       _opponentScore = 0;
       _opponentCombo = 0;
       _opponentWrongStreak = 0;
-      _timeLeft = PvpMatchRules.matchDurationSeconds;
+      _timeLeft = syncedTimeLeft;
       _questionIndex = 0;
       _eliminatedOptions.clear();
       _hintsUsedThisMatch = 0;
@@ -1314,6 +1401,28 @@ class _PvpArenaScreenState extends State<PvpArenaScreen>
                     fontSize: 13.5,
                   ),
                 ),
+                if (_matchingErrorText != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444).withOpacity(0.16),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                          color: const Color(0xFFFCA5A5).withOpacity(0.55)),
+                    ),
+                    child: Text(
+                      _matchingErrorText!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xFFFECACA),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
                 if (isWagerRoom) ...[
                   const SizedBox(height: 10),
                   Container(
