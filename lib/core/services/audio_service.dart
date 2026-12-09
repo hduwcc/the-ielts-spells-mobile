@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_tts/flutter_tts.dart';
 
 class AudioService {
@@ -16,6 +17,8 @@ class AudioService {
   static String? _activeVoiceName;
   static final Set<String> _unreliableVoices = <String>{};
   static Completer<void>? _activeSpeechCompleter;
+  static bool _suppressCancelHandler = false;
+  static int _speechEpoch = 0;
 
   static const List<String> _maleVoiceHints = [
     'male',
@@ -77,7 +80,11 @@ class AudioService {
     }
   }
 
-  static Future<void> _configureVoice(String locale, bool preferMale) async {
+  static Future<void> _configureVoice(
+    String locale,
+    bool preferMale, {
+    bool allowDelayRetry = false,
+  }) async {
     final key = '${locale.toLowerCase()}_${preferMale ? 'M' : 'F'}';
     if (_appliedVoiceKey == key) return;
     _appliedVoiceKey = key;
@@ -88,17 +95,18 @@ class AudioService {
       final isUk = normalizedTarget.contains('gb');
       final dynamic rawVoicesRaw = await _tts.getVoices;
       List<dynamic> rawVoices = rawVoicesRaw is List ? rawVoicesRaw : const [];
-      if (rawVoices.isEmpty && kIsWeb) {
+      if (rawVoices.isEmpty && kIsWeb && allowDelayRetry) {
         await Future.delayed(const Duration(milliseconds: 90));
         final retry = await _tts.getVoices;
         if (retry is List) rawVoices = retry;
       }
       if (rawVoices.isEmpty) {
-        // Voices may load asynchronously on Web; do not cache this miss permanently.
+        // Voices may load asynchronously on Web/Android; do not cache this miss permanently.
         _appliedVoiceKey = null;
       }
 
       Map<String, String>? matchedVoice;
+      bool matchedGenderExplicitly = false;
       int bestScore = 0;
 
       for (final entry in rawVoices) {
@@ -113,8 +121,14 @@ class AudioService {
 
         final bool localeExact = vLocale == normalizedTarget;
         final bool localeRegionMatch = isUk
-            ? (vLocale.startsWith('en') && (vLocale.contains('gb') || vName.contains('uk') || vName.contains('british')))
-            : (vLocale.startsWith('en') && (vLocale.contains('us') || vName.contains('us') || vName.contains('american')));
+            ? (vLocale.startsWith('en') &&
+                (vLocale.contains('gb') ||
+                    vName.contains('uk') ||
+                    vName.contains('british')))
+            : (vLocale.startsWith('en') &&
+                (vLocale.contains('us') ||
+                    vName.contains('us') ||
+                    vName.contains('american')));
         if (!localeExact && !localeRegionMatch) continue;
 
         int score = localeExact ? 20 : 10;
@@ -122,23 +136,36 @@ class AudioService {
         final oppositeHints = preferMale ? _femaleVoiceHints : _maleVoiceHints;
 
         final bool genderExplicitMatch =
-            (preferMale && vGender == 'male') || (!preferMale && vGender == 'female');
+            (preferMale && vGender == 'male') ||
+                (!preferMale && vGender == 'female');
         final bool genderOpposite =
-            (preferMale && vGender == 'female') || (!preferMale && vGender == 'male');
+            (preferMale && vGender == 'female') ||
+                (!preferMale && vGender == 'male');
+        final bool nameHintMatch = targetHints.any((h) => vName.contains(h));
+        final bool nameHintOpposite =
+            oppositeHints.any((h) => vName.contains(h));
 
         if (genderExplicitMatch) score += 60;
         if (genderOpposite) score -= 80;
 
-        if (targetHints.any((h) => vName.contains(h))) score += 45;
-        if (oppositeHints.any((h) => vName.contains(h))) score -= 60;
+        if (nameHintMatch) score += 45;
+        if (nameHintOpposite) score -= 60;
 
-        // Remote Chrome Google TTS voices frequently emit SpeechSynthesisErrorEvent (network/synthesis-failed)
-        // when used rapidly or behind proxies; strongly prefer built-in local OS voices when available.
-        if (kIsWeb && vName.contains('google')) score -= 40;
-        if (vName.contains('microsoft') || vName.contains('natural')) score += 15;
+        // Prefer offline/local mobile voices over network-only voices.
+        if (vName.contains('-local')) score += 12;
+        if (vName.contains('-network')) score -= 10;
 
-        if (score > bestScore && score >= 25) {
+        // Softly prefer OS/natural voices ahead of remote Chrome Google voices without disqualifying Mobile Chrome voices.
+        if (kIsWeb && vName.contains('google')) score -= 10;
+        if (vName.contains('microsoft') ||
+            vName.contains('natural') ||
+            vName.contains('apple')) {
+          score += 15;
+        }
+
+        if (score > bestScore && score >= 15) {
           bestScore = score;
+          matchedGenderExplicitly = genderExplicitMatch || nameHintMatch;
           matchedVoice = {
             'name': name,
             'locale': vLocaleRaw.isNotEmpty ? vLocaleRaw : locale,
@@ -149,13 +176,28 @@ class AudioService {
       if (matchedVoice != null) {
         _activeVoiceName = matchedVoice['name'];
         await _tts.setVoice(matchedVoice);
-        await _tts.setPitch(1.0);
+        await _tts.setPitch(
+            matchedGenderExplicitly ? 1.0 : (preferMale ? 0.90 : 1.06));
       } else {
         _activeVoiceName = null;
         // Fallback when OS/browser only offers a single generic English voice per accent
         await _tts.setPitch(preferMale ? 0.86 : 1.08);
       }
     } catch (_) {}
+  }
+
+  static String _sanitizeForSpeech(String text) {
+    var clean = text
+        .replaceAll(RegExp(r'[*_`#]'), ' ')
+        .replaceAll(RegExp(r'[•·]+'), ', ')
+        .replaceAll(
+            RegExp(
+                r'[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]',
+                unicode: true),
+            ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return clean;
   }
 
   static void _completePendingSpeech() {
@@ -171,9 +213,41 @@ class AudioService {
     if (_initialized) return;
     try {
       await _player.setReleaseMode(ReleaseMode.stop);
+      if (!kIsWeb) {
+        await _player.setAudioContext(
+          AudioContext(
+            android: const AudioContextAndroid(
+              audioFocus: AndroidAudioFocus.none,
+              contentType: AndroidContentType.sonification,
+              usageType: AndroidUsageType.assistanceSonification,
+            ),
+            iOS: AudioContextIOS(
+              category: AVAudioSessionCategory.playback,
+              options: const {AVAudioSessionOptions.mixWithOthers},
+            ),
+          ),
+        );
+      }
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        await _tts.setSharedInstance(true);
+        await _tts.setIosAudioCategory(
+          IosTextToSpeechAudioCategory.playback,
+          [
+            IosTextToSpeechAudioCategoryOptions.allowBluetooth,
+            IosTextToSpeechAudioCategoryOptions.allowBluetoothA2DP,
+            IosTextToSpeechAudioCategoryOptions.mixWithOthers,
+            IosTextToSpeechAudioCategoryOptions.defaultToSpeaker,
+          ],
+          IosTextToSpeechAudioMode.spokenAudio,
+        );
+      }
       await _tts.awaitSpeakCompletion(false);
       _tts.setCompletionHandler(_completePendingSpeech);
-      _tts.setCancelHandler(_completePendingSpeech);
+      _tts.setCancelHandler(() {
+        if (!_suppressCancelHandler) {
+          _completePendingSpeech();
+        }
+      });
       _tts.setErrorHandler((dynamic err) {
         final errStr = (err ?? '').toString().toLowerCase();
         if (!errStr.contains('interrupt') &&
@@ -190,7 +264,7 @@ class AudioService {
       await _tts.setVolume(1.0);
       await _tts.setPitch(1.0);
       _initialized = true;
-      unawaited(_configureVoice(_currentLocale, _preferMaleVoice));
+      unawaited(_configureVoice(_currentLocale, _preferMaleVoice, allowDelayRetry: true));
     } catch (_) {}
   }
 
@@ -202,10 +276,15 @@ class AudioService {
   }
 
   static Future<void> stopSpeaking() async {
+    _speechEpoch++;
     _completePendingSpeech();
+    _suppressCancelHandler = true;
     try {
       await _tts.stop();
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _suppressCancelHandler = false;
+    }
   }
 
   static Future<void> speak(String text, {String? locale, bool? preferMale}) async {
@@ -225,21 +304,30 @@ class AudioService {
     bool interrupt = false,
     bool awaitCompletion = true,
   }) async {
-    final clean = text.trim();
+    final clean = _sanitizeForSpeech(text);
     if (!soundEnabled || clean.isEmpty) return;
+    final epoch = ++_speechEpoch;
     await init();
+    if (epoch != _speechEpoch) return;
     try {
       final targetLocale = (locale != null && locale.isNotEmpty) ? locale : _currentLocale;
       _currentLocale = targetLocale;
       final targetMale = preferMale ?? _preferMaleVoice;
-      await _configureVoice(targetLocale, targetMale);
+      await _configureVoice(targetLocale, targetMale, allowDelayRetry: false);
+      if (epoch != _speechEpoch) return;
       if (interrupt && _isSpeaking) {
         _completePendingSpeech();
-        await _tts.stop();
-        await Future.delayed(const Duration(milliseconds: kIsWeb ? 120 : 30));
+        _suppressCancelHandler = true;
+        try {
+          await _tts.stop();
+          await Future.delayed(const Duration(milliseconds: kIsWeb ? 100 : 30));
+        } finally {
+          _suppressCancelHandler = false;
+        }
       } else if (!interrupt && _isSpeaking) {
         _completePendingSpeech();
       }
+      if (epoch != _speechEpoch) return;
 
       final completer = awaitCompletion ? Completer<void>() : null;
       _activeSpeechCompleter = completer;
@@ -247,12 +335,19 @@ class AudioService {
 
       var result = await _tts.speak(clean);
       if (kIsWeb && result == 0) {
-        await _tts.stop();
-        await Future.delayed(const Duration(milliseconds: 120));
-        result = await _tts.speak(clean);
+        _suppressCancelHandler = true;
+        try {
+          await _tts.stop();
+          await Future.delayed(const Duration(milliseconds: 100));
+        } finally {
+          _suppressCancelHandler = false;
+        }
+        if (epoch == _speechEpoch) {
+          result = await _tts.speak(clean);
+        }
       }
 
-      if (awaitCompletion && completer != null) {
+      if (awaitCompletion && completer != null && epoch == _speechEpoch) {
         final words = clean.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
         final timeoutMs = (words * 1100 + 4500).clamp(4500, 28000);
         await completer.future.timeout(
@@ -265,15 +360,23 @@ class AudioService {
         );
       }
     } catch (_) {
-      _completePendingSpeech();
+      if (epoch == _speechEpoch) {
+        _completePendingSpeech();
+      }
     }
   }
+
+  static double _lastPlaybackRate = 1.0;
 
   static Future<void> _playSafe(String assetPath, {double rate = 1.0}) async {
     if (!soundEnabled) return;
     try {
+      if (!_initialized) {
+        await init();
+      }
       await _player.stop();
-      if (rate != 1.0) {
+      if (rate != _lastPlaybackRate) {
+        _lastPlaybackRate = rate;
         await _player.setPlaybackRate(rate);
       }
       await _player.play(AssetSource(assetPath));

@@ -118,6 +118,7 @@ class _MascotOnboardingScreenState extends State<MascotOnboardingScreen>
   }
 
   void _playAccentSamplePreview() {
+    AudioService.unlockOnWebGesture();
     final sample = ActiveCompanion(mascotKind: _mascotKind, accent: _accent).sampleVoicePreviewEn;
     AudioService.setCompanionVoice(
       isMale: _mascotKind.isMaleVoice,

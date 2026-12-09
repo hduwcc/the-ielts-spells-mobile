@@ -1490,6 +1490,7 @@ class _AiMentorScreenState extends State<AiMentorScreen> {
                             icon: Icon(Icons.volume_up_rounded,
                                 color: mentor.accentColor),
                             onPressed: () {
+                              AudioService.unlockOnWebGesture();
                               AudioService.speak(
                                 targetSentence,
                                 locale: mentor.ttsLocale,

@@ -41,6 +41,29 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    (function () {
+      function unlockMobileSpeech() {
+        if (window.__tisSpeechUnlocked) return;
+        window.__tisSpeechUnlocked = true;
+        try {
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.resume();
+            if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+              var u = new SpeechSynthesisUtterance('');
+              u.volume = 0;
+              u.lang = 'en-US';
+              window.speechSynthesis.speak(u);
+            }
+          }
+        } catch (_) {}
+      }
+      window.addEventListener('pointerdown', unlockMobileSpeech, { passive: true, capture: true });
+      window.addEventListener('touchend', unlockMobileSpeech, { passive: true, capture: true });
+      window.addEventListener('click', unlockMobileSpeech, { passive: true, capture: true });
+      window.addEventListener('keydown', unlockMobileSpeech, { passive: true, capture: true });
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
